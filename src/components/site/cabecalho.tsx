@@ -18,19 +18,29 @@ function passouDoBanner() {
   return banner !== null && banner.getBoundingClientRect().bottom <= 0;
 }
 
+// No início, a barra desce quando a capa sai da tela e fica no alto até a página voltar ao topo:
+// quem sobe a tela vê o menu na hora, e não só quando chega lá em cima
+let barraDescida = false;
+function barraNoAlto() {
+  if (passouDoBanner()) barraDescida = true;
+  else if (window.scrollY <= 8) barraDescida = false;
+  return barraDescida;
+}
+
 /**
  * Transparente no alto da página, branco ao rolar sobre o banner ou com o menu aberto, e vidro da segunda
- * seção em diante. No início, enquanto a capa está na tela, o menu fica na faixa dela e rola junto; a barra
- * inteira só desce quando a capa sai da tela.
+ * seção em diante. No início, o menu fica na faixa da capa e rola junto; a barra inteira só desce quando
+ * a capa sai da tela, e volta para a faixa quando a página chega ao topo.
  */
 export function Cabecalho() {
   const caminho = usePathname();
   const [aberto, setAberto] = useState(false);
   const rolou = useSyncExternalStore(ouvirRolagem, () => window.scrollY > 8, () => false);
   const passou = useSyncExternalStore(ouvirRolagem, passouDoBanner, () => false);
+  const descida = useSyncExternalStore(ouvirRolagem, barraNoAlto, () => false);
   // No início, o cabeçalho desce para a faixa do menu, no alto da capa (globals.css)
   const capa = caminho === "/";
-  const naCapa = capa && !passou;
+  const naCapa = capa && !descida;
   const solido = aberto || (rolou && !naCapa);
   useAberturaFeita();
 
@@ -40,6 +50,7 @@ export function Cabecalho() {
       data-vidro={(passou && !aberto) || undefined}
       data-capa={capa || undefined}
       data-na-capa={(naCapa && !aberto) || undefined}
+      data-descida={(capa && descida) || undefined}
       className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-capa:text-noite data-na-capa:absolute data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
       onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
     >

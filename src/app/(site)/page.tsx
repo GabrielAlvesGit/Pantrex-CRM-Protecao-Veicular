@@ -27,9 +27,28 @@ export default async function Inicio() {
   return (
     <>
       <Capa>
-        {/* O amanhecer da marca: o sol nasce embaixo, como a estrada */}
+        {/* O amanhecer da marca: o sol nasce embaixo, como a estrada, e o carro chega pelo alto da curva */}
         <div aria-hidden="true" className="cena-da-capa pointer-events-none absolute inset-0 -z-10">
-          <div className="horizonte" />
+          <div className="horizonte">
+            <div className="volta absolute inset-0">
+              <svg viewBox="0 0 220 84" className="absolute bottom-full left-1/2 w-36 -translate-x-1/2 md:w-56">
+                <path
+                  className="fill-papel"
+                  d="M14 66c-6 0-9-4-9-9V46c0-7 4-11 11-12l27-4 22-18c5-4 11-6 18-6h41c8 0 15 3 21 8l21 18 34 5c10 2 15 8 15 17v5c0 5-3 7-8 7Z"
+                />
+                <path className="fill-indigo-fundo" d="M57 31 73 18c3-3 7-4 11-4h15v17Zm50-17h17c5 0 10 2 14 5l13 12h-44Z" />
+                <path className="fill-sol" d="M203 41c5 1 9 4 9 9h-11c-3 0-5-2-5-5s3-5 7-4Z" />
+                <g className="fill-noite">
+                  <circle cx="53" cy="66" r="17" />
+                  <circle cx="165" cy="66" r="17" />
+                </g>
+                <g className="fill-ceu">
+                  <circle cx="53" cy="66" r="7" />
+                  <circle cx="165" cy="66" r="7" />
+                </g>
+              </svg>
+            </div>
+          </div>
         </div>
 
         {/* A faixa do menu, na cor da página, entra no painel num degrau depois da aba com o logo */}

@@ -100,7 +100,8 @@
  * A capa do início, no desenho do zumi: o painel com o amanhecer da marca, a uma margem da borda da
  * tela, na cor da página. No alto, a aba do painel guarda o logo e a faixa do menu entra nele num degrau;
  * embaixo, os números ficam num degrau igual, ao contrário. Faixa, degraus e cantos têm a cor da página.
- * Na chegada, o sol vem de perto e recua até encaixar; então aparecem menu, textos e cookies.
+ * Na chegada, o sol vem de perto e recua até encaixar; então aparecem menu, textos e cookies, e o
+ * carro chega pelo alto da curva.
  */
 :root {
   --abertura: 1.6s;
@@ -201,6 +202,17 @@
   }
 }
 
+/* Quem gira é a volta inteira, em torno do centro do sol: o carro acompanha a curva */
+@utility volta {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: chegada 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+
+    [data-abrir] & {
+      animation-delay: var(--abertura);
+    }
+  }
+}
+
 @utility cena-da-capa {
   transform-origin: 50% 100%;
 
@@ -230,8 +242,14 @@
 
 /* Quando a capa sai da tela, a barra inteira desce do alto */
 @media (prefers-reduced-motion: no-preference) {
-  .cabecalho[data-capa][data-vidro] {
+  .cabecalho[data-capa][data-descida] {
     animation: desce var(--duracao) var(--curva);
+  }
+}
+
+@keyframes chegada {
+  from {
+    transform: rotate(-75deg);
   }
 }
 
