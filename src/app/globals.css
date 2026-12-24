@@ -97,33 +97,120 @@
 }
 
 /*
- * A capa do início: uma moldura escura, a uma margem da borda da tela. No alto, uma faixa com o menu;
- * abaixo dela, a foto, com os cantos de cima arredondados. Embaixo, à esquerda, os números recortam a
- * moldura, com cantos côncavos da cor da página para parecerem encaixados.
- * Na chegada, a foto vem de perto e recua até encaixar; então aparecem menu, textos, cartão e cookies.
+ * A capa do início, no desenho do zumi: uma moldura escura de borda a borda e, dentro dela, o painel
+ * com o amanhecer da marca. No alto, a aba do painel guarda o logo e a faixa escura do menu desce da
+ * moldura num degrau; embaixo, os números ficam num degrau igual, ao contrário.
+ * Na chegada, o sol vem de perto e recua até encaixar; então aparecem menu, textos, cartão e cookies.
  */
 :root {
   --abertura: 1.6s;
   --margem-da-capa: 0.5rem;
-  --raio-do-recorte: 1.25rem;
+  --raio-da-capa: 1.5rem;
   /* A altura da faixa do menu: a do cabeçalho */
   --altura-do-menu: 4.5rem;
+  --largura-do-degrau: 3.5rem;
 
   @media (width >= 48rem) {
     --margem-da-capa: 0.75rem;
-    --raio-do-recorte: 1.5rem;
+    --raio-da-capa: 2rem;
+    --largura-do-degrau: 4.5rem;
   }
 }
 
 /* A altura da tela, entre 42rem e 58rem; no celular pequeno, cresce o que o conteúdo pedir */
-@utility moldura-da-capa {
+@utility painel-da-capa {
   min-height: clamp(42rem, calc(100svh - 2 * var(--margem-da-capa)), 58rem);
+  /* Os cantos sob a faixa do menu e sob os números ficam retos: arredondados, deixariam um fio de cor */
+  border-radius: var(--raio-da-capa) 0;
 }
 
-@utility foto-da-capa {
+/*
+ * A aba vai até um pouco depois do logo do cabeçalho. O logo (154px) fica no começo da coluna do
+ * conteúdo (72rem, com 1.5rem de respiro); o painel começa uma margem depois da borda da tela.
+ */
+@utility aba-da-marca {
+  width: calc(max(-1 * var(--margem-da-capa), (100% - 72rem) / 2) + 12.625rem);
+}
+
+/* Abaixo da faixa do menu, à direita: o canto de cima do painel */
+@utility canto-da-faixa {
+  position: absolute;
+  top: var(--altura-do-menu);
+  right: 0;
+  width: var(--raio-da-capa);
+  height: var(--raio-da-capa);
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--raio-da-capa) - 0.5px),
+    var(--color-noite) var(--raio-da-capa)
+  );
+}
+
+/* Os números sobem da moldura no canto de baixo; acima deles, o canto de baixo do painel */
+@utility recorte-dos-numeros {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+
+  &::before {
+    content: "";
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    width: var(--raio-da-capa);
+    height: var(--raio-da-capa);
+    pointer-events: none;
+    background: radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--raio-da-capa) - 0.5px),
+      var(--color-noite) var(--raio-da-capa)
+    );
+  }
+}
+
+/* O sol como estrada, o mesmo do amanhecer: nasce embaixo, ao centro no celular e à direita no computador */
+@utility horizonte {
+  position: absolute;
+  top: calc(100% - 11rem);
+  left: 50%;
+  width: max(150vw, 80rem);
+  aspect-ratio: 1;
+  margin-left: calc(max(150vw, 80rem) / -2);
+  border-radius: 50%;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -12.5%;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(
+      circle closest-side,
+      var(--color-aurora) 0 78%,
+      var(--color-sol) 80%,
+      color-mix(in oklab, var(--color-ceu) 70%, transparent) 83%,
+      transparent 98%
+    );
+  }
+
+  @media (width >= 48rem) {
+    top: calc(100% - 15rem);
+    left: 72%;
+  }
+}
+
+@utility cena-da-capa {
+  transform-origin: 50% 100%;
+
+  @media (width >= 48rem) {
+    transform-origin: 72% 100%;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     [data-abrir] & {
-      animation: aproxima var(--abertura) backwards;
+      animation: encaixe var(--abertura);
     }
   }
 }
@@ -136,57 +223,19 @@
   }
 }
 
-@utility recorte-dos-numeros {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  padding: 1rem 1.25rem 0.875rem;
-  background: var(--color-papel);
-  border-top-right-radius: var(--raio-do-recorte);
-
-  @media (width >= 48rem) {
-    padding: 1.25rem 2rem 1rem 2.25rem;
-  }
-
-  /* Um canto acima, junto da borda esquerda da moldura, e outro à direita, junto da borda de baixo */
-  &::before,
-  &::after {
-    content: "";
-    position: absolute;
-    width: var(--raio-do-recorte);
-    height: var(--raio-do-recorte);
-    pointer-events: none;
-    background: radial-gradient(
-      circle at 100% 0,
-      transparent calc(var(--raio-do-recorte) - 0.5px),
-      var(--color-papel) var(--raio-do-recorte)
-    );
-  }
-
-  &::before {
-    bottom: 100%;
-    left: 0;
-  }
-
-  &::after {
-    bottom: 0;
-    left: 100%;
-  }
-}
-
-/* No alto do início, o cabeçalho entra na faixa escura do topo da moldura (ao rolar, vira a barra branca) */
+/* No alto do início, o cabeçalho desce para a faixa do menu (ao rolar, vira a barra branca) */
 .cabecalho[data-capa]:not([data-solido]) {
   padding-top: var(--margem-da-capa);
 }
 
 /* A primeira parte é a espera: quase parada, para parecer que está carregando */
-@keyframes aproxima {
+@keyframes encaixe {
   from {
-    transform: scale(1.22);
+    transform: scale(2);
     animation-timing-function: linear;
   }
-  35% {
-    transform: scale(1.2);
+  40% {
+    transform: scale(1.9);
     animation-timing-function: cubic-bezier(0.7, 0, 0.15, 1);
   }
 }

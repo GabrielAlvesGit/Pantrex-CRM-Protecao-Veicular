@@ -25,7 +25,7 @@ export function Cabecalho() {
   const rolou = useSyncExternalStore(ouvirRolagem, () => window.scrollY > 8, () => false);
   const passou = useSyncExternalStore(ouvirRolagem, passouDoBanner, () => false);
   const solido = rolou || aberto;
-  // No início, o cabeçalho desce para a faixa escura do topo da capa (globals.css)
+  // No início, o cabeçalho desce para a faixa do menu, no alto da capa (globals.css)
   const capa = caminho === "/";
   useAberturaFeita();
 
@@ -37,7 +37,7 @@ export function Cabecalho() {
       className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
       onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
     >
-      <div className="mx-auto grid h-18 max-w-6xl grid-cols-[1fr_auto] items-center gap-6 px-6 md:grid-cols-[1fr_auto_1fr]">
+      <div className="mx-auto grid h-18 max-w-6xl grid-cols-[1fr_auto] items-center gap-6 px-6 lg:grid-cols-[1fr_auto_1fr]">
         <Link href="/" aria-label="Pantrex, página inicial" onClick={() => setAberto(false)} className="relative w-fit">
           <Image src="/marca/logo.svg" alt="" width={154} height={36} unoptimized
             className="suave opacity-0 group-data-solido/cabecalho:opacity-100" />
@@ -45,15 +45,15 @@ export function Cabecalho() {
             className="suave absolute inset-0 group-data-solido/cabecalho:opacity-0" />
         </Link>
 
-        {/* O menu no centro, com a página atual numa pílula; o Entrar à direita */}
-        <nav aria-label="Principal" className="hidden md:block">
-          <ul className="flex items-center gap-1 rounded-full">
+        {/* O menu no centro, com a página atual sublinhada; o Entrar à direita, com a seta num círculo */}
+        <nav aria-label="Principal" className="hidden lg:block">
+          <ul className="flex items-center gap-10">
             {PAGINAS.map(({ href, nome }) => (
               <li key={href}>
                 <Link
                   href={href}
                   aria-current={caminho === href ? "page" : undefined}
-                  className="suave block rounded-full px-4 py-2 font-medium text-white/80 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white group-data-solido/cabecalho:text-grafite group-data-solido/cabecalho:hover:bg-ceu-claro group-data-solido/cabecalho:hover:text-indigo-forte group-data-solido/cabecalho:aria-[current=page]:bg-ceu-claro group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
+                  className="relative block py-2 font-medium text-white/75 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-current after:transition-transform after:duration-(--duracao) hover:text-white hover:after:scale-x-100 aria-[current=page]:text-white aria-[current=page]:after:scale-x-100 group-data-solido/cabecalho:text-grafite group-data-solido/cabecalho:hover:text-noite group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
                 >
                   {nome}
                 </Link>
@@ -66,16 +66,24 @@ export function Cabecalho() {
           <Link
             href="/painel"
             prefetch={false}
-            className="suave hidden min-h-11 items-center rounded-full border border-white/45 px-6 font-semibold hover:border-white hover:bg-white hover:text-noite md:flex group-data-solido/cabecalho:border-noite/25 group-data-solido/cabecalho:hover:border-noite group-data-solido/cabecalho:hover:bg-noite group-data-solido/cabecalho:hover:text-white"
+            className="group/entrar hidden min-h-11 items-center gap-3 rounded-full bg-papel py-1.5 pr-1.5 pl-5 font-semibold text-noite lg:flex group-data-solido/cabecalho:bg-noite group-data-solido/cabecalho:text-white"
           >
             Entrar
+            <span
+              aria-hidden="true"
+              className="suave grid size-8 place-items-center rounded-full bg-noite text-white group-hover/entrar:bg-indigo-forte group-data-solido/cabecalho:bg-papel group-data-solido/cabecalho:text-noite"
+            >
+              <svg viewBox="0 0 24 24" className="size-4 fill-none stroke-current stroke-2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7 17 17 7M9 7h8v8" />
+              </svg>
+            </span>
           </Link>
           <button
             type="button"
             aria-expanded={aberto}
             aria-controls="menu-celular"
             onClick={() => setAberto(!aberto)}
-            className="min-h-11 rounded-full border border-current px-5 font-semibold md:hidden"
+            className="min-h-11 rounded-full border border-current px-5 font-semibold lg:hidden"
           >
             {aberto ? "Fechar" : "Menu"}
           </button>
@@ -85,7 +93,7 @@ export function Cabecalho() {
       <div
         id="menu-celular"
         inert={!aberto}
-        className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-(--duracao) ease-(--curva) data-aberto:grid-rows-[1fr] md:hidden"
+        className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-(--duracao) ease-(--curva) data-aberto:grid-rows-[1fr] lg:hidden"
         data-aberto={aberto || undefined}
       >
         <nav aria-label="Principal" className="overflow-hidden">

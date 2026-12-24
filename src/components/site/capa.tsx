@@ -13,16 +13,16 @@ export function useAberturaFeita() {
 }
 
 /**
- * A capa do início: uma moldura escura, a uma margem da borda da tela, com a faixa do menu no alto, a
- * foto abaixo dela e os números recortando o canto de baixo. Na chegada, a foto vem de perto e recua
- * até encaixar; depois aparecem menu, textos e cartão. O movimento e o recorte estão no globals.css.
+ * A capa do início: a moldura escura vai de borda a borda e, dentro dela, o painel com o amanhecer da
+ * marca. Na chegada, o sol vem de perto e recua até encaixar; depois aparecem menu, textos e cartão.
+ * A aba, os degraus e o movimento estão no globals.css.
  */
 export function Capa({ children }: { children: ReactNode }) {
   const [abrir] = useState(() => !jaAbriu);
 
   return (
-    <section data-abrir={abrir || undefined} className="banner-inicio p-(--margem-da-capa)">
-      <div className="moldura-da-capa relative isolate flex flex-col overflow-hidden rounded-[1.75rem] rounded-bl-none bg-noite text-white md:rounded-[2.25rem] md:rounded-bl-none">
+    <section data-abrir={abrir || undefined} className="banner-inicio bg-noite p-(--margem-da-capa)">
+      <div className="painel-da-capa relative isolate flex flex-col overflow-hidden bg-linear-to-tr from-indigo from-35% to-indigo-fundo text-white">
         {children}
       </div>
     </section>

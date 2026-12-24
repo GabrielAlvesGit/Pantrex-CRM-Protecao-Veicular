@@ -1,7 +1,7 @@
-import Image from "next/image";
 import Link from "next/link";
 import { Capa } from "@/components/site/capa";
 import { CoberturasInclusas } from "@/components/site/coberturas-inclusas";
+import { Degrau } from "@/components/site/degrau";
 import { Glossario } from "@/components/site/glossario";
 import { ListaDePlanos } from "@/components/site/lista-de-planos";
 import { SecaoAnimada } from "@/components/site/secao-animada";
@@ -27,26 +27,23 @@ export default async function Inicio() {
   return (
     <>
       <Capa>
-        {/* A foto começa abaixo da faixa do menu, como um cartão dentro da moldura */}
-        <div className="absolute inset-x-0 top-(--altura-do-menu) bottom-0 -z-10 overflow-hidden rounded-t-(--raio-do-recorte)">
-          <Image
-            src="/marca/sobre-estrada.jpg"
-            alt=""
-            fill
-            priority
-            sizes="100vw"
-            className="foto-da-capa object-cover object-[58%_50%] md:object-[50%_72%]"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-linear-to-b from-noite/85 via-noite/25 via-50% to-noite/75 md:bg-linear-to-r md:from-noite/90 md:via-noite/55 md:via-45% md:to-noite/0 md:to-80%"
-          />
+        {/* O amanhecer da marca: o sol nasce embaixo, como a estrada */}
+        <div aria-hidden="true" className="cena-da-capa pointer-events-none absolute inset-0 -z-10">
+          <div className="horizonte" />
         </div>
 
-        <div className="flex flex-1 flex-col justify-between md:block">
+        {/* A faixa do menu desce da moldura num degrau, depois da aba com o logo; o menu é o do cabeçalho */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 flex h-(--altura-do-menu)">
+          <div className="aba-da-marca shrink-0" />
+          <Degrau lado="cima" />
+          <div className="-ml-px flex-1 bg-noite" />
+        </div>
+        <div aria-hidden="true" className="canto-da-faixa" />
+
+        <div className="flex flex-1 flex-col justify-between lg:block">
           <div className="mx-auto w-full max-w-6xl px-6 pt-28 md:pt-40">
             <div className="banner-texto depois-da-abertura max-w-xl">
-              <p className="flex items-center gap-2.5 text-sm font-semibold tracking-wide text-ceu">
+              <p className="flex items-center gap-2.5 text-sm font-semibold tracking-wide text-white">
                 <span aria-hidden="true" className="size-2.5 rounded-full bg-sol ring-4 ring-sol/25" />
                 Proteção veicular para carro e moto
               </p>
@@ -77,7 +74,7 @@ export default async function Inicio() {
 
           <aside
             aria-labelledby="titulo-cotacao"
-            className="depois-da-abertura mx-3 mt-6 mb-38 rounded-3xl border border-white/15 bg-noite/55 p-5 backdrop-blur-xl md:absolute md:top-1/2 md:right-6 md:m-0 md:-translate-y-1/2 md:w-88 md:p-6"
+            className="depois-da-abertura mx-3 mt-6 mb-38 rounded-3xl border border-white/15 bg-noite/55 p-5 backdrop-blur-xl md:mx-6 md:w-88 md:p-6 lg:absolute lg:top-1/2 lg:right-6 lg:m-0 lg:-translate-y-1/2"
           >
             <p className="text-xs font-semibold tracking-[0.14em] text-sol uppercase">Cotação sem compromisso</p>
             <h2 id="titulo-cotacao" className="mt-1.5 text-xl leading-tight font-bold md:mt-2 md:text-2xl">
@@ -98,14 +95,17 @@ export default async function Inicio() {
           </aside>
         </div>
 
-        <dl className="recorte-dos-numeros depois-da-abertura flex text-noite">
-          {numeros.map(({ valor, nome }) => (
-            <div key={nome} className="flex flex-col-reverse border-l border-linha px-3.5 first:border-0 first:pl-0 md:px-7">
-              <dt className="mt-0.5 max-w-20 text-xs leading-snug text-grafite md:max-w-none md:text-sm">{nome}</dt>
-              <dd className="font-titulo text-2xl font-bold md:text-3xl">{valor}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="recorte-dos-numeros">
+          <dl className="flex bg-noite pt-4 pr-1 pb-3.5 pl-4 md:pt-5 md:pr-2 md:pb-4 md:pl-8">
+            {numeros.map(({ valor, nome }) => (
+              <div key={nome} className="depois-da-abertura flex flex-col-reverse border-l border-white/15 px-3.5 first:border-0 first:pl-0 md:px-7">
+                <dt className="mt-0.5 max-w-20 text-xs leading-snug text-white/70 md:max-w-none md:text-sm">{nome}</dt>
+                <dd className="font-titulo text-2xl font-bold md:text-3xl">{valor}</dd>
+              </div>
+            ))}
+          </dl>
+          <Degrau lado="baixo" />
+        </div>
       </Capa>
 
       <CoberturasInclusas />
