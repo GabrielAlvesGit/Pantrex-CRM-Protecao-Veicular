@@ -11,12 +11,15 @@ interface Item {
   href: string;
   nome: string;
   icone: NomeDoIcone;
+  /** Só o administrador vê */
+  admin?: true;
 }
 
 const DO_DIA_A_DIA: Item[] = [
   { href: "/painel", nome: "Início", icone: "inicio" },
   { href: "/painel/funil", nome: "Funil", icone: "funil" },
   { href: "/painel/cotacoes", nome: "Cotações", icone: "cotacoes" },
+  { href: "/painel/conversas", nome: "Conversas do site", icone: "conversa", admin: true },
 ];
 const DA_CONFIGURACAO: Item[] = [
   { href: "/painel/config/pipelines", nome: "Pipelines", icone: "pipelines" },
@@ -65,7 +68,7 @@ export function Menu({ nome, admin, sair }: { nome: string; admin: boolean; sair
           <Icone nome="mais" /> Nova negociação
         </BotaoLink>
         <nav aria-label="Principal" className="-mx-1 mt-5 min-h-0 flex-1 overflow-y-auto p-1 [scrollbar-color:rgb(255_255_255/0.35)_transparent] scrollbar-thin">
-          <Itens itens={DO_DIA_A_DIA} aoClicar={fechar} />
+          <Itens itens={DO_DIA_A_DIA.filter((i) => admin || !i.admin)} aoClicar={fechar} />
           {admin && (
             <>
               <h2 id="menu-configuracao" className="mt-6 mb-1.5 px-3 font-texto text-sm font-semibold text-white/85">Configuração</h2>
