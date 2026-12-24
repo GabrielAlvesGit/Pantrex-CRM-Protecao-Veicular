@@ -5,8 +5,8 @@ import { Pagina } from "@/components/painel/pagina";
 import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
-import { ETAPAS, TIPOS_DE_VEICULO, type Etapa } from "@/domain/negociacao";
-import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, type Evento } from "@/infrastructure/supabase/repositorios";
+import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
+import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, lerPipelines, type Evento } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataBr, dataHoraBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { mover } from "../acoes";
@@ -19,16 +19,23 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
   const { id } = await params;
   const negociacao = await lerNegociacao(id);
   if (!negociacao) notFound();
-  const [cotacoes, eventos, { gerada }] = await Promise.all([lerCotacoesDaNegociacao(id), lerEventos(id), searchParams]);
+  const [cotacoes, eventos, pipelines, { gerada }] = await Promise.all([lerCotacoesDaNegociacao(id), lerEventos(id), lerPipelines(), searchParams]);
 
   const nova = cotacoes.find((c) => String(c.numero) === gerada);
   const [ultima, ...anteriores] = cotacoes;
+  const onde = acharEtapa(pipelines, negociacao.etapa_id);
+  const cotavel = podeCotar(negociacao);
+  const editar = `/painel/negociacoes/${id}/editar`;
   const dadosDoVeiculo = [
-    [negociacao.tipo, TIPOS_DE_VEICULO[negociacao.tipo], `${negociacao.marca} ${negociacao.modelo}`],
-    ["calendario", "Ano", negociacao.ano_modelo ?? "Não informado"],
-    ["valor", "Valor FIPE", reais(negociacao.valor_fipe_centavos)],
+    ...(cotavel
+      ? ([
+          [negociacao.tipo, TIPOS_DE_VEICULO[negociacao.tipo], `${negociacao.marca} ${negociacao.modelo}`],
+          ["calendario", "Ano", negociacao.ano_modelo ?? "Não informado"],
+          ["valor", "Valor FIPE", reais(negociacao.valor_fipe_centavos)],
+        ] as const)
+      : []),
     ["placa", "Placa", negociacao.placa ?? "Não informada"],
-    ["regionais", "Circula em", ESTADOS[negociacao.uf]],
+    ["regionais", "Estado", negociacao.uf ? ESTADOS[negociacao.uf] : "Não informado"],
   ] as const;
 
   return (
@@ -47,11 +54,24 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
           </a>
           {negociacao.cliente_email && <ComIcone nome="email" className="break-all">{negociacao.cliente_email}</ComIcone>}
           {perfil.papel === "admin" && negociacao.vendedor && <ComIcone nome="usuarios">Vendedor: {negociacao.vendedor.nome}</ComIcone>}
+          {onde && <ComIcone nome="funil">{onde.pipeline.nome}, pedido {negociacao.numero}</ComIcone>}
         </span>
       }
-      acoes={<MoverEtapa negociacao={negociacao.id} cliente={negociacao.cliente_nome} etapa={negociacao.etapa} mover={mover} />}
+      acoes={
+        <MoverEtapa
+          negociacao={negociacao.id}
+          cliente={negociacao.cliente_nome}
+          etapa={negociacao.etapa_id}
+          pipeline={negociacao.pipeline_id}
+          grupos={gruposParaMover(pipelines, negociacao.pipeline_id)}
+          mover={mover}
+        />
+      }
     >
-      {negociacao.etapa === "perdida" && <Aviso tom="perigo" titulo="Venda perdida" className="mb-8">{negociacao.motivo_perda}</Aviso>}
+      {onde?.etapa.tipo === "perdida" && <Aviso tom="perigo" titulo={onde.etapa.nome} className="mb-8">{negociacao.motivo_perda}</Aviso>}
+      {onde?.pipeline.arquivada && (
+        <Aviso tom="atencao" className="mb-8">A pipeline {onde.pipeline.nome} foi arquivada. Leve esta negociação para outra pela lista de etapas.</Aviso>
+      )}
       {nova && (
         <Aviso tom="sucesso" titulo={`Cotação ${numeroDaCotacao(nova.numero)} gerada`} className="mb-8">
           {nova.status !== "ok"
@@ -67,10 +87,15 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
           <section data-tutorial="cotacao" aria-labelledby="titulo-cotacao">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 id="titulo-cotacao" className="text-2xl font-bold">Cotação atual</h2>
-              {ultima && <BotaoLink estilo="secundario" icone="mais" href={`/painel/negociacoes/${id}/cotar`}>Nova cotação</BotaoLink>}
+              {ultima && cotavel && <BotaoLink estilo="secundario" icone="mais" href={`/painel/negociacoes/${id}/cotar`}>Nova cotação</BotaoLink>}
             </div>
             {ultima ? (
               <CartaoDaCotacao cotacao={ultima} negociacao={negociacao} atual />
+            ) : !cotavel ? (
+              <Vazio titulo="Falta o veículo para cotar">
+                <p>O contato já está salvo. Com o veículo e o estado, os preços aparecem na hora.</p>
+                <BotaoLink estilo="destaque" icone="editar" href={editar}>Completar o veículo</BotaoLink>
+              </Vazio>
             ) : (
               <Vazio titulo="Ainda sem cotação">
                 <p>O contato já está salvo. Falta mostrar os preços para o cliente.</p>
@@ -93,8 +118,9 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
           <section aria-labelledby="titulo-veiculo" className="rounded-cartao border border-linha bg-papel p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 id="titulo-veiculo" className="text-xl font-bold">Veículo</h2>
-              <BotaoLink estilo="discreto" icone="editar" href={`/painel/negociacoes/${id}/editar`}>Editar dados</BotaoLink>
+              <BotaoLink estilo="discreto" icone="editar" href={editar}>Editar dados</BotaoLink>
             </div>
+            {!cotavel && <p className="mb-3 text-grafite">Sem veículo ainda.</p>}
             <dl className="divide-y divide-linha border-t border-linha">
               {dadosDoVeiculo.map(([icone, nome, valor]) => (
                 <div key={nome} className="flex justify-between gap-6 py-2.5">
@@ -132,13 +158,15 @@ const ICONE_DO_EVENTO: Record<Evento["tipo"], NomeDoIcone> = {
   envio: "enviadas",
   visualizacao: "ver",
   etapa: "funil",
+  pipeline: "mover",
 };
 
 function contar(e: Evento): string {
   const numero = e.cotacao ? ` ${numeroDaCotacao(e.cotacao.numero)}` : "";
   switch (e.tipo) {
     case "criada":
-      return "Contato cadastrado";
+      // Com detalhe, o cliente chegou sozinho, pelo formulário com esse nome
+      return e.detalhe ? `Chegou pelo formulário ${e.detalhe}` : "Contato cadastrado";
     case "editada":
       return "Dados alterados";
     case "cotacao":
@@ -149,7 +177,12 @@ function contar(e: Evento): string {
       return `Proposta${numero} aberta pelo link`;
     case "etapa": {
       const [etapa = "", ...motivo] = (e.detalhe ?? "").split(": ");
-      return `Movida para ${ETAPAS[etapa as Etapa] ?? etapa}${motivo.length ? `. Motivo: ${motivo.join(": ")}` : ""}`;
+      return `Movida para ${etapa}${motivo.length ? `. Motivo: ${motivo.join(": ")}` : ""}`;
+    }
+    case "pipeline": {
+      // "Reunião: No-show: Tentando remarcar", com o motivo no fim se a etapa for perdida
+      const [de = "", para = "", etapa = "", ...motivo] = (e.detalhe ?? "").split(": ");
+      return `Levada de ${de} para ${para}, ${etapa}${motivo.length ? `. Motivo: ${motivo.join(": ")}` : ""}`;
     }
   }
 }

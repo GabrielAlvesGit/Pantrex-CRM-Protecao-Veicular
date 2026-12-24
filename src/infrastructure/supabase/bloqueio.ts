@@ -7,6 +7,10 @@ const LIMITES = {
   pedidos: { p_limite: 600, p_janela: "1 minute", p_bloqueio: "5 minutes" },
   /** A tentativa certa é devolvida: no fim, só senha errada conta */
   senhas: { p_limite: 9, p_janela: "15 minutes", p_bloqueio: "15 minutes" },
+  /** Formulário público: quem pede de verdade manda um ou dois */
+  formularios: { p_limite: 8, p_janela: "10 minutes", p_bloqueio: "30 minutes" },
+  /** A tabela FIPE sem login, para o formulário público: dá para escolher vários veículos com folga */
+  fipe: { p_limite: 200, p_janela: "10 minutes", p_bloqueio: "10 minutes" },
 } as const;
 
 /** Na Vercel, o x-real-ip é escrito por ela: quem acessa não consegue inventar outro. */

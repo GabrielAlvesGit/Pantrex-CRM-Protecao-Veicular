@@ -6,10 +6,20 @@ import { AreaDeTexto } from "@/components/ui/campo";
 import { Dialogo } from "@/components/ui/dialogo";
 import { Icone } from "@/components/ui/icone";
 import { fazer, tentar } from "@/components/ui/toast";
-import { ETAPAS, ORDEM_DAS_ETAPAS, type Etapa } from "@/domain/negociacao";
+import type { GrupoDeEtapas } from "@/domain/negociacao";
 import type { Retorno } from "@/lib/formulario";
 
-export type AcaoDeMover = (negociacao: string, para: Etapa, motivo?: string) => Promise<Retorno>;
+/** "para" é a etapa de destino, que pode ser de outra pipeline */
+export type AcaoDeMover = (negociacao: string, para: string, motivo?: string) => Promise<Retorno>;
+
+/** Onde a etapa está e como contar a mudança: "foi para Cotação" ou "foi para No-show, Tentando remarcar" */
+export function destinoNosGrupos(grupos: GrupoDeEtapas[], etapa: string, pipelineAtual: string) {
+  for (const grupo of grupos) {
+    const achada = grupo.etapas.find((e) => e.id === etapa);
+    if (achada) return { ...achada, texto: grupo.id === pipelineAtual ? achada.nome : `${grupo.nome}, ${achada.nome}` };
+  }
+  return null;
+}
 
 /** Janela que pede o motivo antes de marcar como perdida. */
 export function MotivoDaPerda({ cliente, aberto, aoFechar, aoConfirmar }: {
@@ -21,7 +31,7 @@ export function MotivoDaPerda({ cliente, aberto, aoFechar, aoConfirmar }: {
   const [erro, setErro] = useState("");
   const [enviando, iniciar] = useTransition();
   return (
-    <Dialogo aberto={aberto} titulo="Por que a venda não saiu?" aoFechar={aoFechar}>
+    <Dialogo aberto={aberto} titulo="Por que não deu certo?" aoFechar={aoFechar}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -46,16 +56,27 @@ export function MotivoDaPerda({ cliente, aberto, aoFechar, aoConfirmar }: {
   );
 }
 
-/** Troca de etapa sem arrastar: serve no celular e no teclado. */
-export function MoverEtapa({ negociacao, cliente, etapa, mover, compacto }: {
+/**
+ * Troca de etapa sem arrastar: serve no celular e no teclado. A primeira lista é a pipeline da
+ * negociação; as outras levam a negociação para outra pipeline (RF31).
+ */
+export function MoverEtapa({ negociacao, cliente, etapa, pipeline, grupos, mover, compacto }: {
   negociacao: string;
   cliente: string;
-  etapa: Etapa;
+  etapa: string;
+  pipeline: string;
+  grupos: GrupoDeEtapas[];
   mover: AcaoDeMover;
   compacto?: boolean;
 }) {
-  const [perdendo, setPerdendo] = useState(false);
+  const [perdendo, setPerdendo] = useState<string | null>(null);
   const [movendo, iniciar] = useTransition();
+  // Pipeline arquivada: a etapa atual não está nas listas, mas continua aparecendo como escolhida
+  const naLista = grupos.some((g) => g.etapas.some((e) => e.id === etapa));
+  const varias = grupos.length > 1;
+
+  const opcoes = (g: GrupoDeEtapas) => g.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>);
+
   return (
     <>
       <label
@@ -78,20 +99,33 @@ export function MoverEtapa({ negociacao, cliente, etapa, mover, compacto }: {
           value={etapa}
           disabled={movendo}
           onChange={(e) => {
-            const para = e.target.value as Etapa;
-            if (para === "perdida") return setPerdendo(true);
-            iniciar(async () => void (await fazer(() => mover(negociacao, para), `${cliente} foi para ${ETAPAS[para]}.`)));
+            const destino = destinoNosGrupos(grupos, e.target.value, pipeline);
+            if (!destino) return;
+            if (destino.tipo === "perdida") return setPerdendo(destino.id);
+            iniciar(async () => void (await fazer(() => mover(negociacao, destino.id), `${cliente} foi para ${destino.texto}.`)));
           }}
           className={
             compacto
               ? "absolute inset-0 w-full cursor-pointer opacity-0" // A lista do próprio aparelho abre por cima do botão
-              : "min-h-11 rounded-campo border border-[#8f919b] bg-papel px-3 font-medium hover:border-indigo disabled:opacity-55"
+              : "min-h-11 max-w-full rounded-campo border border-[#8f919b] bg-papel px-3 font-medium hover:border-indigo disabled:opacity-55"
           }
         >
-          {ORDEM_DAS_ETAPAS.map((e) => <option key={e} value={e}>{ETAPAS[e]}</option>)}
+          {!naLista && <option value={etapa} disabled>Pipeline arquivada</option>}
+          {varias
+            ? grupos.map((g) => (
+                <optgroup key={g.id} label={g.id === pipeline ? g.nome : `Levar para ${g.nome}`}>
+                  {opcoes(g)}
+                </optgroup>
+              ))
+            : grupos.map(opcoes)}
         </select>
       </label>
-      <MotivoDaPerda cliente={cliente} aberto={perdendo} aoFechar={() => setPerdendo(false)} aoConfirmar={(motivo) => mover(negociacao, "perdida", motivo)} />
+      <MotivoDaPerda
+        cliente={cliente}
+        aberto={perdendo !== null}
+        aoFechar={() => setPerdendo(null)}
+        aoConfirmar={(motivo) => mover(negociacao, perdendo ?? "", motivo)}
+      />
     </>
   );
 }

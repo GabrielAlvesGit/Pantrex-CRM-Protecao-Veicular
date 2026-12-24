@@ -7,7 +7,7 @@ import { Busca, Sugestoes, type ItemDaBusca } from "@/components/ui/busca";
 import { CampoDinheiro, Entrada, Selecao } from "@/components/ui/campo";
 import { useFormulario } from "@/components/ui/formulario";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
-import { TIPOS_DE_VEICULO, type Negociacao } from "@/domain/negociacao";
+import { TIPOS_DE_VEICULO, type GrupoDeEtapas, type Negociacao } from "@/domain/negociacao";
 import { normalizar } from "@/domain/motor/basico";
 import type { TipoDeVeiculo } from "@/domain/tipos";
 import { celularBr, ESTADOS, limparCelular, limparPlaca, reais, valorParaCampo } from "@/lib/formato";
@@ -30,8 +30,20 @@ const acharPeloNome = (itens: ItemDaBusca[], nome: string) =>
 
 const nomeDoAno = (nome: string) => nome.replace(/^32000/, "Zero km");
 
-export function FormularioDaNegociacao({ negociacao, marcas }: { negociacao?: Negociacao; marcas: string[] }) {
+interface Props {
+  negociacao?: Negociacao;
+  marcas: string[];
+  /** Só na criação: as etapas abertas de cada pipeline ativa (RF33) */
+  entrada?: GrupoDeEtapas[];
+  pipelineInicial?: string;
+}
+
+export function FormularioDaNegociacao({ negociacao, marcas, entrada, pipelineInicial }: Props) {
   const { erros, enviando, form } = useFormulario(salvar);
+
+  const inicio = entrada?.find((p) => p.id === pipelineInicial) ?? entrada?.[0];
+  const [etapa, setEtapa] = useState(inicio?.etapas[0]?.id ?? "");
+  const pipelineDaEtapa = entrada?.find((p) => p.etapas.some((e) => e.id === etapa));
 
   const [nome, setNome] = useState(negociacao?.cliente_nome ?? "");
   const [uf, setUf] = useState(negociacao?.uf ?? "");
@@ -102,6 +114,9 @@ export function FormularioDaNegociacao({ negociacao, marcas }: { negociacao?: Ne
     setReferencia(achado.referencia);
   };
 
+  // Começou a escolher o veículo: dá para seguir direto para os preços
+  const comVeiculo = Boolean(marca || modelo || valor !== null);
+
   return (
     <form {...form} className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <input type="hidden" name="id" value={negociacao?.id ?? ""} />
@@ -149,6 +164,7 @@ export function FormularioDaNegociacao({ negociacao, marcas }: { negociacao?: Ne
           }
         >
           <div className="space-y-6">
+            <p className="-mt-2 text-grafite">Ainda não sabe o veículo? Deixe em branco: a negociação fica salva e você completa antes de cotar.</p>
             <fieldset>
               <legend className="sr-only">Tipo</legend>
               <div className="grid grid-cols-3 gap-3">
@@ -294,7 +310,7 @@ export function FormularioDaNegociacao({ negociacao, marcas }: { negociacao?: Ne
         </div>
         <div className="p-6">
           <p className="font-titulo text-xl leading-snug font-bold wrap-anywhere">{nome.trim() || "Nome do cliente"}</p>
-          <p className="mt-1 text-grafite wrap-anywhere">{modelo ? `${marca} ${modelo}` : marca || "Escolha o veículo"}</p>
+          <p className="mt-1 text-grafite wrap-anywhere">{modelo ? `${marca} ${modelo}` : marca || "Veículo a escolher"}</p>
           <dl className="mt-4 divide-y divide-linha border-y border-linha">
             {([
               { icone: "calendario", rotulo: "Ano", escrito: ano },
@@ -307,11 +323,40 @@ export function FormularioDaNegociacao({ negociacao, marcas }: { negociacao?: Ne
               </div>
             ))}
           </dl>
+          {entrada && (
+            <>
+              <input type="hidden" name="pipeline_id" value={pipelineDaEtapa?.id ?? ""} />
+              <Selecao
+                rotulo="Começa em"
+                icone="funil"
+                name="etapa_id"
+                value={etapa}
+                onChange={(e) => setEtapa(e.target.value)}
+                ajuda={entrada.length > 1 && pipelineDaEtapa ? `Na pipeline ${pipelineDaEtapa.nome}.` : undefined}
+                erro={erros.etapa_id ?? erros.pipeline_id}
+                className="mt-5"
+              >
+                {entrada.length > 1
+                  ? entrada.map((p) => (
+                      <optgroup key={p.id} label={p.nome}>
+                        {p.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+                      </optgroup>
+                    ))
+                  : entrada[0]?.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+              </Selecao>
+            </>
+          )}
           <div className="mt-6 grid gap-3">
-            <Botao type="submit" estilo="destaque" icone="seguir" ocupado={enviando}>Salvar e ver os preços</Botao>
-            <Botao type="submit" name="depois" value="1" estilo="secundario" disabled={enviando}>
-              {negociacao ? "Só salvar" : "Salvar e cotar depois"}
-            </Botao>
+            {comVeiculo ? (
+              <>
+                <Botao type="submit" estilo="destaque" icone="seguir" ocupado={enviando}>Salvar e ver os preços</Botao>
+                <Botao type="submit" name="depois" value="1" estilo="secundario" disabled={enviando}>
+                  {negociacao ? "Só salvar" : "Salvar e cotar depois"}
+                </Botao>
+              </>
+            ) : (
+              <Botao type="submit" estilo="destaque" icone="visto" ocupado={enviando}>Salvar negociação</Botao>
+            )}
           </div>
         </div>
       </aside>

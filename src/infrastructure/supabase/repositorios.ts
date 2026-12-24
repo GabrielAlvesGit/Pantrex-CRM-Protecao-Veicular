@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import type { FontesDePreco, GravadorDeCotacao } from "@/application/cotacao";
 import type { DadosDaNegociacao } from "@/application/negociacao";
 import { normalizar } from "@/domain/motor/basico";
-import { ETAPAS_ABERTAS, type Cotacao, type Etapa, type Negociacao } from "@/domain/negociacao";
+import { ehDeVenda, etapasDoTipo, type Cotacao, type Negociacao, type Pipeline } from "@/domain/negociacao";
 import type { Configuracao, MarcaDaLista } from "@/domain/tipos";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 
@@ -13,8 +14,13 @@ interface Resposta<T> {
 
 /** Guarda o código do Postgres, para a tela explicar o que houve. */
 export class ErroDoBanco extends Error {
-  constructor(public codigo: string, mensagem: string) {
-    super(`banco: ${codigo} ${mensagem}`);
+  constructor(public codigo: string, public mensagemDoBanco: string) {
+    super(`banco: ${codigo} ${mensagemDoBanco}`);
+  }
+
+  /** P0001 é a regra do banco explicando o que houve, já em português para quem usa */
+  get explicacao(): string | null {
+    return this.codigo === "P0001" ? this.mensagemDoBanco : null;
   }
 }
 
@@ -59,6 +65,32 @@ export async function lerNomesDeMarcas(): Promise<string[]> {
   return [...new Set(linhas.map((l) => l.marca as string))].sort((a, b) => a.localeCompare(b));
 }
 
+// --------------------------------------------------------------- pipelines
+/** Todas, inclusive as arquivadas (as negociações delas ainda aparecem no histórico). Uma leitura por página. */
+export const lerPipelines = cache(async (): Promise<Pipeline[]> => {
+  const banco = await clienteDaSessao();
+  return dados(
+    await banco
+      .from("pipelines")
+      // Há três ligações entre as tabelas (as etapas e as duas marcas automáticas): esta é a das etapas
+      .select("id, nome, ordem, arquivada, etapa_ao_cotar, etapa_ao_enviar, etapas!etapas_pipeline_id_fkey(id, pipeline_id, nome, tipo, ordem)")
+      .order("ordem")
+      .order("criada_em")
+      .order("ordem", { referencedTable: "etapas" })
+      .returns<Pipeline[]>(),
+  );
+});
+
+export async function salvarPipeline(p: unknown): Promise<string> {
+  const banco = await clienteDaSessao();
+  return dados(await banco.rpc("salvar_pipeline", { p }));
+}
+
+export async function moverPipeline(pipeline: string, paraCima: boolean) {
+  const banco = await clienteDaSessao();
+  dados(await banco.rpc("mover_pipeline", { pipeline, para_cima: paraCima }));
+}
+
 // ------------------------------------------------------------- negociações
 export type NegociacaoNaLista = Negociacao & {
   vendedor: { nome: string } | null;
@@ -68,13 +100,15 @@ export type NegociacaoNaLista = Negociacao & {
 const COM_RESUMO =
   "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos)";
 
-export async function listarNegociacoes(etapas: Etapa[], limite: number): Promise<NegociacaoNaLista[]> {
+/** As mais recentes das etapas pedidas (ids). Sem etapa, nenhuma. */
+export async function listarNegociacoes(etapas: string[], limite: number): Promise<NegociacaoNaLista[]> {
+  if (!etapas.length) return [];
   const banco = await clienteDaSessao();
   return dados(
     await banco
       .from("negociacoes")
       .select(COM_RESUMO)
-      .in("etapa", etapas)
+      .in("etapa_id", etapas)
       .order("atualizado_em", { ascending: false })
       .order("numero", { referencedTable: "cotacoes", ascending: false })
       .limit(limite)
@@ -100,9 +134,10 @@ export async function salvarNegociacao(p: DadosDaNegociacao): Promise<string> {
   return dados(await banco.rpc("salvar_negociacao", { p }));
 }
 
-export async function moverNegociacao(negociacao: string, para: Etapa, motivo?: string) {
+/** A etapa pode ser de outra pipeline: a negociação vai junto (RF31). */
+export async function moverNegociacao(negociacao: string, etapa: string, motivo?: string) {
   const banco = await clienteDaSessao();
-  dados(await banco.rpc("mover_negociacao", { negociacao, para, motivo }));
+  dados(await banco.rpc("mover_negociacao", { negociacao, etapa, motivo }));
 }
 
 export async function registrarEnvio(cotacao: string, meio: "whatsapp" | "link") {
@@ -112,7 +147,7 @@ export async function registrarEnvio(cotacao: string, meio: "whatsapp" | "link")
 
 export interface Evento {
   id: number;
-  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "visualizacao";
+  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao";
   detalhe: string | null;
   criado_em: string;
   cotacao: { numero: number } | null;
@@ -132,7 +167,7 @@ export async function lerEventos(negociacao: string): Promise<Evento[]> {
 }
 
 export type CotacaoNoHistorico = Cotacao & {
-  negociacao: Pick<Negociacao, "id" | "cliente_nome" | "placa" | "etapa"> & { vendedor: { nome: string } | null };
+  negociacao: Pick<Negociacao, "id" | "cliente_nome" | "placa"> & { vendedor: { nome: string } | null };
 };
 
 export const COTACOES_POR_PAGINA = 20;
@@ -149,7 +184,7 @@ export async function buscarCotacoes({ busca, pagina, enviadasDesde }: { busca: 
   const banco = await clienteDaSessao();
   let consulta = banco
     .from("cotacoes")
-    .select("*, negociacao:negociacoes!inner(id, cliente_nome, placa, etapa, vendedor:perfis(nome))", { count: "exact" })
+    .select("*, negociacao:negociacoes!inner(id, cliente_nome, placa, vendedor:perfis(nome))", { count: "exact" })
     .order("numero", { ascending: false })
     .range((pagina - 1) * COTACOES_POR_PAGINA, pagina * COTACOES_POR_PAGINA - 1);
 
@@ -170,27 +205,24 @@ export async function buscarCotacoes({ busca, pagina, enviadasDesde }: { busca: 
   return { itens: data ?? [], total: count ?? 0 };
 }
 
-/** RF16. "Enviada" é a cotação com envio no histórico, e venda é a que está em Venda e chegou lá no período. */
-export async function lerNumerosDoInicio(desde: string) {
+/**
+ * RF16. "Enviada" é a cotação com envio no histórico. Venda é a negociação que está numa etapa ganha
+ * de uma pipeline de venda e entrou nela no período (etapa_desde).
+ */
+export async function lerNumerosDoInicio(desde: string, pipelines: Pipeline[]) {
   const banco = await clienteDaSessao();
-  const [abertas, vendas, enviadas] = await Promise.all([
-    banco.from("negociacoes").select("*", { count: "exact", head: true }).in("etapa", ETAPAS_ABERTAS),
-    banco
-      .from("negociacao_eventos")
-      .select("negociacao_id, negociacao:negociacoes!inner(etapa)")
-      .eq("tipo", "etapa")
-      .eq("detalhe", "venda")
-      .eq("negociacao.etapa", "venda")
-      .gte("criado_em", desde)
-      .limit(1000),
-    lerEnviadasDesde(desde),
-  ]);
-  dados(abertas);
-  return {
-    abertas: abertas.count ?? 0,
-    vendas: new Set(dados(vendas).map((e) => e.negociacao_id)).size,
-    enviadas: enviadas.length,
+  const abertas = etapasDoTipo(pipelines, "aberta");
+  const ganhas = etapasDoTipo(pipelines.filter(ehDeVenda), "ganha");
+  const contar = async (etapas: string[], desdeQuando?: string) => {
+    if (!etapas.length) return 0;
+    let consulta = banco.from("negociacoes").select("*", { count: "exact", head: true }).in("etapa_id", etapas);
+    if (desdeQuando) consulta = consulta.gte("etapa_desde", desdeQuando);
+    const { count, error } = await consulta;
+    if (error) throw new ErroDoBanco(error.code, error.message);
+    return count ?? 0;
   };
+  const [abertasAgora, vendas, enviadas] = await Promise.all([contar(abertas), contar(ganhas, desde), lerEnviadasDesde(desde)]);
+  return { abertas: abertasAgora, vendas, enviadas: enviadas.length };
 }
 
 // ------------------------------------------------------- proposta pública
@@ -214,4 +246,98 @@ export async function registrarVisualizacao(cotacao: Pick<Cotacao, "id" | "negoc
     .gte("criado_em", umaHoraAtras);
   if (count) return;
   await banco.from("negociacao_eventos").insert({ negociacao_id: cotacao.negociacao_id, cotacao_id: cotacao.id, tipo: "visualizacao" });
+}
+
+/** Quantas negociações há em cada etapa pedida. Uma contagem por etapa: são poucas por pipeline. */
+export async function contarNasEtapas(etapas: string[]): Promise<Record<string, number>> {
+  const banco = await clienteDaSessao();
+  const contagens = await Promise.all(
+    etapas.map(async (etapa) => {
+      const { count, error } = await banco.from("negociacoes").select("id", { count: "exact", head: true }).eq("etapa_id", etapa);
+      if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+      return [etapa, count ?? 0] as const;
+    }),
+  );
+  return Object.fromEntries(contagens);
+}
+
+// ------------------------------------------------------------- formulários
+export interface Formulario {
+  id: string;
+  endereco: string;
+  nome: string;
+  titulo: string;
+  texto: string;
+  pipeline_id: string;
+  etapa_id: string;
+  vendedor_id: string | null;
+  base_id: string | null;
+  pede_veiculo: boolean;
+  ativo: boolean;
+  criado_em: string;
+}
+
+export async function listarFormularios(): Promise<Formulario[]> {
+  const banco = await clienteDaSessao();
+  return dados(await banco.from("formularios").select("*").order("criado_em").returns<Formulario[]>());
+}
+
+/** RF34. O administrador grava direto: a política da tabela só deixa ele. */
+export async function salvarFormulario({ id, ...f }: Omit<Formulario, "id" | "criado_em"> & { id: string | null }): Promise<void> {
+  const banco = await clienteDaSessao();
+  if (id) dados(await banco.from("formularios").update(f).eq("id", id).select("id").single());
+  else dados(await banco.from("formularios").insert(f).select("id").single());
+}
+
+export async function mudarFormularioAtivo(id: string, ativo: boolean) {
+  const banco = await clienteDaSessao();
+  dados(await banco.from("formularios").update({ ativo }).eq("id", id).select("id").single());
+}
+
+/** Quantos pedidos chegaram por formulário */
+export async function contarPedidos(formularios: string[]): Promise<Record<string, number>> {
+  const banco = await clienteDaSessao();
+  const contagens = await Promise.all(
+    formularios.map(async (f) => {
+      const { count, error } = await banco.from("negociacoes").select("id", { count: "exact", head: true }).eq("formulario_id", f);
+      if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+      return [f, count ?? 0] as const;
+    }),
+  );
+  return Object.fromEntries(contagens);
+}
+
+export interface FormularioPublico {
+  endereco: string;
+  titulo: string;
+  texto: string;
+  pede_veiculo: boolean;
+}
+
+/**
+ * RF35. O que a página pública mostra, sem login: por isso lê com a chave do servidor e devolve só
+ * o texto. Desligado, de pipeline arquivada ou numa etapa que não recebe: null, como se não existisse.
+ */
+export async function lerFormularioPublico(endereco: string): Promise<FormularioPublico | null> {
+  const { data, error } = await clienteSecreto()
+    .from("formularios")
+    .select("endereco, titulo, texto, pede_veiculo, pipeline:pipelines!formularios_pipeline_id_fkey(arquivada), etapa:etapas!etapa_da_pipeline(tipo)")
+    .eq("endereco", endereco)
+    .eq("ativo", true)
+    .maybeSingle<FormularioPublico & { pipeline: { arquivada: boolean } | null; etapa: { tipo: string } | null }>();
+  if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+  if (!data || data.pipeline?.arquivada !== false || data.etapa?.tipo !== "aberta") return null;
+  return { endereco: data.endereco, titulo: data.titulo, texto: data.texto, pede_veiculo: data.pede_veiculo };
+}
+
+export interface PedidoRecebido {
+  numero: number;
+  /** O primeiro nome de quem vai atender */
+  vendedor: string;
+  whatsapp: string | null;
+}
+
+/** P0002: o formulário saiu do ar entre abrir a página e enviar, ou não há vendedor para receber */
+export async function receberFormulario(p: Record<string, unknown>): Promise<PedidoRecebido> {
+  return dados(await clienteSecreto().rpc("receber_formulario", { p }));
 }

@@ -6,15 +6,16 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { calcularCotacao, gerarCotacao, montarEntrada, resumoDosPrecos } from "@/application/cotacao";
 import { regraDaNegociacao, regraDoMovimento, regraDosAjustes } from "@/application/negociacao";
-import { MENSAGEM_DE_ERRO, type Ajustes, type Etapa } from "@/domain/negociacao";
+import { acharEtapa, etapasDeEntrada, MENSAGEM_DE_ERRO, podeCotar, type Ajustes } from "@/domain/negociacao";
 import type { ResultadoDaCotacao } from "@/domain/tipos";
 import {
-  fontesDePreco, gravadorDeCotacao, lerNegociacao, moverNegociacao, registrarEnvio, salvarNegociacao,
+  ErroDoBanco, fontesDePreco, gravadorDeCotacao, lerNegociacao, lerPipelines, moverNegociacao, registrarEnvio, salvarNegociacao,
 } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao, type Perfil } from "@/infrastructure/supabase/sessao";
 import { validar, type Retorno } from "@/lib/formulario";
 
 const FALHOU = "Não deu para salvar agora. O que você preencheu continua aqui: tente de novo.";
+const SEM_VEICULO = "Falta o veículo ou o estado desta negociação. Complete os dados para cotar.";
 
 export async function salvar(_: Retorno, formulario: FormData): Promise<Retorno> {
   await exigirSessao();
@@ -22,23 +23,36 @@ export async function salvar(_: Retorno, formulario: FormData): Promise<Retorno>
   if (erros) return { erros };
   let id: string;
   try {
+    // RF33: a negociação nova começa numa etapa aberta de uma pipeline ativa
+    if (!dados.id) {
+      const entrada = etapasDeEntrada(await lerPipelines()).find((p) => p.id === dados.pipeline_id);
+      if (!entrada) return { erros: { pipeline_id: "Escolha a pipeline." } };
+      if (!entrada.etapas.some((e) => e.id === dados.etapa_id)) return { erros: { etapa_id: "Escolha a etapa." } };
+    }
     id = await salvarNegociacao(dados);
   } catch (e) {
     console.error(e);
     return { erro: FALHOU };
   }
   const negociacao = `/painel/negociacoes/${id}`;
-  return { seguir: { para: formulario.get("depois") ? negociacao : `${negociacao}/cotar`, voltar: `${negociacao}/editar` } };
+  // Sem veículo não há o que cotar: vai para a negociação
+  const cotar = !formulario.get("depois") && dados.marca !== null;
+  return { seguir: { para: cotar ? `${negociacao}/cotar` : negociacao, voltar: `${negociacao}/editar` } };
 }
 
-export async function mover(negociacao: string, para: Etapa, motivo?: string): Promise<Retorno> {
+/** RF31. "para" é a etapa de destino, que pode ser de outra pipeline. */
+export async function mover(negociacao: string, para: string, motivo?: string): Promise<Retorno> {
   await exigirSessao();
   const { dados, erros } = validar(regraDoMovimento, { negociacao, para, motivo });
   if (erros) return { erros };
   try {
+    const destino = acharEtapa(await lerPipelines(), dados.para);
+    if (!destino || destino.pipeline.arquivada) return { erro: "Essa etapa não existe mais. Atualize a página." };
+    if (destino.etapa.tipo === "perdida" && (dados.motivo?.length ?? 0) < 2) return { erros: { motivo: "Escreva o motivo da perda." } };
     await moverNegociacao(dados.negociacao, dados.para, dados.motivo);
   } catch (e) {
     console.error(e);
+    if (e instanceof ErroDoBanco && e.explicacao) return { erro: e.explicacao };
     return { erro: "Não deu para mover a negociação. Tente de novo." };
   }
   refresh();
@@ -74,6 +88,7 @@ export async function calcular(negociacaoId: string, recebido: Ajustes): Promise
   try {
     const negociacao = await lerNegociacao(negociacaoId);
     if (!negociacao) return { falha: "Esta negociação não existe mais." };
+    if (!podeCotar(negociacao)) return { falha: SEM_VEICULO };
     const { resultado } = await calcularCotacao(fontesDePreco, montarEntrada(negociacao, ajustes));
     return { resultado, resumo: resumoDosPrecos(resultado) };
   } catch (e) {
@@ -94,6 +109,7 @@ export async function gerar(negociacaoId: string, recebido: Ajustes, chave: stri
     // Com o cliente da sessão: se a negociação for de outro vendedor, não volta nada
     const negociacao = await lerNegociacao(negociacaoId);
     if (!negociacao) return { erro: "Esta negociação não existe mais." };
+    if (!podeCotar(negociacao)) return { erro: SEM_VEICULO };
     const r = await gerarCotacao(
       { fontes: fontesDePreco, gravador: gravadorDeCotacao, sortearToken: () => randomBytes(18).toString("base64url") },
       { negociacao, ajustes, chave, resumoVisto, autor: perfil },

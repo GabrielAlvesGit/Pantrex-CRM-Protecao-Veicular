@@ -51,4 +51,4 @@ async function comSessao(pedido: NextRequest) {
   return NextResponse.redirect(destino);
 }
 
-export const config = { matcher: ["/painel/:path*", "/entrar", "/p/:path*", "/api/:path*"] };
+export const config = { matcher: ["/painel/:path*", "/entrar", "/p/:path*", "/f/:path*", "/api/:path*"] };

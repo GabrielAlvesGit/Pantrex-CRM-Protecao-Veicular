@@ -1,5 +1,5 @@
 import { cotar } from "@/domain/motor/cotar";
-import type { Ajustes, Negociacao, Retrato } from "@/domain/negociacao";
+import type { Ajustes, NegociacaoCotavel, Retrato } from "@/domain/negociacao";
 import type { CodigoDeErro, Configuracao, EntradaDaCotacao, MarcaDaLista, ResultadoDaCotacao } from "@/domain/tipos";
 
 /** De onde vêm os preços. */
@@ -24,7 +24,8 @@ export interface GravadorDeCotacao {
   gravar(pedido: PedidoDeGravacao): Promise<{ id: string; numero: number; token: string }>;
 }
 
-export function montarEntrada(negociacao: Negociacao, ajustes: Ajustes): EntradaDaCotacao {
+/** Só com veículo e estado: a tela confere antes (podeCotar). */
+export function montarEntrada(negociacao: NegociacaoCotavel, ajustes: Ajustes): EntradaDaCotacao {
   return {
     ...ajustes,
     uf: negociacao.uf,
@@ -62,7 +63,7 @@ export type CotacaoGerada =
 export async function gerarCotacao(
   deps: { fontes: FontesDePreco; gravador: GravadorDeCotacao; sortearToken: () => string },
   pedido: {
-    negociacao: Negociacao;
+    negociacao: NegociacaoCotavel;
     ajustes: Ajustes;
     chave: string;
     resumoVisto: string;

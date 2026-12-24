@@ -12,7 +12,7 @@ const TOPICOS = [
   {
     titulo: "Quais dados são coletados",
     texto:
-      "Para montar uma cotação, registramos informações do veículo (marca, modelo, ano, placa e UF) e os dados de contato informados durante a conversa, como nome, telefone/WhatsApp e e-mail.",
+      "Para montar uma cotação, registramos informações do veículo (marca, modelo, ano, placa e UF) e os dados de contato informados na conversa ou no formulário do site, como nome, telefone/WhatsApp, e-mail e estado.",
   },
   {
     titulo: "Para que usamos essas informações",

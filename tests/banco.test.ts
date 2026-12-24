@@ -6,7 +6,7 @@ import { calcularCotacao, gerarCotacao, montarEntrada, resumoDosPrecos, type Fon
 import { normalizar } from "@/domain/motor/basico";
 import { cotar } from "@/domain/motor/cotar";
 import { paraConferencia } from "@/domain/motor/conferencia";
-import type { Ajustes, Negociacao } from "@/domain/negociacao";
+import type { Ajustes, NegociacaoCotavel } from "@/domain/negociacao";
 import type { Configuracao, MarcaDaLista } from "@/domain/tipos";
 import { carregarAmbiente, clienteDoServidor, clientePublico, variavel } from "../scripts/ambiente";
 import { casosDaAmostra, casosOficiais } from "./apoio";
@@ -17,13 +17,15 @@ const temAcesso = existsSync(".env.local") && existsSync(".env.testes");
 const TABELAS = [
   "regionais", "regional_ufs", "bases", "base_regionais", "categorias", "servicos", "adicionais", "adicional_conflitos",
   "planos", "plano_regionais", "plano_servicos", "plano_adicionais", "veiculo_marcas", "tabelas_preco", "faixas",
-  "faixa_mensalidades", "perfis", "negociacoes", "cotacoes", "negociacao_eventos",
+  "faixa_mensalidades", "perfis", "negociacoes", "cotacoes", "negociacao_eventos", "pipelines", "etapas", "formularios",
 ];
 
 describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
   let servidor: SupabaseClient, anonimo: SupabaseClient, admin: SupabaseClient, vendedor: SupabaseClient, outra: SupabaseClient;
   let negociacao: string, cotacao: { id: string; numero: number; token: string };
   let vendedorId: string;
+  /** As etapas da pipeline Vendas, pelo nome */
+  let etapa: Record<string, string>;
 
   const entrar = async (chave: string) => {
     const c = clientePublico();
@@ -46,12 +48,15 @@ describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
     admin = (await entrar("ADMIN")).c;
     outra = (await entrar("VENDEDOR2")).c;
 
+    const { data: vendas } = await vendedor.from("pipelines").select("id, etapas!etapas_pipeline_id_fkey(id, nome)").eq("nome", "Vendas").single();
+    etapa = Object.fromEntries(vendas!.etapas.map((e: { id: string; nome: string }) => [e.nome, e.id]));
+
     // Uma negociação só, reaproveitada entre execuções, porque cotação não se apaga
     const nome = "Teste QA Banco";
     const { data: existente } = await vendedor.from("negociacoes").select("id").eq("cliente_nome", nome).limit(1);
     negociacao = existente?.[0]?.id ?? (
       await vendedor.rpc("salvar_negociacao", {
-        p: { cliente_nome: nome, cliente_celular: "11900000009", tipo: "carro", marca: "Fiat", modelo: "UNO ATTRACTIVE 1.0 Fire Flex 8V 5p", ano_modelo: 2020, valor_fipe_centavos: 4500000, uf: "SP" },
+        p: { pipeline_id: vendas!.id, etapa_id: etapa["Novo lead"], cliente_nome: nome, cliente_celular: "11900000009", tipo: "carro", marca: "Fiat", modelo: "UNO ATTRACTIVE 1.0 Fire Flex 8V 5p", ano_modelo: 2020, valor_fipe_centavos: 4500000, uf: "SP" },
       })
     ).data;
     cotacao = await gerar();
@@ -64,7 +69,7 @@ describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
       lerVeiculosDaMarca: async (m) =>
         (await vendedor.from("veiculo_marcas").select("lista, categoria:categoria_id, marca, ano_minimo, familias, versoes").eq("marca_normalizada", normalizar(m))).data as MarcaDaLista[],
     };
-    const dados = (await vendedor.from("negociacoes").select("*").eq("id", negociacao).single()).data as Negociacao;
+    const dados = (await vendedor.from("negociacoes").select("*").eq("id", negociacao).single()).data as NegociacaoCotavel;
     const ajustes: Ajustes = { data: "2026-12-14", base: "ligados-internos", plano: null, adicionais: {}, adesoes: {}, cupom_pct: null };
     const { resultado } = await calcularCotacao(fontes, montarEntrada(dados, ajustes));
     const r = await gerarCotacao(
@@ -95,7 +100,7 @@ describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
       const escrito = await anonimo.from(t).insert({});
       expect(escrito.error, `escrever ${t}`).not.toBeNull();
     }
-    for (const f of ["ler_configuracao", "salvar_regional", "gravar_cotacao", "salvar_negociacao"])
+    for (const f of ["ler_configuracao", "salvar_regional", "gravar_cotacao", "salvar_negociacao", "salvar_pipeline", "receber_formulario"])
       expect((await anonimo.rpc(f, f === "ler_configuracao" ? {} : { p: {} })).error?.code, f).toBe("42501");
   });
 
@@ -134,7 +139,7 @@ describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
     expect((await outra.from("negociacoes").select("id").eq("id", negociacao)).data).toEqual([]);
     expect((await outra.from("cotacoes").select("id").eq("id", cotacao.id)).data).toEqual([]);
     expect((await outra.from("negociacao_eventos").select("id").eq("negociacao_id", negociacao)).data).toEqual([]);
-    expect((await outra.rpc("mover_negociacao", { negociacao, para: "venda" })).error).not.toBeNull();
+    expect((await outra.rpc("mover_negociacao", { negociacao, etapa: etapa["Venda"] })).error).not.toBeNull();
     expect((await outra.rpc("registrar_envio", { cotacao: cotacao.id, meio: "link" })).error).not.toBeNull();
     expect((await admin.from("negociacoes").select("id").eq("id", negociacao)).data).toHaveLength(1);
   });
@@ -153,16 +158,17 @@ describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
     }
     const etapas = async () =>
       (await vendedor.from("negociacao_eventos").select("detalhe").eq("negociacao_id", negociacao).eq("tipo", "etapa").order("id")).data!;
-    await vendedor.rpc("mover_negociacao", { negociacao, para: "cotacao" });
+    await vendedor.rpc("mover_negociacao", { negociacao, etapa: etapa["Cotação"] });
     const antes = (await etapas()).length;
     // Direto na tabela, sem passar pela função
-    expect((await vendedor.from("negociacoes").update({ etapa: "venda" }).eq("id", negociacao)).error).toBeNull();
+    expect((await vendedor.from("negociacoes").update({ etapa_id: etapa["Venda"] }).eq("id", negociacao)).error).toBeNull();
+    // Da etapa ganha, o envio não puxa a negociação de volta
     expect((await vendedor.rpc("registrar_envio", { cotacao: cotacao.id, meio: "link" })).error).toBeNull();
-    expect((await etapas()).slice(antes)).toEqual([{ detalhe: "venda" }]);
-    expect((await vendedor.rpc("mover_negociacao", { negociacao, para: "perdida", motivo: " " })).error?.code).toBe("23514");
-    await vendedor.rpc("mover_negociacao", { negociacao, para: "perdida", motivo: "Achou caro" });
+    expect((await etapas()).slice(antes)).toEqual([{ detalhe: "Venda" }]);
+    expect((await vendedor.rpc("mover_negociacao", { negociacao, etapa: etapa["Perdida"], motivo: " " })).error?.code).toBe("23514");
+    await vendedor.rpc("mover_negociacao", { negociacao, etapa: etapa["Perdida"], motivo: "Achou caro" });
     await vendedor.from("negociacoes").update({ motivo_perda: "Vendeu o carro" }).eq("id", negociacao);
-    expect((await etapas()).slice(-2)).toEqual([{ detalhe: "perdida: Achou caro" }, { detalhe: "perdida: Vendeu o carro" }]);
+    expect((await etapas()).slice(-2)).toEqual([{ detalhe: "Perdida: Achou caro" }, { detalhe: "Perdida: Vendeu o carro" }]);
   });
 
   it("ninguém logado grava cotação direto: só o servidor", async () => {

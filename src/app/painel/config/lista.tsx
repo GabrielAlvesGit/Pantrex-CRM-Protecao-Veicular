@@ -17,7 +17,7 @@ export interface ItemDaLista {
 }
 
 /** A mesma lista para todos os cadastros: o nome, o que importa saber e o que está faltando. */
-export function Lista({ titulo, icone, descricao, novo, caminho, itens, salvo }: {
+export function Lista({ titulo, icone, descricao, novo, caminho, itens, salvo, aviso, antes }: {
   titulo: string;
   icone: NomeDoIcone;
   descricao: string;
@@ -25,15 +25,20 @@ export function Lista({ titulo, icone, descricao, novo, caminho, itens, salvo }:
   caminho: string;
   itens: ItemDaLista[];
   salvo?: string | string[];
+  /** O que o "Salvo." quer dizer neste cadastro */
+  aviso?: string;
+  /** Explicação acima da lista */
+  antes?: ReactNode;
 }) {
   return (
     <Pagina titulo={titulo} icone={icone} descricao={descricao} acoes={<BotaoLink icone="mais" href={`${caminho}/${novo.endereco}`}>{novo.rotulo}</BotaoLink>}>
       {salvo && (
         <Aviso tom="sucesso" className="mb-6">
           <strong className="font-semibold">{salvo === "excluido" ? "Excluído." : "Salvo."}</strong>{" "}
-          {caminho.endsWith("usuarios") ? "Já vale no próximo acesso." : "Vale para as próximas cotações. As que já foram geradas não mudam."}
+          {aviso ?? (caminho.endsWith("usuarios") ? "Já vale no próximo acesso." : "Vale para as próximas cotações. As que já foram geradas não mudam.")}
         </Aviso>
       )}
+      {antes}
       {itens.length === 0 ? (
         <Vazio titulo="Nada cadastrado ainda" />
       ) : (

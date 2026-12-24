@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pagina } from "@/components/painel/pagina";
-import { Aviso } from "@/components/ui/aviso";
+import { Aviso, Vazio } from "@/components/ui/aviso";
+import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone } from "@/components/ui/icone";
 import { montarEntrada, resumoDosPrecos } from "@/application/cotacao";
 import { cotar } from "@/domain/motor/cotar";
-import { TIPOS_DE_VEICULO, type Ajustes } from "@/domain/negociacao";
+import { podeCotar, TIPOS_DE_VEICULO, type Ajustes } from "@/domain/negociacao";
 import { fontesDePreco, lerCotacoesDaNegociacao, lerNegociacao } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { ESTADOS, hojeEmSaoPaulo, reais } from "@/lib/formato";
@@ -18,6 +19,17 @@ export default async function Cotar({ params }: PageProps<"/painel/negociacoes/[
   const perfil = await exigirSessao();
   const negociacao = await lerNegociacao((await params).id);
   if (!negociacao) notFound();
+  // RF33: a negociação existe sem veículo, mas só cota com ele e com o estado
+  if (!podeCotar(negociacao)) {
+    return (
+      <Pagina titulo={negociacao.cliente_nome} icone="cliente">
+        <Vazio titulo="Falta o veículo para cotar">
+          <p>Os preços dependem do veículo, do valor FIPE e do estado onde ele roda.</p>
+          <BotaoLink estilo="destaque" icone="editar" href={`/painel/negociacoes/${negociacao.id}/editar`}>Completar o veículo</BotaoLink>
+        </Vazio>
+      </Pagina>
+    );
+  }
 
   const [config, veiculos, [ultima]] = await Promise.all([
     fontesDePreco.lerConfiguracao(),

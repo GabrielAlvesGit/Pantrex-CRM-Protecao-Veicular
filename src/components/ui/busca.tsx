@@ -20,8 +20,10 @@ interface Comum {
 }
 
 /** Lista longa em que se acha digitando: marcas e modelos da FIPE. Só vale o que está na lista. */
-export function Busca({ itens, escolhido, aoEscolher, carregando, dica, ...comum }: Comum & {
+export function Busca({ itens, escolhido, aoEscolher, carregando, dica, vazio = "Nada com esse nome. Se não achar, digite à mão.", ...comum }: Comum & {
   itens: ItemDaBusca[];
+  /** O que dizer quando nada combina com o que foi digitado */
+  vazio?: string;
   escolhido: ItemDaBusca | null;
   aoEscolher: (item: ItemDaBusca) => void;
   carregando?: boolean;
@@ -35,7 +37,7 @@ export function Busca({ itens, escolhido, aoEscolher, carregando, dica, ...comum
       aberta={digitado !== null && !carregando}
       texto={digitado ?? escolhido?.name ?? ""}
       filtro={digitado ?? ""}
-      vazio="Nada com esse nome. Se não achar, digite à mão."
+      vazio={vazio}
       nota={digitado === "" && escolhido ? `Escolhido: ${escolhido.name}` : undefined}
       aoAbrir={() => setDigitado((d) => d ?? "")}
       aoFechar={() => setDigitado(null)}

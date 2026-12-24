@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ETAPAS, type Etapa } from "@/domain/negociacao";
 import { ESTADOS, lerReais, limparCelular, limparPlaca } from "@/lib/formato";
 
 const texto = z.string().trim();
@@ -7,43 +6,62 @@ const vazioViraNulo = (v: string) => v || null;
 /** O modelo do ano que vem já é vendido neste ano */
 const anoMaximo = () => new Date().getFullYear() + 1;
 
-/** RF03. E-mail, placa e ano são opcionais: no primeiro contato, o vendedor pode ainda não ter. */
-export const regraDaNegociacao = z.object({
-  id: texto.transform(vazioViraNulo).pipe(z.uuid().nullable()),
-  cliente_nome: texto.min(2, "Digite o nome do cliente.").max(120, "Use até 120 letras."),
-  cliente_celular: texto.transform(limparCelular).refine((n) => /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(n), "Digite o celular com DDD, como (11) 91234-5678."),
-  cliente_email: texto.transform(vazioViraNulo).pipe(z.email("Confira o e-mail: falta alguma parte.").nullable()),
-  placa: texto
-    .transform(limparPlaca)
-    .refine((p) => p === "" || /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(p), "A placa tem 7 caracteres, como ABC1D23 ou ABC-1234.")
-    .transform(vazioViraNulo),
-  tipo: z.enum(["carro", "moto", "caminhao"], "Escolha o tipo do veículo."),
-  marca: texto.min(1, "Escolha a marca.").max(80),
-  modelo: texto.min(1, "Escolha o modelo.").max(160),
-  ano_modelo: texto
-    .refine((a) => a === "" || /^\d{4}$/.test(a), "Digite o ano com 4 números.")
-    .refine((a) => !/^\d{4}$/.test(a) || (Number(a) >= 1900 && Number(a) <= anoMaximo()), {
-      error: () => `Digite um ano entre 1900 e ${anoMaximo()}.`,
-    })
-    .transform((a) => (a ? Number(a) : null)),
-  valor_fipe_centavos: texto.transform((v, ctx) => {
-    const centavos = lerReais(v);
-    if (centavos) return centavos;
-    ctx.addIssue({ code: "custom", message: "Informe o valor FIPE, como 77.829,00." });
-    return z.NEVER;
-  }),
-  uf: z.string().refine((uf) => uf in ESTADOS, "Escolha o estado onde o veículo circula."),
-});
+const uuidOuNulo = texto.transform(vazioViraNulo).pipe(z.uuid().nullable());
+
+/**
+ * RF03 e RF33. E-mail, placa e ano são opcionais: no primeiro contato, o vendedor pode ainda não ter.
+ * O veículo também: sem ele, a negociação existe, mas só cota depois de completar. Se vier, vem inteiro.
+ */
+export const regraDaNegociacao = z
+  .object({
+    id: uuidOuNulo,
+    // Só na criação: depois, a etapa muda pelo "Mover"
+    pipeline_id: uuidOuNulo,
+    etapa_id: uuidOuNulo,
+    cliente_nome: texto.min(2, "Digite o nome do cliente.").max(120, "Use até 120 letras."),
+    cliente_celular: texto.transform(limparCelular).refine((n) => /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(n), "Digite o celular com DDD, como (11) 91234-5678."),
+    cliente_email: texto.transform(vazioViraNulo).pipe(z.email("Confira o e-mail: falta alguma parte.").nullable()),
+    placa: texto
+      .transform(limparPlaca)
+      .refine((p) => p === "" || /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(p), "A placa tem 7 caracteres, como ABC1D23 ou ABC-1234.")
+      .transform(vazioViraNulo),
+    tipo: z.enum(["carro", "moto", "caminhao"], "Escolha o tipo do veículo."),
+    marca: texto.max(80),
+    modelo: texto.max(160),
+    ano_modelo: texto
+      .refine((a) => a === "" || /^\d{4}$/.test(a), "Digite o ano com 4 números.")
+      .refine((a) => !/^\d{4}$/.test(a) || (Number(a) >= 1900 && Number(a) <= anoMaximo()), {
+        error: () => `Digite um ano entre 1900 e ${anoMaximo()}.`,
+      })
+      .transform((a) => (a ? Number(a) : null)),
+    valor_fipe_centavos: texto.transform((v) => (v ? lerReais(v) : null)),
+    uf: texto.refine((uf) => uf === "" || uf in ESTADOS, "Escolha o estado onde o cliente está.").transform(vazioViraNulo),
+  })
+  .superRefine((n, ctx) => {
+    if (!n.marca && !n.modelo && !n.valor_fipe_centavos) return;
+    const falta = (campo: string, mensagem: string) => ctx.addIssue({ code: "custom", path: [campo], message: mensagem });
+    if (!n.marca) falta("marca", "Escolha a marca.");
+    if (!n.modelo) falta("modelo", "Escolha o modelo.");
+    if (!n.valor_fipe_centavos) falta("valor_fipe_centavos", "Informe o valor FIPE, como 77.829,00.");
+  })
+  .transform(({ tipo, marca, modelo, valor_fipe_centavos, ...resto }) => {
+    const veiculo = Boolean(marca && modelo && valor_fipe_centavos);
+    return {
+      ...resto,
+      tipo: veiculo ? tipo : null,
+      marca: veiculo ? marca : null,
+      modelo: veiculo ? modelo : null,
+      valor_fipe_centavos: veiculo ? valor_fipe_centavos : null,
+    };
+  });
 
 export type DadosDaNegociacao = z.infer<typeof regraDaNegociacao>;
 
-export const regraDoMovimento = z
-  .object({
-    negociacao: z.uuid(),
-    para: z.enum(Object.keys(ETAPAS) as [Etapa, ...Etapa[]]),
-    motivo: texto.max(300, "Use até 300 letras.").optional(),
-  })
-  .refine((m) => m.para !== "perdida" || (m.motivo?.length ?? 0) >= 2, { path: ["motivo"], message: "Escreva o motivo da perda." });
+export const regraDoMovimento = z.object({
+  negociacao: z.uuid(),
+  para: z.uuid("Escolha a etapa."),
+  motivo: texto.max(300, "Use até 300 letras.").optional(),
+});
 
 // Tudo isso fica guardado no retrato da cotação: sem limite, caberia qualquer coisa nele
 const id = z.string().max(80);

@@ -6,38 +6,119 @@ import type {
   TipoDeVeiculo,
 } from "./tipos";
 
-export const ETAPAS = {
-  novo_lead: "Novo lead",
-  cotacao: "Cotação",
-  em_negociacao: "Em negociação",
-  venda: "Venda",
-  perdida: "Perdida",
-} as const;
+// ------------------------------------------------------------------ pipelines
+/** RF30. Aberta: a conversa segue. Ganha e perdida encerram; a perdida guarda o motivo. */
+export type TipoDeEtapa = "aberta" | "ganha" | "perdida";
 
-export type Etapa = keyof typeof ETAPAS;
-export const ORDEM_DAS_ETAPAS = Object.keys(ETAPAS) as Etapa[];
-export const ETAPAS_ABERTAS: Etapa[] = ["novo_lead", "cotacao", "em_negociacao"];
+export const TIPOS_DE_ETAPA: Record<TipoDeEtapa, string> = { aberta: "Aberta", ganha: "Ganha", perdida: "Perdida" };
 
+export interface Etapa {
+  id: string;
+  pipeline_id: string;
+  nome: string;
+  tipo: TipoDeEtapa;
+  ordem: number;
+}
+
+export interface Pipeline {
+  id: string;
+  nome: string;
+  ordem: number;
+  arquivada: boolean;
+  /** RF32: para onde a negociação vai sozinha ao gerar a cotação e ao enviar a proposta */
+  etapa_ao_cotar: string | null;
+  etapa_ao_enviar: string | null;
+  /** Na ordem do funil */
+  etapas: Etapa[];
+}
+
+export const pipelinesAtivas = (pipelines: Pipeline[]) => pipelines.filter((p) => !p.arquivada);
+
+export function acharEtapa(pipelines: Pipeline[], id: string): { pipeline: Pipeline; etapa: Etapa } | null {
+  for (const pipeline of pipelines) {
+    const etapa = pipeline.etapas.find((e) => e.id === id);
+    if (etapa) return { pipeline, etapa };
+  }
+  return null;
+}
+
+/** As etapas de um tipo, em todas as pipelines (inclusive as arquivadas, que ainda podem ter negociações) */
+export const etapasDoTipo = (pipelines: Pipeline[], tipo: TipoDeEtapa) =>
+  pipelines.flatMap((p) => p.etapas.filter((e) => e.tipo === tipo).map((e) => e.id));
+
+/** Pipeline de venda é a que cota ou envia proposta: a etapa ganha dela é venda (as de reunião não são). */
+export const ehDeVenda = (p: Pipeline) => p.etapa_ao_cotar !== null || p.etapa_ao_enviar !== null;
+
+/** Etapas onde uma negociação pode começar: abertas, de pipelines ativas */
+export const etapasDeEntrada = (pipelines: Pipeline[]) =>
+  pipelinesAtivas(pipelines).map((p) => ({ ...p, etapas: p.etapas.filter((e) => e.tipo === "aberta") }));
+
+/** O que o "Mover" mostra: as etapas de cada pipeline ativa, com a da negociação primeiro */
+export interface GrupoDeEtapas {
+  id: string;
+  nome: string;
+  etapas: Pick<Etapa, "id" | "nome" | "tipo">[];
+}
+
+export function gruposParaMover(pipelines: Pipeline[], atual: string): GrupoDeEtapas[] {
+  const ativas = pipelinesAtivas(pipelines);
+  return [...ativas.filter((p) => p.id === atual), ...ativas.filter((p) => p.id !== atual)].map(({ id, nome, etapas }) => ({
+    id,
+    nome,
+    etapas: etapas.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
+  }));
+}
+
+/** A negociação ainda está antes da etapa de "proposta enviada" da pipeline dela */
+export function antesDoEnvio(pipelines: Pipeline[], etapaId: string): boolean {
+  const achada = acharEtapa(pipelines, etapaId);
+  const envio = achada?.pipeline.etapas.find((e) => e.id === achada.pipeline.etapa_ao_enviar);
+  return Boolean(achada && envio && achada.etapa.tipo === "aberta" && achada.etapa.ordem < envio.ordem);
+}
+
+// ------------------------------------------------------------------ negociação
 export const TIPOS_DE_VEICULO: Record<TipoDeVeiculo, string> = { carro: "Carro", moto: "Moto", caminhao: "Caminhão" };
 
 export interface Negociacao {
   id: string;
+  /** O número do pedido, que o cliente vê */
+  numero: number;
   vendedor_id: string;
-  etapa: Etapa;
+  pipeline_id: string;
+  etapa_id: string;
+  /** Quando entrou na etapa atual */
+  etapa_desde: string;
   motivo_perda: string | null;
+  /** Por qual formulário o cliente chegou, se chegou por um */
+  formulario_id: string | null;
   cliente_nome: string;
   cliente_celular: string;
   cliente_email: string | null;
   placa: string | null;
-  tipo: TipoDeVeiculo;
-  marca: string;
-  modelo: string;
+  /** RF33: o veículo é opcional, mas vem inteiro (tipo, marca, modelo e valor juntos) */
+  tipo: TipoDeVeiculo | null;
+  marca: string | null;
+  modelo: string | null;
   ano_modelo: number | null;
-  valor_fipe_centavos: number;
-  uf: string;
+  valor_fipe_centavos: number | null;
+  uf: string | null;
   criado_em: string;
   atualizado_em: string;
 }
+
+/** Com veículo e estado: dá para cotar */
+export type NegociacaoCotavel = Negociacao & {
+  tipo: TipoDeVeiculo;
+  marca: string;
+  modelo: string;
+  valor_fipe_centavos: number;
+  uf: string;
+};
+
+export const podeCotar = <T extends Negociacao>(n: T): n is T & NegociacaoCotavel =>
+  n.tipo !== null && n.marca !== null && n.modelo !== null && n.valor_fipe_centavos !== null && n.uf !== null;
+
+export const nomeDoVeiculo = (n: Pick<Negociacao, "marca" | "modelo">) => (n.marca && n.modelo ? `${n.marca} ${n.modelo}` : "Sem veículo");
 
 /** O que o vendedor decide na cotação. O veículo vem da negociação, e o preço, da tabela. */
 export interface Ajustes {
@@ -60,7 +141,7 @@ export interface Retrato {
   vendedor: { nome: string; whatsapp: string };
   base: ComNome;
   cliente: { nome: string };
-  veiculo: Pick<Negociacao, "tipo" | "marca" | "modelo" | "ano_modelo" | "placa" | "valor_fipe_centavos" | "uf">;
+  veiculo: Pick<NegociacaoCotavel, "tipo" | "marca" | "modelo" | "ano_modelo" | "placa" | "valor_fipe_centavos" | "uf">;
   entrada: EntradaDaCotacao;
   regional: ComNome;
   tabela: ComNome;

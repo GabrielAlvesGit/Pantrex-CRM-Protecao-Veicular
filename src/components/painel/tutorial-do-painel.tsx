@@ -4,8 +4,8 @@ import { Tutorial, type Tela } from "@/components/ui/tutorial";
 
 const DADOS_DA_NEGOCIACAO: Tela["passos"] = [
   { alvo: "cliente", titulo: "Quem é o cliente", texto: "Nome e celular bastam para começar. O e-mail pode ficar para depois." },
-  { alvo: "veiculo", titulo: "Qual é o veículo", texto: "Escolha marca, modelo e ano: o valor FIPE vem sozinho. O estado onde ele circula define a tabela de preços." },
-  { alvo: "salvar", titulo: "Salve e veja os preços", texto: "Os planos aparecem lado a lado. Escolha um, gere a cotação e mande a proposta pelo WhatsApp." },
+  { alvo: "veiculo", titulo: "Qual é o veículo", texto: "Escolha marca, modelo e ano: o valor FIPE vem sozinho. Ainda não sabe? Deixe em branco e complete antes de cotar." },
+  { alvo: "salvar", titulo: "Salve e veja os preços", texto: "Com o veículo, os planos aparecem lado a lado. Na negociação nova, escolha também em que pipeline e etapa ela começa." },
 ];
 
 const DO_VENDEDOR: Tela[] = [
@@ -25,7 +25,8 @@ const DO_VENDEDOR: Tela[] = [
     em: /^\/painel\/funil$/,
     rota: "/painel/funil",
     passos: [
-      { alvo: "etapas", titulo: "Cada coluna é uma etapa", texto: "Arraste o cartão ou use o botão Mover. Gerar e enviar a cotação já movem sozinhos." },
+      { alvo: "pipelines", titulo: "Uma pipeline por vez", texto: "Vendas, reuniões, clientes que faltaram: escolha aqui qual funil ver. Pelo Mover, a negociação passa de uma pipeline para outra." },
+      { alvo: "etapas", titulo: "Cada coluna é uma etapa", texto: "Arraste o cartão ou use o botão Mover. Em Vendas, gerar e enviar a cotação já movem sozinhos." },
       { alvo: "filtros", titulo: "Ache rápido", texto: "Busque por cliente, placa ou veículo, ou veja só as propostas que estão vencendo." },
     ],
   },
@@ -63,6 +64,8 @@ const cadastro = (nome: string, endereco: string, texto: string, noCompleto = fa
 });
 
 const DO_ADMINISTRADOR: Tela[] = [
+  cadastro("Pipelines", "pipelines", "A ordem daqui é a do Funil. Abra uma pipeline para mudar as etapas e o movimento automático.", true),
+  cadastro("Formulários", "formularios", "Copie o link e cole no site, na bio ou no WhatsApp. O pedido cai na etapa escolhida, para o vendedor certo.", true),
   cadastro("Tabelas de preços", "tabelas", "Cada regional usa a tabela que vale no dia. Para mudar preços, crie a próxima a partir da atual.", true),
   cadastro("Planos", "planos", "Abra um plano para mudar os serviços de cada regional e os adicionais que ele oferece."),
   cadastro("Adicionais", "adicionais", "O preço muda nas próximas cotações. As que já foram geradas ficam como estão."),
@@ -71,10 +74,14 @@ const DO_ADMINISTRADOR: Tela[] = [
   cadastro("Bases de vendas", "bases", "A base diz em quais regionais cada equipe pode vender."),
   cadastro("Usuários", "usuarios", "O lápis edita os dados. O outro ícone tira ou devolve o acesso na hora.", true),
   {
-    nome: "Conferência",
-    em: /^\/painel\/config\/conferencia$/,
-    rota: "/painel/config/conferencia",
-    passos: [{ alvo: "casos", titulo: "O cálculo está certo?", texto: "O sistema refaz 10 cotações de resultado conhecido. Mais abaixo, dá para colar outros casos." }],
+    nome: "Pipeline",
+    em: /^\/painel\/config\/pipelines\/[^/]+$/,
+    passos: [{ alvo: "formulario", titulo: "Etapas e movimento", texto: "Renomeie, troque a ordem e o tipo das etapas. Ao apagar uma etapa com negociações, escolha para onde elas vão." }],
+  },
+  {
+    nome: "Formulário",
+    em: /^\/painel\/config\/formularios\/[^/]+$/,
+    passos: [{ alvo: "formulario", titulo: "Para onde vai o pedido", texto: "Escolha a etapa e quem recebe. No rodízio, cada pedido vai para quem recebeu há mais tempo." }],
   },
   {
     nome: "Cadastro",

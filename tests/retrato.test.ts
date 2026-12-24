@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { calcularCotacao, gerarCotacao, montarEntrada, resumoDosPrecos, type PedidoDeGravacao } from "@/application/cotacao";
-import type { Ajustes, Negociacao } from "@/domain/negociacao";
+import type { Ajustes, NegociacaoCotavel } from "@/domain/negociacao";
 import { casosOficiais, dados, veiculos } from "./apoio";
 
 /** R26: o que acontece com o que já foi cotado quando o administrador muda um valor. Não usa o banco. */
 describe("mudar valores depois de cotar", () => {
   const caso = casosOficiais.find((c) => c.id === "P07")!.entrada;
-  const negociacao = { ...caso, id: "n1", cliente_nome: "Cliente", placa: null } as unknown as Negociacao;
+  const negociacao = { ...caso, id: "n1", cliente_nome: "Cliente", placa: null } as unknown as NegociacaoCotavel;
   const ajustes: Ajustes = { data: caso.data, base: caso.base, plano: caso.plano ?? null, adicionais: caso.adicionais ?? {}, adesoes: {}, cupom_pct: null };
 
   const preparar = () => {

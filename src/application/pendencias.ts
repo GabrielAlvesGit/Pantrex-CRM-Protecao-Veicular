@@ -1,5 +1,4 @@
 import { somarDias } from "@/domain/motor/basico";
-import type { Etapa } from "@/domain/negociacao";
 
 /** O que pede ação do vendedor, do mais urgente para o menos (RF16). */
 export const MOTIVOS = {
@@ -13,19 +12,22 @@ export const MOTIVOS = {
 export type MotivoDaPendencia = keyof typeof MOTIVOS;
 
 interface Aberta {
-  etapa: Etapa;
+  /** Pipeline de venda: sem cotação, falta cotar. Numa reunião, não */
+  deVenda: boolean;
+  /** Ainda antes da etapa de "proposta enviada" da pipeline */
+  antesDoEnvio: boolean;
   cotacoes: { status: string; valida_ate: string | null }[];
 }
 
 /** Olha só a última cotação, que vem primeiro na lista. */
 export function pendenciaDe(n: Aberta, hoje: string): MotivoDaPendencia | null {
   const ultima = n.cotacoes[0];
-  if (!ultima) return "sem_cotacao";
+  if (!ultima) return n.deVenda ? "sem_cotacao" : null;
   // Fora da tabela: não há preço a oferecer, então não há o que cobrar do vendedor
   if (!ultima.valida_ate) return null;
   if (ultima.valida_ate < hoje) return "vencida";
   if (ultima.valida_ate === hoje) return "vence_hoje";
-  if (n.etapa === "cotacao" || n.etapa === "novo_lead") return "sem_envio";
+  if (n.antesDoEnvio) return "sem_envio";
   return ultima.valida_ate <= somarDias(hoje, 2) ? "vencendo" : null;
 }
 

@@ -19,6 +19,8 @@ const DO_DIA_A_DIA: Item[] = [
   { href: "/painel/cotacoes", nome: "Cotações", icone: "cotacoes" },
 ];
 const DA_CONFIGURACAO: Item[] = [
+  { href: "/painel/config/pipelines", nome: "Pipelines", icone: "pipelines" },
+  { href: "/painel/config/formularios", nome: "Formulários", icone: "formularios" },
   { href: "/painel/config/tabelas", nome: "Tabelas de preços", icone: "tabelas" },
   { href: "/painel/config/planos", nome: "Planos", icone: "planos" },
   { href: "/painel/config/adicionais", nome: "Adicionais", icone: "adicionais" },
@@ -26,7 +28,6 @@ const DA_CONFIGURACAO: Item[] = [
   { href: "/painel/config/regionais", nome: "Regionais", icone: "regionais" },
   { href: "/painel/config/bases", nome: "Bases de vendas", icone: "bases" },
   { href: "/painel/config/usuarios", nome: "Usuários", icone: "usuarios" },
-  { href: "/painel/config/conferencia", nome: "Conferência", icone: "conferencia" },
 ];
 
 /** Fixo à esquerda no computador; no celular, uma barra com o menu que abre. */

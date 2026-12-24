@@ -2,9 +2,8 @@
 
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ItemDaBusca } from "@/components/ui/busca";
-import type { TipoDeVeiculo } from "@/domain/tipos";
 
-export const CAMINHO_DO_TIPO: Record<TipoDeVeiculo, string> = { carro: "cars", moto: "motorcycles", caminhao: "trucks" };
+export { CAMINHO_DO_TIPO } from "@/lib/fipe";
 
 const guardados = new Map<string, unknown>();
 
