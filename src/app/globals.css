@@ -97,10 +97,10 @@
 }
 
 /*
- * A capa do início, no desenho do zumi: uma moldura escura de borda a borda e, dentro dela, o painel
- * com o amanhecer da marca. No alto, a aba do painel guarda o logo e a faixa escura do menu desce da
- * moldura num degrau; embaixo, os números ficam num degrau igual, ao contrário.
- * Na chegada, o sol vem de perto e recua até encaixar; então aparecem menu, textos, cartão e cookies.
+ * A capa do início, no desenho do zumi: o painel com o amanhecer da marca, a uma margem da borda da
+ * tela, na cor da página. No alto, a aba do painel guarda o logo e a faixa do menu entra nele num degrau;
+ * embaixo, os números ficam num degrau igual, ao contrário. Faixa, degraus e cantos têm a cor da página.
+ * Na chegada, o sol vem de perto e recua até encaixar; então aparecem menu, textos e cookies.
  */
 :root {
   --abertura: 1.6s;
@@ -143,7 +143,7 @@
   background: radial-gradient(
     circle at 0 100%,
     transparent calc(var(--raio-da-capa) - 0.5px),
-    var(--color-noite) var(--raio-da-capa)
+    var(--color-papel) var(--raio-da-capa)
   );
 }
 
@@ -165,7 +165,7 @@
     background: radial-gradient(
       circle at 100% 0,
       transparent calc(var(--raio-da-capa) - 0.5px),
-      var(--color-noite) var(--raio-da-capa)
+      var(--color-papel) var(--raio-da-capa)
     );
   }
 }
@@ -223,9 +223,22 @@
   }
 }
 
-/* No alto do início, o cabeçalho desce para a faixa do menu (ao rolar, vira a barra branca) */
+/* No alto do início, o cabeçalho desce para a faixa do menu e rola junto com a capa */
 .cabecalho[data-capa]:not([data-solido]) {
   padding-top: var(--margem-da-capa);
+}
+
+/* Quando a capa sai da tela, a barra inteira desce do alto */
+@media (prefers-reduced-motion: no-preference) {
+  .cabecalho[data-capa][data-vidro] {
+    animation: desce var(--duracao) var(--curva);
+  }
+}
+
+@keyframes desce {
+  from {
+    translate: 0 -100%;
+  }
 }
 
 /* A primeira parte é a espera: quase parada, para parecer que está carregando */

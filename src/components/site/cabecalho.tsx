@@ -18,15 +18,20 @@ function passouDoBanner() {
   return banner !== null && banner.getBoundingClientRect().bottom <= 0;
 }
 
-/** Transparente no alto da página, branco ao rolar sobre o banner ou com o menu aberto, e vidro da segunda seção em diante. */
+/**
+ * Transparente no alto da página, branco ao rolar sobre o banner ou com o menu aberto, e vidro da segunda
+ * seção em diante. No início, enquanto a capa está na tela, o menu fica na faixa dela e rola junto; a barra
+ * inteira só desce quando a capa sai da tela.
+ */
 export function Cabecalho() {
   const caminho = usePathname();
   const [aberto, setAberto] = useState(false);
   const rolou = useSyncExternalStore(ouvirRolagem, () => window.scrollY > 8, () => false);
   const passou = useSyncExternalStore(ouvirRolagem, passouDoBanner, () => false);
-  const solido = rolou || aberto;
   // No início, o cabeçalho desce para a faixa do menu, no alto da capa (globals.css)
   const capa = caminho === "/";
+  const naCapa = capa && !passou;
+  const solido = aberto || (rolou && !naCapa);
   useAberturaFeita();
 
   return (
@@ -34,7 +39,8 @@ export function Cabecalho() {
       data-solido={solido || undefined}
       data-vidro={(passou && !aberto) || undefined}
       data-capa={capa || undefined}
-      className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
+      data-na-capa={(naCapa && !aberto) || undefined}
+      className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-capa:text-noite data-na-capa:absolute data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
       onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
     >
       <div className="mx-auto grid h-18 max-w-6xl grid-cols-[1fr_auto] items-center gap-6 px-6 lg:grid-cols-[1fr_auto_1fr]">
@@ -45,7 +51,10 @@ export function Cabecalho() {
             className="suave absolute inset-0 group-data-solido/cabecalho:opacity-0" />
         </Link>
 
-        {/* O menu no centro, com a página atual sublinhada; o Entrar à direita, com a seta num círculo */}
+        {/*
+          O menu no centro, com a página atual sublinhada; o Entrar à direita, com a seta num círculo.
+          No início, o menu fica na faixa branca da capa: escuro, como na barra.
+        */}
         <nav aria-label="Principal" className="hidden lg:block">
           <ul className="flex items-center gap-10">
             {PAGINAS.map(({ href, nome }) => (
@@ -53,7 +62,7 @@ export function Cabecalho() {
                 <Link
                   href={href}
                   aria-current={caminho === href ? "page" : undefined}
-                  className="relative block py-2 font-medium text-white/75 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-current after:transition-transform after:duration-(--duracao) hover:text-white hover:after:scale-x-100 aria-[current=page]:text-white aria-[current=page]:after:scale-x-100 group-data-solido/cabecalho:text-grafite group-data-solido/cabecalho:hover:text-noite group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
+                  className="relative block py-2 font-medium text-white/75 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-current after:transition-transform after:duration-(--duracao) hover:text-white hover:after:scale-x-100 aria-[current=page]:text-white aria-[current=page]:after:scale-x-100 group-data-capa/cabecalho:text-grafite group-data-capa/cabecalho:hover:text-noite group-data-capa/cabecalho:aria-[current=page]:text-indigo-forte group-data-solido/cabecalho:text-grafite group-data-solido/cabecalho:hover:text-noite group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
                 >
                   {nome}
                 </Link>
@@ -66,12 +75,12 @@ export function Cabecalho() {
           <Link
             href="/painel"
             prefetch={false}
-            className="group/entrar hidden min-h-11 items-center gap-3 rounded-full bg-papel py-1.5 pr-1.5 pl-5 font-semibold text-noite lg:flex group-data-solido/cabecalho:bg-noite group-data-solido/cabecalho:text-white"
+            className="hidden min-h-11 items-center gap-3 rounded-full bg-papel py-1.5 pr-1.5 pl-5 font-semibold text-noite hover:bg-ceu-claro lg:flex group-data-capa/cabecalho:bg-noite group-data-capa/cabecalho:text-white group-data-capa/cabecalho:hover:bg-indigo-forte group-data-solido/cabecalho:bg-noite group-data-solido/cabecalho:text-white group-data-solido/cabecalho:hover:bg-indigo-forte"
           >
             Entrar
             <span
               aria-hidden="true"
-              className="suave grid size-8 place-items-center rounded-full bg-noite text-white group-hover/entrar:bg-indigo-forte group-data-solido/cabecalho:bg-papel group-data-solido/cabecalho:text-noite"
+              className="grid size-8 place-items-center rounded-full bg-noite text-white group-data-capa/cabecalho:bg-papel group-data-capa/cabecalho:text-noite group-data-solido/cabecalho:bg-papel group-data-solido/cabecalho:text-noite"
             >
               <svg viewBox="0 0 24 24" className="size-4 fill-none stroke-current stroke-2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M7 17 17 7M9 7h8v8" />
