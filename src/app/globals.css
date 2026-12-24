@@ -97,23 +97,32 @@
 }
 
 /*
- * Abertura do início, como uma tela de carregamento: só o céu com o sol, ampliado na tela toda.
- * Ele recua até encaixar no banner; então aparecem menu, título e cookies, e o carro chega.
+ * A capa do início: uma moldura com a foto, a uma margem da borda da tela. No alto, a aba do menu
+ * recorta a moldura; embaixo, à esquerda, os números também. Os cantos côncavos dos recortes são da
+ * cor da página, para a aba e os números parecerem encaixados.
+ * Na chegada, a foto vem de perto e recua até encaixar; então aparecem menu, textos, cartão e cookies.
  */
 :root {
-  --abertura: 2s;
-}
-
-@utility cena {
-  transform-origin: 50% 100%;
+  --abertura: 1.6s;
+  --margem-da-capa: 0.5rem;
+  --raio-do-recorte: 1.25rem;
 
   @media (width >= 48rem) {
-    transform-origin: 72% 100%;
+    --margem-da-capa: 0.75rem;
+    --raio-do-recorte: 1.5rem;
   }
+}
 
+@utility moldura-da-capa {
+  height: calc(100svh - 2 * var(--margem-da-capa));
+  min-height: 42rem;
+  max-height: 58rem;
+}
+
+@utility foto-da-capa {
   @media (prefers-reduced-motion: no-preference) {
     [data-abrir] & {
-      animation: encaixe var(--abertura);
+      animation: aproxima var(--abertura) backwards;
     }
   }
 }
@@ -126,56 +135,108 @@
   }
 }
 
-/* Quem gira é a volta inteira, em torno do centro do sol: o carro acompanha a curva */
-@utility volta {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: chegada 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-
-    [data-abrir] & {
-      animation-delay: var(--abertura);
-    }
-  }
-}
-
-/* O sol como estrada, na página inicial, com o mesmo visual esfumado do amanhecer. */
-@utility horizonte {
+@utility recorte-dos-numeros {
   position: absolute;
-  top: calc(100% - 11rem);
-  left: 50%;
-  width: max(150vw, 80rem);
-  aspect-ratio: 1;
-  margin-left: calc(max(150vw, 80rem) / -2);
-  border-radius: 50%;
+  bottom: 0;
+  left: 0;
+  padding: 1rem 1.25rem 0.875rem;
+  background: var(--color-papel);
+  border-top-right-radius: var(--raio-do-recorte);
 
-  &::before {
+  @media (width >= 48rem) {
+    padding: 1.25rem 2rem 1rem 2.25rem;
+  }
+
+  /* Um canto acima, junto da borda esquerda da moldura, e outro à direita, junto da borda de baixo */
+  &::before,
+  &::after {
     content: "";
     position: absolute;
-    inset: -12.5%;
-    border-radius: 50%;
+    width: var(--raio-do-recorte);
+    height: var(--raio-do-recorte);
     pointer-events: none;
     background: radial-gradient(
-      circle closest-side,
-      var(--color-aurora) 0 78%,
-      var(--color-sol) 80%,
-      color-mix(in oklab, var(--color-ceu) 70%, transparent) 83%,
-      transparent 98%
+      circle at 100% 0,
+      transparent calc(var(--raio-do-recorte) - 0.5px),
+      var(--color-papel) var(--raio-do-recorte)
     );
   }
 
+  &::before {
+    bottom: 100%;
+    left: 0;
+  }
+
+  &::after {
+    bottom: 0;
+    left: 100%;
+  }
+}
+
+/* No alto do início, o menu fica numa aba que desce da borda da tela e recorta a moldura da capa */
+.cabecalho[data-capa] .aba-do-menu {
+  --folga: 0.5rem;
+
+  align-self: stretch;
+  margin-right: calc(var(--folga) * -1);
+  padding-inline: var(--folga);
+  color: var(--color-noite);
+  background: var(--color-papel);
+  border-radius: 0 0 var(--raio-do-recorte) var(--raio-do-recorte);
+  transition: background-color var(--duracao) var(--curva);
+
   @media (width >= 48rem) {
-    top: calc(100% - 15rem);
-    left: 72%;
+    --folga: 1.5rem;
+  }
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    top: var(--margem-da-capa);
+    width: var(--raio-do-recorte);
+    height: var(--raio-do-recorte);
+    pointer-events: none;
+    transition: opacity var(--duracao) var(--curva);
+  }
+
+  &::before {
+    right: 100%;
+    background: radial-gradient(
+      circle at 0 100%,
+      transparent calc(var(--raio-do-recorte) - 0.5px),
+      var(--color-papel) var(--raio-do-recorte)
+    );
+  }
+
+  &::after {
+    left: 100%;
+    background: radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--raio-do-recorte) - 0.5px),
+      var(--color-papel) var(--raio-do-recorte)
+    );
+  }
+}
+
+/* Da segunda seção em diante, o cabeçalho é vidro: a aba some nele */
+.cabecalho[data-capa][data-vidro] .aba-do-menu {
+  background: transparent;
+
+  &::before,
+  &::after {
+    opacity: 0;
   }
 }
 
 /* A primeira parte é a espera: quase parada, para parecer que está carregando */
-@keyframes encaixe {
+@keyframes aproxima {
   from {
-    transform: scale(2);
+    transform: scale(1.22);
     animation-timing-function: linear;
   }
-  45% {
-    transform: scale(1.9);
+  35% {
+    transform: scale(1.2);
     animation-timing-function: cubic-bezier(0.7, 0, 0.15, 1);
   }
 }
@@ -183,11 +244,5 @@
 @keyframes aparece {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes chegada {
-  from {
-    transform: rotate(-75deg);
   }
 }

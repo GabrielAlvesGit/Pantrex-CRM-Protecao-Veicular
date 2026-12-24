@@ -25,12 +25,15 @@ export function Cabecalho() {
   const rolou = useSyncExternalStore(ouvirRolagem, () => window.scrollY > 8, () => false);
   const passou = useSyncExternalStore(ouvirRolagem, passouDoBanner, () => false);
   const solido = rolou || aberto;
+  // No início, o menu fica numa aba recortada na capa (o desenho está no globals.css)
+  const capa = caminho === "/";
   useAberturaFeita();
 
   return (
     <header
       data-solido={solido || undefined}
       data-vidro={(passou && !aberto) || undefined}
+      data-capa={capa || undefined}
       className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
       onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
     >
@@ -42,40 +45,46 @@ export function Cabecalho() {
             className="suave absolute inset-0 group-data-solido/cabecalho:opacity-0" />
         </Link>
 
-        <nav aria-label="Principal" className="hidden md:block">
-          <ul className="flex items-center gap-9">
-            {PAGINAS.map(({ href, nome }) => (
-              <li key={href}>
+        <div className="aba-do-menu relative flex items-center">
+          <nav aria-label="Principal" className="hidden md:block">
+            <ul className="flex items-center gap-9">
+              {PAGINAS.map(({ href, nome }) => (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    aria-current={caminho === href ? "page" : undefined}
+                    className="relative block py-2 font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:origin-left after:scale-x-0 after:bg-sol after:transition-transform after:duration-(--duracao) after:ease-(--curva) hover:after:scale-x-100 aria-[current=page]:after:scale-x-100 group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
+                  >
+                    {nome}
+                  </Link>
+                </li>
+              ))}
+              <li>
                 <Link
-                  href={href}
-                  aria-current={caminho === href ? "page" : undefined}
-                  className="relative block py-2 font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:origin-left after:scale-x-0 after:bg-sol after:transition-transform after:duration-(--duracao) after:ease-(--curva) hover:after:scale-x-100 aria-[current=page]:after:scale-x-100 group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
+                  href="/painel"
+                  prefetch={false}
+                  className={
+                    capa
+                      ? "flex min-h-11 items-center rounded-full bg-noite px-6 font-semibold text-white hover:bg-indigo-forte"
+                      : "flex min-h-11 items-center rounded-full border border-current px-6 font-semibold hover:bg-white hover:text-noite group-data-solido/cabecalho:hover:border-noite group-data-solido/cabecalho:hover:bg-noite group-data-solido/cabecalho:hover:text-white"
+                  }
                 >
-                  {nome}
+                  Entrar
                 </Link>
               </li>
-            ))}
-            <li>
-              <Link
-                href="/painel"
-                prefetch={false}
-                className="flex min-h-11 items-center rounded-full border border-current px-6 font-semibold hover:bg-white hover:text-noite group-data-solido/cabecalho:hover:border-noite group-data-solido/cabecalho:hover:bg-noite group-data-solido/cabecalho:hover:text-white"
-              >
-                Entrar
-              </Link>
-            </li>
-          </ul>
-        </nav>
+            </ul>
+          </nav>
 
-        <button
-          type="button"
-          aria-expanded={aberto}
-          aria-controls="menu-celular"
-          onClick={() => setAberto(!aberto)}
-          className="min-h-11 rounded-full border border-current px-5 font-semibold md:hidden"
-        >
-          {aberto ? "Fechar" : "Menu"}
-        </button>
+          <button
+            type="button"
+            aria-expanded={aberto}
+            aria-controls="menu-celular"
+            onClick={() => setAberto(!aberto)}
+            className="min-h-11 rounded-full border border-current px-5 font-semibold md:hidden"
+          >
+            {aberto ? "Fechar" : "Menu"}
+          </button>
+        </div>
       </div>
 
       <div

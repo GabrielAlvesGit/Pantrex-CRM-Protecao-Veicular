@@ -13,15 +13,18 @@ export function useAberturaFeita() {
 }
 
 /**
- * A capa do início. Na chegada, abre como uma tela de carregamento: só o céu com o sol, na tela toda.
- * Depois a cena recua até encaixar, o resto aparece e o carro chega. O movimento está no globals.css.
+ * A capa do início: uma moldura com a foto, a uma margem da borda da tela, recortada no alto pela aba
+ * do menu e embaixo pelos números. Na chegada, a foto vem de perto e recua até encaixar; depois aparecem
+ * menu, textos e cartão. O movimento e os recortes estão no globals.css.
  */
 export function Capa({ children }: { children: ReactNode }) {
   const [abrir] = useState(() => !jaAbriu);
 
   return (
-    <section data-abrir={abrir || undefined} className="banner-inicio relative isolate min-h-dvh overflow-hidden">
-      {children}
+    <section data-abrir={abrir || undefined} className="banner-inicio p-(--margem-da-capa)">
+      <div className="moldura-da-capa relative isolate overflow-hidden rounded-[1.75rem] rounded-bl-none bg-noite text-white md:rounded-[2.25rem] md:rounded-bl-none">
+        {children}
+      </div>
     </section>
   );
 }
