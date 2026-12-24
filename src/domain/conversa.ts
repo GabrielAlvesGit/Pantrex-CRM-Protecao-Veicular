@@ -1,0 +1,135 @@
+import { limparCelular } from "@/lib/formato";
+
+/**
+ * RF41 e RF42. A conversa do site faz uma pergunta por vez, nesta ordem. O banco guarda a etapa
+ * mais adiantada de cada conversa, com a mesma ordem (privado.ordem_da_etapa): mude as duas juntas.
+ */
+export const ETAPAS_DA_CONVERSA = ["abriu", "acordo", "nome", "celular", "email", "tipo", "marca", "modelo", "ano", "uf", "enviou"] as const;
+
+export type EtapaDaConversa = (typeof ETAPAS_DA_CONVERSA)[number];
+export type Pergunta = Exclude<EtapaDaConversa, "abriu" | "enviou">;
+
+const DO_VEICULO: readonly Pergunta[] = ["tipo", "marca", "modelo", "ano"];
+
+export const ehDoVeiculo = (p: Pergunta) => DO_VEICULO.includes(p);
+
+/** Como cada etapa aparece em Conversas do site */
+export const NOME_DA_ETAPA: Record<Exclude<EtapaDaConversa, "abriu">, string> = {
+  acordo: "De acordo com a privacidade",
+  nome: "Nome",
+  celular: "Celular",
+  email: "E-mail",
+  tipo: "Tipo do veículo",
+  marca: "Marca",
+  modelo: "Modelo",
+  ano: "Ano",
+  uf: "Estado",
+  enviou: "Enviou o pedido",
+};
+
+export const ordemDa = (etapa: EtapaDaConversa) => ETAPAS_DA_CONVERSA.indexOf(etapa);
+
+/** As perguntas de um formulário, na ordem. Sem o veículo, o estado vem logo depois do e-mail. */
+export const perguntasDo = (pedeVeiculo: boolean): Pergunta[] => [
+  "acordo",
+  "nome",
+  "celular",
+  "email",
+  ...(pedeVeiculo ? DO_VEICULO : []),
+  "uf",
+];
+
+/**
+ * O que perguntar agora. Quem segue sem o veículo (ou fica sem a tabela FIPE) pula o resto dele.
+ * Null: tudo respondido, falta só conferir e enviar.
+ */
+export function proximaPergunta(respondidas: readonly Pergunta[], pedeVeiculo: boolean, semVeiculo: boolean): Pergunta | null {
+  return perguntasDo(pedeVeiculo && !semVeiculo).find((p) => !respondidas.includes(p)) ?? null;
+}
+
+// ------------------------------------------------------------------ respostas
+export type Leitura = { valor: string } | { erro: string };
+
+/** Tira o que não se vê (caracteres de controle, de largura zero e de troca de direção) e junta os espaços */
+export const limparTexto = (texto: string) =>
+  texto.normalize("NFC").replace(/\p{Cf}/gu, "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
+
+/** Letras de qualquer língua, com acento, apóstrofo, ponto e hífen: "Ana Maria", "D'Ávila", "Jr." */
+const NOME = /^\p{L}[\p{L}\p{M}'’. -]*$/u;
+
+export function lerNome(texto: string): Leitura {
+  const nome = limparTexto(texto);
+  if (!nome) return { erro: "Digite o seu nome." };
+  if (nome.length > 120) return { erro: "Use até 120 letras." };
+  if (!NOME.test(nome) || (nome.match(/\p{L}/gu)?.length ?? 0) < 2) return { erro: "Escreva o seu nome só com letras, como Maria Souza." };
+  return { valor: nome };
+}
+
+export function lerCelular(texto: string): Leitura {
+  const numeros = limparCelular(limparTexto(texto));
+  if (!numeros) return { erro: "Digite o seu celular com DDD." };
+  if (!/^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(numeros)) return { erro: "Digite o celular com DDD, como (11) 91234-5678." };
+  return { valor: numeros };
+}
+
+/** O e-mail é opcional: vazio volta como valor vazio. O servidor confere de novo, com a regra completa. */
+export function lerEmail(texto: string): Leitura {
+  const email = limparTexto(texto).toLowerCase();
+  if (email.length > 160) return { erro: "Use até 160 letras." };
+  if (email && !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)) return { erro: "Confira o e-mail: falta alguma parte, como o @ ou o .com." };
+  return { valor: email };
+}
+
+export const primeiroNome = (nome: string) => limparTexto(nome).split(" ")[0] ?? "";
+
+// ------------------------------------------------------------------ funil (RF42)
+export interface LinhaDoFunil {
+  etapa: Exclude<EtapaDaConversa, "abriu">;
+  /** Viram a pergunta: responderam a anterior */
+  chegaram: number;
+  /** Responderam e foram adiante */
+  passaram: number;
+  /** Viram a pergunta e saíram sem responder */
+  pararam: number;
+  /** Quantos passaram, sobre quantos abriram a conversa, em pontos inteiros */
+  pct: number;
+}
+
+export interface Funil {
+  abriram: number;
+  linhas: LinhaDoFunil[];
+  /** A linha onde mais gente saiu, ou -1 se ninguém saiu */
+  maiorParada: number;
+}
+
+/**
+ * Monta o funil a partir de quantas conversas pararam em cada etapa. Quem pulou o veículo conta
+ * como tendo passado pelas perguntas dele.
+ */
+export function montarFunil(porEtapa: Partial<Record<EtapaDaConversa, number>>, pedeVeiculo: boolean): Funil {
+  const noMinimo = (etapa: EtapaDaConversa) =>
+    ETAPAS_DA_CONVERSA.reduce((soma, e) => (ordemDa(e) >= ordemDa(etapa) ? soma + Math.max(0, porEtapa[e] ?? 0) : soma), 0);
+
+  const abriram = noMinimo("abriu");
+  let chegaram = abriram;
+  const linhas = [...perguntasDo(pedeVeiculo), "enviou" as const].map((etapa) => {
+    const passaram = noMinimo(etapa);
+    const linha = { etapa, chegaram, passaram, pararam: chegaram - passaram, pct: abriram ? Math.round((passaram * 100) / abriram) : 0 };
+    chegaram = passaram;
+    return linha;
+  });
+
+  const maiorParada = linhas.reduce((maior, l, i) => (l.pararam > 0 && (maior < 0 || l.pararam > linhas[maior]!.pararam) ? i : maior), -1);
+  return { abriram, linhas, maiorParada };
+}
+
+/**
+ * A pergunta em que a pessoa saiu: a seguinte à última que respondeu. Quem pula o veículo só fica
+ * marcado ao responder o estado, então aqui as perguntas do veículo sempre contam.
+ */
+export function ondeParou(ultima: EtapaDaConversa, pedeVeiculo: boolean): string {
+  if (ultima === "enviou") return "Enviou o pedido";
+  const perguntas = perguntasDo(pedeVeiculo);
+  const seguinte = ultima === "abriu" ? perguntas[0] : perguntas[perguntas.indexOf(ultima as Pergunta) + 1];
+  return seguinte ? NOME_DA_ETAPA[seguinte] : "Conferência, antes de enviar";
+}

@@ -276,3 +276,17 @@
     opacity: 0;
   }
 }
+
+/* RF41: cada balão da conversa chega de leve, de baixo para cima */
+@utility balao-chega {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: chega-balao 0.25s ease-out;
+  }
+}
+
+@keyframes chega-balao {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { TIPOS_DE_ETAPA, type TipoDeEtapa } from "@/domain/negociacao";
-import { ESTADOS, limparCelular } from "@/lib/formato";
 
 const texto = z.string().trim();
 const uuidOuNulo = z.preprocess((v) => (v === "" || v === undefined ? null : v), z.uuid().nullable());
@@ -79,15 +78,6 @@ export const regraDoFormulario = z
   }));
 
 export type DadosDoFormulario = z.infer<typeof regraDoFormulario>;
-
-/** RF35. O que o cliente manda pelo formulário público. O veículo vem à parte, conferido na FIPE pelo servidor. */
-export const regraDoPedido = z.object({
-  nome: texto.min(2, "Digite o seu nome.").max(120, "Use até 120 letras."),
-  celular: texto.transform(limparCelular).refine((n) => /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(n), "Digite o celular com DDD, como (11) 91234-5678."),
-  email: texto.max(160, "Use até 160 letras.").transform((v) => v || null).pipe(z.email("Confira o e-mail: falta alguma parte.").nullable()),
-  uf: texto.refine((uf) => uf in ESTADOS, "Escolha o estado."),
-  consentimento: z.literal("sim", "Marque o de acordo para o consultor poder falar com você."),
-});
 
 /** Os códigos que a FIPE deu ao que o cliente escolheu: o servidor busca o veículo de novo com eles */
 export const regraDoVeiculoDaFipe = z.object({

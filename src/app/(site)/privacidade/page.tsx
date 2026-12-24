@@ -15,6 +15,11 @@ const TOPICOS = [
       "Para montar uma cotação, registramos informações do veículo (marca, modelo, ano, placa e UF) e os dados de contato informados na conversa ou no formulário do site, como nome, telefone/WhatsApp, e-mail e estado.",
   },
   {
+    titulo: "A conversa de cotação do site",
+    texto:
+      "Antes da primeira pergunta, a conversa pede o seu de acordo. Com ele, o nome e o celular ficam guardados conforme você responde, mesmo que você não termine, para um consultor poder retomar o contato. Também registramos até qual pergunta a conversa chegou, para melhorar o atendimento. Se você não terminar, esses dados são apagados depois de 90 dias; se enviar o pedido, eles passam para a sua negociação.",
+  },
+  {
     titulo: "Para que usamos essas informações",
     texto:
       "Os dados servem exclusivamente para consultar o valor na tabela FIPE, calcular a mensalidade dos planos, gerar o link da sua proposta e registrar o andamento da negociação.",

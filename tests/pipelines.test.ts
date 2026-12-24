@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { regraDaPipeline, regraDoFormulario, regraDoPedido } from "@/application/pipelines";
+import { regraDaPipeline, regraDoFormulario } from "@/application/pipelines";
 import {
   acharEtapa, antesDoEnvio, ehDeVenda, etapasDeEntrada, etapasDoTipo, gruposParaMover, nomeDoVeiculo, podeCotar, type Negociacao, type Pipeline,
 } from "@/domain/negociacao";
@@ -109,15 +109,3 @@ describe("regra do formulário (RF34)", () => {
   });
 });
 
-describe("pedido do cliente (RF35)", () => {
-  const pedido = { nome: "Mariana Costa", celular: "(11) 98700-1122", email: "", uf: "SP", consentimento: "sim" };
-  it("limpa o celular e aceita sem e-mail", () => {
-    expect(validar(regraDoPedido, pedido).dados).toMatchObject({ celular: "11987001122", email: null });
-  });
-  it("sem o de acordo, não entra", () => {
-    expect(validar(regraDoPedido, { ...pedido, consentimento: "" }).erros?.consentimento).toMatch(/de acordo/);
-  });
-  it("estado precisa existir", () => {
-    expect(validar(regraDoPedido, { ...pedido, uf: "XX" }).erros?.uf).toBe("Escolha o estado.");
-  });
-});

@@ -18,6 +18,7 @@ const TABELAS = [
   "regionais", "regional_ufs", "bases", "base_regionais", "categorias", "servicos", "adicionais", "adicional_conflitos",
   "planos", "plano_regionais", "plano_servicos", "plano_adicionais", "veiculo_marcas", "tabelas_preco", "faixas",
   "faixa_mensalidades", "perfis", "negociacoes", "cotacoes", "negociacao_eventos", "pipelines", "etapas", "formularios",
+  "conversas",
 ];
 
 describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
@@ -100,8 +101,11 @@ describe.runIf(temAcesso)("banco", { timeout: 60_000 }, () => {
       const escrito = await anonimo.from(t).insert({});
       expect(escrito.error, `escrever ${t}`).not.toBeNull();
     }
-    for (const f of ["ler_configuracao", "salvar_regional", "gravar_cotacao", "salvar_negociacao", "salvar_pipeline", "receber_formulario"])
+    for (const f of ["ler_configuracao", "salvar_regional", "gravar_cotacao", "salvar_negociacao", "salvar_pipeline", "receber_formulario", "registrar_etapa"])
       expect((await anonimo.rpc(f, f === "ler_configuracao" ? {} : { p: {} })).error?.code, f).toBe("42501");
+    // RF41 e RF42: a conversa só começa pelo servidor, e o funil é só do administrador
+    expect((await anonimo.rpc("iniciar_conversa", { p_endereco: "cotacao" })).error?.code).toBe("42501");
+    expect((await anonimo.rpc("funil_das_conversas", { p_formulario: crypto.randomUUID(), p_dias: 30 })).error?.code).toBe("42501");
   });
 
   it("os casos batem com a configuração lida do banco", async () => {

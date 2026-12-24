@@ -1,5 +1,5 @@
 import { cotar } from "@/domain/motor/cotar";
-import type { Ajustes, NegociacaoCotavel, Retrato } from "@/domain/negociacao";
+import { podeCotar, type Ajustes, type Negociacao, type NegociacaoCotavel, type Retrato } from "@/domain/negociacao";
 import type { CodigoDeErro, Configuracao, EntradaDaCotacao, MarcaDaLista, ResultadoDaCotacao } from "@/domain/tipos";
 
 /** De onde vêm os preços. */
@@ -18,6 +18,8 @@ export interface PedidoDeGravacao {
   valida_ate: string | null;
   mensalidade_centavos: number | null;
   retrato: Retrato;
+  /** RF41: gerada pela conversa do site, e não pelo vendedor. O histórico mostra assim. */
+  origem?: "site";
 }
 
 export interface GravadorDeCotacao {
@@ -55,7 +57,7 @@ export function resumoDosPrecos(r: ResultadoDaCotacao): string {
 }
 
 export type CotacaoGerada =
-  | { situacao: "gerada"; id: string; numero: number; token: string }
+  | { situacao: "gerada"; id: string; numero: number; token: string; status: PedidoDeGravacao["status"] }
   | { situacao: "erro"; codigo: CodigoDeErro }
   | { situacao: "preco_mudou"; resultado: ResultadoDaCotacao };
 
@@ -66,7 +68,8 @@ export async function gerarCotacao(
     negociacao: NegociacaoCotavel;
     ajustes: Ajustes;
     chave: string;
-    resumoVisto: string;
+    /** Os preços que a pessoa viu antes de gerar. Null: ninguém viu antes (a conversa do site). */
+    resumoVisto: string | null;
     autor: { id: string; nome: string; whatsapp: string };
   },
 ): Promise<CotacaoGerada> {
@@ -75,7 +78,7 @@ export async function gerarCotacao(
   const { resultado, config } = await calcularCotacao(deps.fontes, entrada);
 
   if (resultado.status === "erro") return { situacao: "erro", codigo: resultado.codigo };
-  if (resumoDosPrecos(resultado) !== pedido.resumoVisto) return { situacao: "preco_mudou", resultado };
+  if (pedido.resumoVisto !== null && resumoDosPrecos(resultado) !== pedido.resumoVisto) return { situacao: "preco_mudou", resultado };
 
   const nomear = (lista: { id: string; nome: string }[], id: string) => ({
     id,
@@ -113,5 +116,29 @@ export async function gerarCotacao(
       resultado,
     },
   });
-  return { situacao: "gerada", ...gravada };
+  return { situacao: "gerada", status: resultado.status, ...gravada };
+}
+
+/**
+ * RF41. A conversa do site cota sozinha, com a base de quem vai atender e sem plano escolhido: a
+ * proposta mostra todos. Devolve o endereço da proposta só quando há planos para mostrar; sem
+ * veículo, sem estado ou fora da tabela, o pedido segue sem ela e o vendedor completa.
+ */
+export async function cotarPeloSite(
+  deps: { fontes: FontesDePreco; gravador: GravadorDeCotacao; sortearToken: () => string },
+  pedido: { negociacao: Negociacao; autor: { id: string; nome: string; whatsapp: string; base_id: string }; chave: string; hoje: string },
+): Promise<{ token: string } | null> {
+  const { negociacao, autor, chave, hoje } = pedido;
+  if (!podeCotar(negociacao)) return null;
+  const r = await gerarCotacao(
+    { ...deps, gravador: { gravar: (p) => deps.gravador.gravar({ ...p, origem: "site" }) } },
+    {
+      negociacao,
+      ajustes: { data: hoje, base: autor.base_id, plano: null, adicionais: {}, adesoes: {}, cupom_pct: null },
+      chave,
+      resumoVisto: null,
+      autor: { id: autor.id, nome: autor.nome, whatsapp: autor.whatsapp },
+    },
+  );
+  return r.situacao === "gerada" && r.status === "ok" ? { token: r.token } : null;
 }

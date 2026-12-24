@@ -1,7 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import type { FontesDePreco, GravadorDeCotacao } from "@/application/cotacao";
+import type { Resposta as RespostaDaConversa } from "@/application/conversa";
 import type { DadosDaNegociacao } from "@/application/negociacao";
+import type { EtapaDaConversa } from "@/domain/conversa";
 import { normalizar } from "@/domain/motor/basico";
 import { ehDeVenda, etapasDoTipo, type Cotacao, type Negociacao, type Pipeline } from "@/domain/negociacao";
 import type { Configuracao, MarcaDaLista } from "@/domain/tipos";
@@ -34,18 +36,25 @@ export async function lerConfiguracao(): Promise<Configuracao> {
   return dados(await banco.rpc("ler_configuracao"));
 }
 
+async function veiculosDaMarca(banco: Awaited<ReturnType<typeof clienteDaSessao>> | ReturnType<typeof clienteSecreto>, marca: string) {
+  return dados<MarcaDaLista[]>(
+    await banco
+      .from("veiculo_marcas")
+      .select("lista, categoria:categoria_id, marca, ano_minimo, familias, versoes")
+      .eq("marca_normalizada", normalizar(marca))
+      .returns<MarcaDaLista[]>(),
+  );
+}
+
 export const fontesDePreco: FontesDePreco = {
   lerConfiguracao,
-  async lerVeiculosDaMarca(marca) {
-    const banco = await clienteDaSessao();
-    return dados<MarcaDaLista[]>(
-      await banco
-        .from("veiculo_marcas")
-        .select("lista, categoria:categoria_id, marca, ano_minimo, familias, versoes")
-        .eq("marca_normalizada", normalizar(marca))
-        .returns<MarcaDaLista[]>(),
-    );
-  },
+  lerVeiculosDaMarca: async (marca) => veiculosDaMarca(await clienteDaSessao(), marca),
+};
+
+/** RF41: a conversa do site cota sem ninguém logado. Só o servidor usa, depois de receber o pedido. */
+export const fontesDoServidor: FontesDePreco = {
+  lerConfiguracao: async () => dados(await clienteSecreto().rpc("ler_configuracao")),
+  lerVeiculosDaMarca: (marca) => veiculosDaMarca(clienteSecreto(), marca),
 };
 
 export const gravadorDeCotacao: GravadorDeCotacao = {
@@ -335,9 +344,49 @@ export interface PedidoRecebido {
   /** O primeiro nome de quem vai atender */
   vendedor: string;
   whatsapp: string | null;
+  /** Só para o servidor gerar a cotação: nunca vai para a tela */
+  negociacao: Negociacao;
+  autor: { id: string; nome: string; whatsapp: string; base_id: string };
 }
 
-/** P0002: o formulário saiu do ar entre abrir a página e enviar, ou não há vendedor para receber */
+/**
+ * P0002: o formulário saiu do ar ou não há vendedor para receber. P0003: a conversa já foi enviada
+ * ou ficou aberta mais de um dia. P0004: sem o de acordo, ou rápido demais para uma pessoa.
+ */
 export async function receberFormulario(p: Record<string, unknown>): Promise<PedidoRecebido> {
   return dados(await clienteSecreto().rpc("receber_formulario", { p }));
+}
+
+// ------------------------------------------------------------ conversa do site (RF41 e RF42)
+/** P0002: o formulário não está recebendo pedidos */
+export async function iniciarConversa(endereco: string): Promise<string> {
+  return dados<string>(await clienteSecreto().rpc("iniciar_conversa", { p_endereco: endereco }));
+}
+
+/** P0003: a conversa acabou. 22023: resposta fora da ordem das perguntas. */
+export async function registrarEtapa(r: RespostaDaConversa): Promise<void> {
+  const { conversa, pergunta, ...dadosDaResposta } = r;
+  dados(await clienteSecreto().rpc("registrar_etapa", { p: { conversa, etapa: pergunta, ...dadosDaResposta } }));
+}
+
+export interface ConversaParada {
+  id: string;
+  cliente_nome: string;
+  cliente_celular: string | null;
+  etapa: EtapaDaConversa;
+  atualizada_em: string;
+}
+
+export interface FunilDasConversas {
+  por_etapa: Partial<Record<EtapaDaConversa, number>>;
+  sem_veiculo: number;
+  pararam_total: number;
+  /** As 50 mais recentes */
+  pararam: ConversaParada[];
+}
+
+/** Com o cliente da sessão: o banco recusa (42501) quem não é administrador */
+export async function lerFunilDasConversas(formulario: string, dias: number): Promise<FunilDasConversas> {
+  const banco = await clienteDaSessao();
+  return dados(await banco.rpc("funil_das_conversas", { p_formulario: formulario, p_dias: dias }));
 }

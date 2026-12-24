@@ -3,7 +3,7 @@ import { cache } from "react";
 import { TituloDaPagina } from "@/components/site/titulo-da-pagina";
 import { BotaoLink } from "@/components/ui/botao";
 import { lerFormularioPublico } from "@/infrastructure/supabase/repositorios";
-import { PedidoDoCliente } from "./pedido";
+import { ConversaDoCliente } from "./conversa";
 
 const ler = cache(lerFormularioPublico);
 
@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: PageProps<"/f/[endereco]">): 
   return { title: formulario?.titulo ?? "Formulário", robots: { index: false } };
 }
 
-/** RF35. A página que o cliente abre pelo link do formulário, sem login. */
+/** RF35 e RF41. A página que o cliente abre pelo link do formulário, sem login: uma conversa. */
 export default async function Formulario({ params }: PageProps<"/f/[endereco]">) {
   const formulario = await ler((await params).endereco);
 
@@ -31,10 +31,11 @@ export default async function Formulario({ params }: PageProps<"/f/[endereco]">)
   return (
     <>
       <TituloDaPagina titulo={formulario.titulo}>
-        {formulario.texto || "Deixe o seu contato. Um consultor da sua região chama você no WhatsApp."}
+        {formulario.texto || "Responda umas perguntas rápidas. Um consultor da sua região chama você no WhatsApp."}
       </TituloDaPagina>
-      <section className="mx-auto max-w-3xl px-4 py-10 md:px-6 md:py-16">
-        <PedidoDoCliente endereco={formulario.endereco} pedeVeiculo={formulario.pede_veiculo} />
+      {/* O cartão sobe só sobre a margem de baixo do título: no celular, a primeira mensagem aparece antes */}
+      <section className="relative mx-auto -mt-12 max-w-3xl px-3 pb-12 md:-mt-16 md:px-6 md:pb-20">
+        <ConversaDoCliente endereco={formulario.endereco} pedeVeiculo={formulario.pede_veiculo} />
       </section>
     </>
   );

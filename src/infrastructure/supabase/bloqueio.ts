@@ -9,6 +9,10 @@ const LIMITES = {
   senhas: { p_limite: 9, p_janela: "15 minutes", p_bloqueio: "15 minutes" },
   /** Formulário público: quem pede de verdade manda um ou dois */
   formularios: { p_limite: 8, p_janela: "10 minutes", p_bloqueio: "30 minutes" },
+  /** RF41: cada página da conversa aberta começa uma. Folgado: no celular, muita gente sai pelo mesmo IP */
+  conversas: { p_limite: 30, p_janela: "10 minutes", p_bloqueio: "30 minutes" },
+  /** Cada resposta da conversa conta: são umas dez por conversa */
+  respostas: { p_limite: 300, p_janela: "10 minutes", p_bloqueio: "15 minutes" },
   /** A tabela FIPE sem login, para o formulário público: dá para escolher vários veículos com folga */
   fipe: { p_limite: 200, p_janela: "10 minutes", p_bloqueio: "10 minutes" },
 } as const;

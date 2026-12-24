@@ -170,7 +170,8 @@ function contar(e: Evento): string {
     case "editada":
       return "Dados alterados";
     case "cotacao":
-      return `Cotação${numero} gerada`;
+      // RF41: a conversa do site cota sozinha, sem plano escolhido
+      return e.detalhe === "site" ? `Cotação${numero} gerada pela conversa do site` : `Cotação${numero} gerada`;
     case "envio":
       return e.detalhe === "whatsapp" ? `Proposta${numero} enviada pelo WhatsApp` : `Link da proposta${numero} copiado`;
     case "visualizacao":
