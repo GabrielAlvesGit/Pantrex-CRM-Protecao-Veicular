@@ -27,20 +27,23 @@ export default async function Inicio() {
   return (
     <>
       <Capa>
-        <Image
-          src="/marca/sobre-estrada.jpg"
-          alt=""
-          fill
-          priority
-          sizes="100vw"
-          className="foto-da-capa -z-10 object-cover object-[58%_50%] md:object-[50%_72%]"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 -z-10 bg-linear-to-b from-noite/85 via-noite/25 via-50% to-noite/75 md:bg-linear-to-r md:from-noite/90 md:via-noite/55 md:via-45% md:to-noite/0 md:to-80%"
-        />
+        {/* A foto começa abaixo da faixa do menu, como um cartão dentro da moldura */}
+        <div className="absolute inset-x-0 top-(--altura-do-menu) bottom-0 -z-10 overflow-hidden rounded-t-(--raio-do-recorte)">
+          <Image
+            src="/marca/sobre-estrada.jpg"
+            alt=""
+            fill
+            priority
+            sizes="100vw"
+            className="foto-da-capa object-cover object-[58%_50%] md:object-[50%_72%]"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-linear-to-b from-noite/85 via-noite/25 via-50% to-noite/75 md:bg-linear-to-r md:from-noite/90 md:via-noite/55 md:via-45% md:to-noite/0 md:to-80%"
+          />
+        </div>
 
-        <div className="flex h-full flex-col justify-between md:block">
+        <div className="flex flex-1 flex-col justify-between md:block">
           <div className="mx-auto w-full max-w-6xl px-6 pt-28 md:pt-40">
             <div className="banner-texto depois-da-abertura max-w-xl">
               <p className="flex items-center gap-2.5 text-sm font-semibold tracking-wide text-ceu">
@@ -74,7 +77,7 @@ export default async function Inicio() {
 
           <aside
             aria-labelledby="titulo-cotacao"
-            className="depois-da-abertura mx-3 mb-24 rounded-3xl border border-white/15 bg-noite/55 p-5 backdrop-blur-xl md:absolute md:right-6 md:bottom-22 md:m-0 md:w-88 md:p-6"
+            className="depois-da-abertura mx-3 mt-6 mb-38 rounded-3xl border border-white/15 bg-noite/55 p-5 backdrop-blur-xl md:absolute md:top-1/2 md:right-6 md:m-0 md:-translate-y-1/2 md:w-88 md:p-6"
           >
             <p className="text-xs font-semibold tracking-[0.14em] text-sol uppercase">Cotação sem compromisso</p>
             <h2 id="titulo-cotacao" className="mt-1.5 text-xl leading-tight font-bold md:mt-2 md:text-2xl">

@@ -37,7 +37,7 @@
 
 .cabecalho {
   view-transition-name: cabecalho;
-  transition: color, background-color, border-color, box-shadow, backdrop-filter;
+  transition: color, background-color, border-color, box-shadow, backdrop-filter, padding;
   transition-duration: var(--duracao);
   transition-timing-function: var(--curva);
 }

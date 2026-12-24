@@ -25,7 +25,7 @@ export function Cabecalho() {
   const rolou = useSyncExternalStore(ouvirRolagem, () => window.scrollY > 8, () => false);
   const passou = useSyncExternalStore(ouvirRolagem, passouDoBanner, () => false);
   const solido = rolou || aberto;
-  // No início, o menu fica numa aba recortada na capa (o desenho está no globals.css)
+  // No início, o cabeçalho desce para a faixa escura do topo da capa (globals.css)
   const capa = caminho === "/";
   useAberturaFeita();
 
@@ -37,44 +37,39 @@ export function Cabecalho() {
       className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
       onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
     >
-      <div className="mx-auto flex h-18 max-w-6xl items-center justify-between px-6">
-        <Link href="/" aria-label="Pantrex, página inicial" onClick={() => setAberto(false)} className="relative">
+      <div className="mx-auto grid h-18 max-w-6xl grid-cols-[1fr_auto] items-center gap-6 px-6 md:grid-cols-[1fr_auto_1fr]">
+        <Link href="/" aria-label="Pantrex, página inicial" onClick={() => setAberto(false)} className="relative w-fit">
           <Image src="/marca/logo.svg" alt="" width={154} height={36} unoptimized
             className="suave opacity-0 group-data-solido/cabecalho:opacity-100" />
           <Image src="/marca/logo-claro.svg" alt="" width={154} height={36} priority unoptimized
             className="suave absolute inset-0 group-data-solido/cabecalho:opacity-0" />
         </Link>
 
-        <div className="aba-do-menu relative flex items-center">
-          <nav aria-label="Principal" className="hidden md:block">
-            <ul className="flex items-center gap-9">
-              {PAGINAS.map(({ href, nome }) => (
-                <li key={href}>
-                  <Link
-                    href={href}
-                    aria-current={caminho === href ? "page" : undefined}
-                    className="relative block py-2 font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:origin-left after:scale-x-0 after:bg-sol after:transition-transform after:duration-(--duracao) after:ease-(--curva) hover:after:scale-x-100 aria-[current=page]:after:scale-x-100 group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
-                  >
-                    {nome}
-                  </Link>
-                </li>
-              ))}
-              <li>
+        {/* O menu no centro, com a página atual numa pílula; o Entrar à direita */}
+        <nav aria-label="Principal" className="hidden md:block">
+          <ul className="flex items-center gap-1 rounded-full">
+            {PAGINAS.map(({ href, nome }) => (
+              <li key={href}>
                 <Link
-                  href="/painel"
-                  prefetch={false}
-                  className={
-                    capa
-                      ? "flex min-h-11 items-center rounded-full bg-noite px-6 font-semibold text-white hover:bg-indigo-forte"
-                      : "flex min-h-11 items-center rounded-full border border-current px-6 font-semibold hover:bg-white hover:text-noite group-data-solido/cabecalho:hover:border-noite group-data-solido/cabecalho:hover:bg-noite group-data-solido/cabecalho:hover:text-white"
-                  }
+                  href={href}
+                  aria-current={caminho === href ? "page" : undefined}
+                  className="suave block rounded-full px-4 py-2 font-medium text-white/80 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white group-data-solido/cabecalho:text-grafite group-data-solido/cabecalho:hover:bg-ceu-claro group-data-solido/cabecalho:hover:text-indigo-forte group-data-solido/cabecalho:aria-[current=page]:bg-ceu-claro group-data-solido/cabecalho:aria-[current=page]:text-indigo-forte"
                 >
-                  Entrar
+                  {nome}
                 </Link>
               </li>
-            </ul>
-          </nav>
+            ))}
+          </ul>
+        </nav>
 
+        <div className="flex items-center justify-self-end">
+          <Link
+            href="/painel"
+            prefetch={false}
+            className="suave hidden min-h-11 items-center rounded-full border border-white/45 px-6 font-semibold hover:border-white hover:bg-white hover:text-noite md:flex group-data-solido/cabecalho:border-noite/25 group-data-solido/cabecalho:hover:border-noite group-data-solido/cabecalho:hover:bg-noite group-data-solido/cabecalho:hover:text-white"
+          >
+            Entrar
+          </Link>
           <button
             type="button"
             aria-expanded={aberto}
