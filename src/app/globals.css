@@ -1,0 +1,193 @@
+@import "tailwindcss";
+@import "./transicoes.css";
+@import "./listas.css";
+
+/* Marca Pantrex. Toda cor, fonte e raio do sistema sai daqui. */
+@theme {
+  --color-noite: #161929;
+  --color-indigo: #5766ff;
+  --color-indigo-forte: #4453e6;
+  --color-indigo-fundo: #3d49ad;
+  --color-ceu: #b0c5ff;
+  --color-ceu-claro: #edeefc;
+  --color-sol: #ff9f32;
+  --color-sol-claro: #fac997;
+  --color-aurora: #fbdec0;
+  --color-papel: #fffefc;
+  --color-areia: #f5f3ee;
+  --color-nevoa: #f5f6fd;
+  --color-grafite: #575964;
+  --color-linha: #e2e2e2;
+  --color-sucesso: #1e7a4f;
+  --color-sucesso-claro: #e3f4ea;
+  --color-perigo: #b3372c;
+  --color-perigo-claro: #fdeae7;
+
+  --font-titulo: var(--font-urbanist), ui-sans-serif, system-ui, sans-serif;
+  --font-texto: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-cartao: 1rem;
+  --radius-campo: 0.625rem;
+}
+
+@layer base {
+  body {
+    background: var(--color-papel);
+    color: var(--color-noite);
+    font-family: var(--font-texto);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-titulo);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-sol);
+    outline-offset: 2px;
+  }
+}
+
+/* O amanhecer da capa: login e página não encontrada. Tela de trabalho usa cor chapada. */
+@utility amanhecer {
+  background:
+    radial-gradient(
+      circle 95vmax at 12% calc(100% + 58vmax),
+      var(--color-aurora) 0 78%,
+      var(--color-sol) 80%,
+      color-mix(in oklab, var(--color-ceu) 70%, transparent) 83%,
+      transparent 98%
+    ),
+    linear-gradient(to top right, var(--color-indigo) 35%, var(--color-indigo-fundo));
+}
+
+/* O mesmo amanhecer numa faixa baixa, com o sol à direita e o texto à esquerda: topo da proposta */
+@utility amanhecer-faixa {
+  background:
+    radial-gradient(
+      circle 30rem at 88% calc(100% + 13rem),
+      var(--color-aurora) 0 56%,
+      var(--color-sol) 58%,
+      color-mix(in oklab, var(--color-ceu) 60%, transparent) 63%,
+      transparent 96%
+    ),
+    linear-gradient(to top right, var(--color-indigo-forte) 30%, var(--color-indigo-fundo));
+  print-color-adjust: exact;
+}
+
+/* A4: tudo um pouco menor, faixa até a borda na primeira página */
+@page {
+  size: A4;
+  margin: 12mm 0;
+}
+@page :first {
+  margin-top: 0;
+}
+@media print {
+  html {
+    font-size: 12px;
+  }
+}
+
+/* Valores em reais: algarismos da mesma largura */
+@utility dinheiro {
+  font-family: var(--font-texto);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Abertura do início, como uma tela de carregamento: só o céu com o sol, ampliado na tela toda.
+ * Ele recua até encaixar no banner; então aparecem menu, título e cookies, e o carro chega.
+ */
+:root {
+  --abertura: 2s;
+}
+
+@utility cena {
+  transform-origin: 50% 100%;
+
+  @media (width >= 48rem) {
+    transform-origin: 72% 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-abrir] & {
+      animation: encaixe var(--abertura);
+    }
+  }
+}
+
+@utility depois-da-abertura {
+  @media (prefers-reduced-motion: no-preference) {
+    :root:has([data-abrir]) & {
+      animation: aparece 600ms ease-out calc(var(--abertura) - 0.35s) backwards;
+    }
+  }
+}
+
+/* Quem gira é a volta inteira, em torno do centro do sol: o carro acompanha a curva */
+@utility volta {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: chegada 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+
+    [data-abrir] & {
+      animation-delay: var(--abertura);
+    }
+  }
+}
+
+/* O sol como estrada, na página inicial, com o mesmo visual esfumado do amanhecer. */
+@utility horizonte {
+  position: absolute;
+  top: calc(100% - 11rem);
+  left: 50%;
+  width: max(150vw, 80rem);
+  aspect-ratio: 1;
+  margin-left: calc(max(150vw, 80rem) / -2);
+  border-radius: 50%;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -12.5%;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(
+      circle closest-side,
+      var(--color-aurora) 0 78%,
+      var(--color-sol) 80%,
+      color-mix(in oklab, var(--color-ceu) 70%, transparent) 83%,
+      transparent 98%
+    );
+  }
+
+  @media (width >= 48rem) {
+    top: calc(100% - 15rem);
+    left: 72%;
+  }
+}
+
+/* A primeira parte é a espera: quase parada, para parecer que está carregando */
+@keyframes encaixe {
+  from {
+    transform: scale(2);
+    animation-timing-function: linear;
+  }
+  45% {
+    transform: scale(1.9);
+    animation-timing-function: cubic-bezier(0.7, 0, 0.15, 1);
+  }
+}
+
+@keyframes aparece {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes chegada {
+  from {
+    transform: rotate(-75deg);
+  }
+}
