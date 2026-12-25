@@ -12,7 +12,9 @@ import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, lerPipelines, type 
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataBr, dataHoraBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { mover } from "../acoes";
+import { linkDeNovaSenha } from "../conta";
 import { cobrar, prepararPix } from "../pix";
+import { AreaDoCliente } from "./area-do-cliente";
 import { CartaoDaCotacao } from "./cartao-da-cotacao";
 import { DeOndeVeio } from "./de-onde-veio";
 import { MensalidadesDoCaso, PagamentoDaVenda } from "./pagamento";
@@ -160,6 +162,10 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
             </dl>
           </section>
 
+          {negociacao.conta_id && !caso && (
+            <AreaDoCliente negociacao={negociacao.id} cliente={negociacao.cliente_nome} celular={negociacao.cliente_celular} gerar={linkDeNovaSenha} />
+          )}
+
           <DeOndeVeio
             negociacao={negociacao}
             venda={caso ? { id: caso, numero: numeroDaVenda } : null}
@@ -196,6 +202,7 @@ const ICONE_DO_EVENTO: Record<Evento["tipo"], NomeDoIcone> = {
   etapa: "funil",
   pipeline: "mover",
   pagamento: "pix",
+  conta: "senha",
 };
 
 function contar(e: Evento): string {
@@ -227,5 +234,8 @@ function contar(e: Evento): string {
       const p = lerPagamentoDoHistorico(e.detalhe);
       return p ? contarPagamento(p, e.autor_id !== null, reais, dataBr) : "Pagamento atualizado";
     }
+    case "conta":
+      // RF47: hoje, só o link de nova senha da área do cliente
+      return e.detalhe === "nova_senha" ? "Link de nova senha gerado para a área do cliente" : "Área do cliente atualizada";
   }
 }

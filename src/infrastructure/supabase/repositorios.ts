@@ -171,9 +171,15 @@ export async function registrarEnvio(cotacao: string, meio: "whatsapp" | "link")
   dados(await banco.rpc("registrar_envio", { cotacao, meio }));
 }
 
+/** RF47. Escreve no histórico que alguém da equipe pediu o link de nova senha e devolve a conta do cliente */
+export async function registrarLinkDeSenha(negociacao: string): Promise<string> {
+  const banco = await clienteDaSessao();
+  return dados(await banco.rpc("registrar_link_de_senha", { p_negociacao: negociacao }));
+}
+
 export interface Evento {
   id: number;
-  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao" | "pagamento";
+  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao" | "pagamento" | "conta";
   detalhe: string | null;
   /** Null: foi o sistema, o cliente pela proposta ou o aviso do Asaas */
   autor_id: string | null;

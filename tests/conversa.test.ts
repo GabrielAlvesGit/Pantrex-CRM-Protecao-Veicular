@@ -10,24 +10,31 @@ import {
 } from "@/domain/conversa";
 
 describe("a ordem das perguntas (RF41)", () => {
-  it("o de acordo vem antes de qualquer dado, e o estado por último", () => {
-    expect(perguntasDo(true)).toEqual(["acordo", "nome", "celular", "email", "tipo", "marca", "modelo", "ano", "uf"]);
-    expect(perguntasDo(false)).toEqual(["acordo", "nome", "celular", "email", "uf"]);
+  it("o de acordo vem antes de qualquer dado, a senha logo depois do e-mail e o estado por último", () => {
+    expect(perguntasDo(true)).toEqual(["acordo", "nome", "celular", "email", "senha", "tipo", "marca", "modelo", "ano", "uf"]);
+    expect(perguntasDo(false)).toEqual(["acordo", "nome", "celular", "email", "senha", "uf"]);
+    expect(perguntasDo(true, false)).toEqual(["acordo", "nome", "celular", "email", "tipo", "marca", "modelo", "ano", "uf"]);
   });
 
   it("a ordem é a mesma do banco (privado.ordem_da_etapa)", () => {
-    expect(ETAPAS_DA_CONVERSA.join()).toBe("abriu,acordo,nome,celular,email,tipo,marca,modelo,ano,uf,enviou");
+    expect(ETAPAS_DA_CONVERSA.join()).toBe("abriu,acordo,nome,celular,email,senha,tipo,marca,modelo,ano,uf,enviou");
   });
 
   it("pergunta a primeira que falta", () => {
     expect(proximaPergunta([], true, false)).toBe("acordo");
     expect(proximaPergunta(["acordo", "nome"], true, false)).toBe("celular");
-    expect(proximaPergunta(["acordo", "nome", "celular", "email"], true, false)).toBe("tipo");
-    expect(proximaPergunta(["acordo", "nome", "celular", "email"], false, false)).toBe("uf");
+    expect(proximaPergunta(["acordo", "nome", "celular", "email"], true, false)).toBe("senha");
+    expect(proximaPergunta(["acordo", "nome", "celular", "email", "senha"], true, false)).toBe("tipo");
+    expect(proximaPergunta(["acordo", "nome", "celular", "email", "senha"], false, false)).toBe("uf");
+  });
+
+  it("quem não deixou o e-mail, ou já entrou na conta com ele, não vê a senha (RF47)", () => {
+    expect(proximaPergunta(["acordo", "nome", "celular", "email"], true, false, true)).toBe("tipo");
+    expect(proximaPergunta(["acordo", "nome", "celular", "email"], false, false, true)).toBe("uf");
   });
 
   it("quem segue sem o veículo pula o resto dele e vai para o estado", () => {
-    expect(proximaPergunta(["acordo", "nome", "celular", "email", "tipo"], true, true)).toBe("uf");
+    expect(proximaPergunta(["acordo", "nome", "celular", "email", "senha", "tipo"], true, true)).toBe("uf");
   });
 
   it("tudo respondido: falta só conferir e enviar", () => {
@@ -88,7 +95,8 @@ describe("onde as conversas param (RF42)", () => {
       ["nome", 8, 7, 1, 70],
       ["celular", 7, 6, 1, 60],
       ["email", 6, 4, 2, 40],
-      ["uf", 4, 3, 1, 30],
+      ["senha", 4, 3, 1, 30],
+      ["uf", 3, 3, 0, 30],
       ["enviou", 3, 3, 0, 30],
     ]);
   });
@@ -100,8 +108,8 @@ describe("onde as conversas param (RF42)", () => {
 
   it("com o veículo, as perguntas dele entram no funil", () => {
     const f = montarFunil({ marca: 4, enviou: 6 }, true);
-    expect(f.linhas.map((l) => l.etapa)).toEqual(["acordo", "nome", "celular", "email", "tipo", "marca", "modelo", "ano", "uf", "enviou"]);
-    expect(f.linhas[6]).toMatchObject({ etapa: "modelo", chegaram: 10, passaram: 6, pararam: 4 });
+    expect(f.linhas.map((l) => l.etapa)).toEqual(["acordo", "nome", "celular", "email", "senha", "tipo", "marca", "modelo", "ano", "uf", "enviou"]);
+    expect(f.linhas[7]).toMatchObject({ etapa: "modelo", chegaram: 10, passaram: 6, pararam: 4 });
   });
 
   it("sem nenhuma conversa, nada quebra e ninguém parou", () => {
@@ -120,6 +128,7 @@ describe("onde as conversas param (RF42)", () => {
       ["nome", false],
       ["celular", false],
       ["email", true],
+      ["senha", true],
       ["uf", true],
       ["enviou", true],
     ]);
@@ -133,20 +142,22 @@ describe("onde as conversas param (RF42)", () => {
   });
 
   it("mede até onde cada pessoa foi, contando a conferência como o último passo", () => {
-    expect(progressoDa("abriu", true)).toEqual({ respondidas: 0, total: 10 });
-    expect(progressoDa("nome", true)).toEqual({ respondidas: 2, total: 10 });
-    expect(progressoDa("uf", true)).toEqual({ respondidas: 9, total: 10 });
-    expect(progressoDa("enviou", true)).toEqual({ respondidas: 10, total: 10 });
-    expect(progressoDa("email", false)).toEqual({ respondidas: 4, total: 6 });
+    expect(progressoDa("abriu", true)).toEqual({ respondidas: 0, total: 11 });
+    expect(progressoDa("nome", true)).toEqual({ respondidas: 2, total: 11 });
+    expect(progressoDa("uf", true)).toEqual({ respondidas: 10, total: 11 });
+    expect(progressoDa("enviou", true)).toEqual({ respondidas: 11, total: 11 });
+    expect(progressoDa("email", false)).toEqual({ respondidas: 4, total: 7 });
     // O formulário deixou de pedir o veículo depois que a pessoa respondeu a marca
-    expect(progressoDa("marca", false)).toEqual({ respondidas: 4, total: 6 });
+    expect(progressoDa("marca", false)).toEqual({ respondidas: 5, total: 7 });
   });
 
   it("diz em que pergunta a pessoa saiu", () => {
     expect(ondeParou("abriu", true)).toBe("De acordo com a privacidade");
     expect(ondeParou("nome", true)).toBe("Celular");
-    expect(ondeParou("email", true)).toBe("Tipo do veículo");
-    expect(ondeParou("email", false)).toBe("Estado");
+    // Quem deixou o e-mail e saiu viu a senha; quem não deixou passa pela senha sem vê-la
+    expect(ondeParou("email", true)).toBe("Senha da conta");
+    expect(ondeParou("senha", true)).toBe("Tipo do veículo");
+    expect(ondeParou("senha", false)).toBe("Estado");
     expect(ondeParou("uf", true)).toBe("Conferência, antes de enviar");
   });
 });
@@ -195,6 +206,10 @@ describe("o que o servidor aceita da conversa", () => {
     expect(regraDaResposta.parse({ conversa, pergunta: "celular", celular: "(11) 98700-1122" })).toMatchObject({ celular: "11987001122" });
     expect(regraDaResposta.parse({ conversa, pergunta: "tipo", qualquer: "coisa" })).toEqual({ conversa, pergunta: "tipo" });
     expect(regraDaResposta.parse({ conversa, pergunta: "uf", sem_veiculo: true })).toMatchObject({ sem_veiculo: true });
+  });
+
+  it("a senha só marca a etapa: o texto dela nunca passa pela resposta (RF47)", () => {
+    expect(regraDaResposta.parse({ conversa, pergunta: "senha", senha: "minha-senha-1" })).toEqual({ conversa, pergunta: "senha" });
   });
 
   it("recusa conversa inventada, etapa que não existe e nome com código", () => {

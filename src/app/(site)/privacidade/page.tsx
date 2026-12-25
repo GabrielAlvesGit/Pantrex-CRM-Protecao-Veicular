@@ -20,6 +20,11 @@ const TOPICOS = [
       "Antes da primeira pergunta, a conversa pede o seu de acordo. Com ele, o nome e o celular ficam guardados conforme você responde, mesmo que você não termine, para um consultor poder retomar o contato. Também registramos até qual pergunta a conversa chegou, para melhorar o atendimento. Se você não terminar, esses dados são apagados depois de 90 dias; se enviar o pedido, eles passam para a sua negociação. Junto com a conversa, registramos também de onde você chegou ao site: as marcações do link (como a campanha de um anúncio), o endereço do site anterior, a primeira página aberta e se o aparelho é celular, tablet ou computador.",
   },
   {
+    titulo: "A área do cliente",
+    texto:
+      "Se você deixar o e-mail na conversa, pode criar uma senha para acompanhar os seus pedidos pela área do cliente. Guardamos o e-mail, o nome e o celular da conta. A senha fica guardada de forma embaralhada pelo sistema de login: nem a equipe da Pantrex consegue lê-la. Na área do cliente aparecem só os seus pedidos, propostas e pagamentos, nunca as anotações internas da equipe. Para apagar a conta, peça ao seu consultor.",
+  },
+  {
     titulo: "Para que usamos essas informações",
     texto:
       "Os dados servem exclusivamente para consultar o valor na tabela FIPE, calcular a mensalidade dos planos, gerar o link da sua proposta, registrar o andamento da negociação e saber quais canais de divulgação trazem pedidos.",

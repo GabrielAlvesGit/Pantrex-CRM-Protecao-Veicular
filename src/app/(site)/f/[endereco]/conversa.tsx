@@ -9,12 +9,13 @@ import { Botao, BotaoLink } from "@/components/ui/botao";
 import { Busca } from "@/components/ui/busca";
 import { Selecao } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
+import { lerSenha } from "@/domain/conta";
 import { ehDoVeiculo, lerCelular, lerEmail, lerNome, perguntasDo, primeiroNome, proximaPergunta, type Leitura, type Pergunta } from "@/domain/conversa";
 import { TIPOS_DE_VEICULO } from "@/domain/negociacao";
 import type { TipoDeVeiculo } from "@/domain/tipos";
 import { CAMINHO_DO_TIPO } from "@/lib/fipe";
 import { celularBr, ESTADOS, linkDoWhatsapp } from "@/lib/formato";
-import { enviar, iniciar, responder, type Pronto } from "./acoes";
+import { conta as pedirConta, enviar, iniciar, responder, type PedidoDeConta, type Pronto } from "./acoes";
 
 const TIPOS = Object.entries(TIPOS_DE_VEICULO) as [TipoDeVeiculo, string][];
 const ESTADOS_EM_ORDEM = Object.entries(ESTADOS).sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
@@ -36,13 +37,19 @@ interface Resposta {
 
 type Inicio = { estado: "carregando" } | { estado: "pronta"; conversa: string } | { estado: "erro"; erro: string };
 type Aviso = { erro: string; recomecar?: boolean };
+/** RF47: quem já entrou na área do cliente, para preencher as primeiras respostas */
+type ContaLogada = { email: string; nome: string; celular: string };
 
 /**
  * RF41. Em vez de um formulário, uma conversa: uma pergunta por vez, e no fim a cotação pronta.
  * Cada resposta marca até onde a pessoa chegou (RF42), para o administrador ver onde ela para.
+ * RF47: quem deixa o e-mail cria uma senha e acompanha o pedido pela área do cliente.
  */
-export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string; pedeVeiculo: boolean }) {
+export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: string; pedeVeiculo: boolean; conta: ContaLogada | null }) {
   const [tentativa, setTentativa] = useState(0);
+  const [logada, setLogada] = useState<ContaLogada | null>(conta);
+  /** O e-mail já tem conta: a pergunta da senha vira a de entrar */
+  const [entrarNaConta, setEntrarNaConta] = useState(false);
   const [inicio, setInicio] = useState<Inicio>({ estado: "carregando" });
   const [respostas, setRespostas] = useState<Resposta[]>([]);
   const [corrigindo, setCorrigindo] = useState<Resposta | null>(null);
@@ -75,7 +82,10 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
   }, []);
 
   const semVeiculo = respostas.some((r) => r.semVeiculo);
-  const atual = proximaPergunta(respostas.map((r) => r.pergunta), pedeVeiculo, semVeiculo);
+  // RF47: sem o e-mail, ou já logada com ele, a senha não aparece
+  const emailDado = respostas.find((r) => r.pergunta === "email")?.valor;
+  const semSenha = emailDado !== undefined && (!emailDado || logada?.email === emailDado);
+  const atual = proximaPergunta(respostas.map((r) => r.pergunta), pedeVeiculo, semVeiculo, semSenha);
   const valorDe = (p: Pergunta) => respostas.find((r) => r.pergunta === p && !r.semVeiculo)?.valor ?? "";
   const textoDe = (p: Pergunta) => respostas.find((r) => r.pergunta === p && !r.semVeiculo)?.texto ?? "";
   const cotaVeiculo = pedeVeiculo && !semVeiculo;
@@ -107,7 +117,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
 
   const responderCom = (r: Omit<Resposta, "perguntou">) => {
     if (inicio.estado !== "pronta") return;
-    const resposta = { ...r, perguntou: fala(r.pergunta, primeiroNome(valorDe("nome")), pedeVeiculo, fipeFora) };
+    const resposta = { ...r, perguntou: fala(r.pergunta, primeiroNome(valorDe("nome")), pedeVeiculo, fipeFora, entrarNaConta) };
     const depois = [...respostas, resposta];
     setAviso(null);
     setCorrigindo(null);
@@ -121,7 +131,11 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
       : r.pergunta === "uf" ? { sem_veiculo: depois.some((x) => x.semVeiculo) }
       : {};
     // Só conta no funil: se falhar, a conversa segue, e tudo vai de novo no envio
-    responder({ conversa: inicio.conversa, pergunta: r.pergunta, ...dados }).catch(() => undefined);
+    const conversa = inicio.conversa;
+    const registro = responder({ conversa, pergunta: r.pergunta, ...dados });
+    // Quem não vê a senha passa por ela: marca logo depois do e-mail, na ordem, para não contar como parada
+    const pulaSenha = r.pergunta === "email" && (!r.valor || logada?.email === r.valor);
+    (pulaSenha ? registro.then(() => responder({ conversa, pergunta: "senha" })) : registro).catch(() => undefined);
   };
 
   const aceitar = async () => {
@@ -142,6 +156,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
     window.clearTimeout(espera.current);
     setDigitando(false);
     setAviso(null);
+    setEntrarNaConta(false);
     setCorrigindo(respostas.at(-1) ?? null);
     setRespostas(respostas.slice(0, -1));
   };
@@ -174,16 +189,23 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
     setRecusou(false);
     setDigitando(false);
     setFipeFora(false);
+    setEntrarNaConta(false);
     setInicio({ estado: "carregando" });
     setTentativa((t) => t + 1);
   };
 
-  const perguntas = perguntasDo(cotaVeiculo);
+  const perguntas = perguntasDo(cotaVeiculo, !semSenha);
   const feitas = pronto ? perguntas.length + 1 : respostas.filter((r) => perguntas.includes(r.pergunta)).length;
   const ultima = respostas.at(-1);
-  const podeCorrigir = !digitando && !enviando && !pronto && ultima !== undefined && ultima.pergunta !== "acordo";
-  const inicial = (p: Pergunta) => (corrigindo?.pergunta === p && !corrigindo.semVeiculo ? corrigindo.valor : "");
+  // A conta criada ou aberta não se desfaz: a resposta da senha fica, e o que veio antes dela também
+  const comConta = respostas.some((r) => r.pergunta === "senha" && r.valor === "conta");
+  const podeCorrigir = !digitando && !enviando && !pronto && ultima !== undefined && ultima.pergunta !== "acordo" && !(ultima.pergunta === "senha" && comConta);
+  // Quem já entrou na área do cliente encontra as primeiras respostas preenchidas
+  const daConta: Partial<Record<Pergunta, string>> = conta ? { nome: conta.nome, celular: conta.celular, email: conta.email } : {};
+  const inicial = (p: Pergunta) => (corrigindo?.pergunta === p && !corrigindo.semVeiculo ? corrigindo.valor : (daConta[p] ?? ""));
   const nome = primeiroNome(valorDe("nome"));
+  const naConta = !!valorDe("email") && logada?.email === valorDe("email");
+  const idDaConversa = inicio.estado === "pronta" ? inicio.conversa : "";
 
   return (
     <div className="mx-auto max-w-2xl rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
@@ -238,7 +260,12 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
         ) : pronto ? (
           <Final pronto={pronto} pedeVeiculo={pedeVeiculo} />
         ) : (
-          respostas.length > 0 && (atual ? <DoBot>{fala(atual, nome, pedeVeiculo, fipeFora)}</DoBot> : <Resumo pedeVeiculo={pedeVeiculo} semVeiculo={semVeiculo} textoDe={textoDe} />)
+          respostas.length > 0 &&
+          (atual ? (
+            <DoBot>{fala(atual, nome, pedeVeiculo, fipeFora, entrarNaConta)}</DoBot>
+          ) : (
+            <Resumo pedeVeiculo={pedeVeiculo} semVeiculo={semVeiculo} textoDe={textoDe} naConta={naConta} />
+          ))
         )}
 
         {aviso && !enviando && (
@@ -298,6 +325,25 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
             placeholder="voce@exemplo.com"
             aoResponder={(valor) => responderCom({ pergunta: "email", valor, texto: valor || "Prefiro não deixar" })}
             pular={() => responderCom({ pergunta: "email", valor: "", texto: "Prefiro não deixar" })} />
+        ) : atual === "senha" ? (
+          <CampoDaSenha
+            key={entrarNaConta ? "entrar" : "criar"}
+            entrar={entrarNaConta}
+            email={valorDe("email")}
+            pedir={(senha) =>
+              pedirConta(
+                { conversa: idDaConversa, email: valorDe("email"), senha, nome: valorDe("nome"), celular: valorDe("celular") },
+                entrarNaConta ? "entrar" : "criar",
+              )
+            }
+            aoEntrar={(criada) => {
+              setLogada({ email: valorDe("email"), nome: valorDe("nome"), celular: valorDe("celular") });
+              responderCom({ pergunta: "senha", valor: "conta", texto: criada ? "Senha criada" : "Entrei na minha conta" });
+            }}
+            aoPedirSenha={() => setEntrarNaConta(true)}
+            aoRecomecar={(erro) => setAviso({ erro, recomecar: true })}
+            pular={() => responderCom({ pergunta: "senha", valor: "", texto: "Agora não" })}
+          />
         ) : atual === "uf" ? (
           <EscolhaDoEstado key="uf" inicial={inicial("uf")} aoResponder={(uf) => responderCom({ pergunta: "uf", valor: uf, texto: ESTADOS[uf] ?? uf })} />
         ) : (
@@ -341,7 +387,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
 }
 
 /** O que a Pantrex pergunta em cada etapa */
-function fala(p: Pergunta, nome: string, pedeVeiculo: boolean, fipeFora: boolean): ReactNode {
+function fala(p: Pergunta, nome: string, pedeVeiculo: boolean, fipeFora: boolean, entrarNaConta = false): ReactNode {
   if (fipeFora && ehDoVeiculo(p) && p !== "tipo") return "A tabela FIPE não respondeu agora. Siga sem o veículo: o consultor confirma os dados com você.";
   switch (p) {
     case "acordo":
@@ -358,6 +404,10 @@ function fala(p: Pergunta, nome: string, pedeVeiculo: boolean, fipeFora: boolean
       return `Prazer, ${nome}! Qual é o seu celular com DDD? É por ele que o consultor chama você no WhatsApp.`;
     case "email":
       return "Quer deixar também o seu e-mail? É opcional.";
+    case "senha":
+      return entrarNaConta
+        ? "Este e-mail já tem conta na Pantrex. Digite a senha dela para entrar."
+        : "Quer acompanhar a cotação e pagar sem precisar chamar ninguém? Crie uma senha para a sua área do cliente.";
     case "tipo":
       return "Agora o veículo, para a cotação sair com os preços. Ele é carro, moto ou caminhão?";
     case "marca":
@@ -411,11 +461,12 @@ function Digitando({ children }: { children?: ReactNode }) {
   );
 }
 
-function Resumo({ pedeVeiculo, semVeiculo, textoDe }: { pedeVeiculo: boolean; semVeiculo: boolean; textoDe: (p: Pergunta) => string }) {
+function Resumo({ pedeVeiculo, semVeiculo, textoDe, naConta }: { pedeVeiculo: boolean; semVeiculo: boolean; textoDe: (p: Pergunta) => string; naConta: boolean }) {
   const linhas: [string, string][] = [
     ["Nome", textoDe("nome")],
     ["Celular", textoDe("celular")],
     ["E-mail", textoDe("email") === "Prefiro não deixar" ? "Não deixou" : textoDe("email")],
+    ...(naConta ? [["Conta", "Na sua área do cliente"] as [string, string]] : []),
     ...(pedeVeiculo
       ? [["Veículo", semVeiculo ? "O consultor completa com você" : `${textoDe("marca")} ${textoDe("modelo")}, ${textoDe("ano")}`] as [string, string]]
       : []),
@@ -437,7 +488,7 @@ function Resumo({ pedeVeiculo, semVeiculo, textoDe }: { pedeVeiculo: boolean; se
 }
 
 function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }) {
-  const { cliente, numero, vendedor, proposta, comVeiculo } = pronto;
+  const { cliente, numero, vendedor, proposta, comVeiculo, naConta } = pronto;
   return (
     <>
       <DoBot>
@@ -450,12 +501,13 @@ function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }
             ? `${vendedor} vai conferir os valores do seu veículo e chamar você no WhatsApp.`
             : `${vendedor} vai chamar você no WhatsApp${pedeVeiculo ? " com os planos e os valores" : ""}.`}
       </DoBot>
+      {naConta && <DoBot>O pedido também está na sua área do cliente: lá você vê a proposta, paga e acompanha, quando quiser.</DoBot>}
     </>
   );
 }
 
 function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
-  const { vendedor, whatsapp, numero, proposta } = pronto;
+  const { vendedor, whatsapp, numero, proposta, naConta } = pronto;
   const mensagem = `Oi, ${vendedor}! Acabei de enviar o pedido nº ${numero} pelo site da Pantrex.`;
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -464,8 +516,13 @@ function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
           Ver minha cotação
         </BotaoLink>
       )}
+      {naConta && (
+        <BotaoLink estilo={proposta ? "secundario" : "destaque"} icone="cliente" href="/conta">
+          Abrir a minha área
+        </BotaoLink>
+      )}
       {whatsapp && (
-        <BotaoLink estilo={proposta ? "secundario" : "destaque"} icone="conversa" href={linkDoWhatsapp(whatsapp, mensagem)} target="_blank" rel="noopener">
+        <BotaoLink estilo={proposta || naConta ? "secundario" : "destaque"} icone="conversa" href={linkDoWhatsapp(whatsapp, mensagem)} target="_blank" rel="noopener">
           Chamar {vendedor} no WhatsApp
         </BotaoLink>
       )}
@@ -520,6 +577,106 @@ function CampoDaConversa({ rotulo, inicial, ler, aoResponder, pular, ...input }:
       </div>
       {erro && <p id={`${id}-erro`} role="alert" className="px-2 text-sm font-medium text-perigo">{erro}</p>}
       {pular && <Botao estilo="discreto" onClick={pular}>Pular</Botao>}
+    </form>
+  );
+}
+
+/**
+ * RF47. A senha da conta: criar uma nova ou entrar na que o e-mail já tem. Ela fica só neste campo até
+ * ir para o servidor, e o balão da conversa mostra "Senha criada", nunca a senha.
+ */
+function CampoDaSenha({ entrar, email, pedir, aoEntrar, aoPedirSenha, aoRecomecar, pular }: {
+  entrar: boolean;
+  email: string;
+  pedir: (senha: string) => Promise<PedidoDeConta>;
+  aoEntrar: (criada: boolean) => void;
+  aoPedirSenha: () => void;
+  aoRecomecar: (erro: string) => void;
+  pular: () => void;
+}) {
+  const [senha, setSenha] = useState("");
+  const [ver, setVer] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const id = useId();
+
+  async function enviarSenha() {
+    if (ocupado) return;
+    const lida = entrar ? (senha ? { valor: senha } : { erro: "Digite a sua senha." }) : lerSenha(senha);
+    if ("erro" in lida) return setErro(lida.erro);
+    setOcupado(true);
+    setErro(null);
+    const r = await pedir(senha).catch((): PedidoDeConta => ({ ok: false, erro: SEM_INTERNET }));
+    setOcupado(false);
+    if (r.ok) return aoEntrar(r.criada);
+    if (r.recomecar) return aoRecomecar(r.erro);
+    if (r.pedeSenha) {
+      setSenha("");
+      return aoPedirSenha();
+    }
+    setErro(r.erro);
+  }
+
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void enviarSenha();
+      }}
+      className="space-y-2"
+    >
+      {/* Para o gerenciador de senhas guardar a senha junto do e-mail certo */}
+      <input type="email" name="email" autoComplete="username" value={email} readOnly hidden />
+      <label htmlFor={id} className="sr-only">{entrar ? "Senha da sua conta" : "Crie uma senha"}</label>
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <input
+            id={id}
+            name="senha"
+            type={ver ? "text" : "password"}
+            autoFocus
+            enterKeyHint="send"
+            autoComplete={entrar ? "current-password" : "new-password"}
+            maxLength={72}
+            value={senha}
+            onChange={(e) => {
+              setSenha(e.target.value);
+              setErro(null);
+            }}
+            aria-invalid={erro ? true : undefined}
+            aria-describedby={erro ? `${id}-ajuda ${id}-erro` : `${id}-ajuda`}
+            placeholder={entrar ? "Senha da sua conta" : "Crie uma senha"}
+            className="min-h-12 w-full rounded-full border border-[#8f919b] bg-papel py-2 pr-24 pl-4 text-noite placeholder:text-grafite hover:border-indigo aria-invalid:border-perigo"
+          />
+          <button
+            type="button"
+            onClick={() => setVer(!ver)}
+            aria-pressed={ver}
+            aria-label={ver ? "Ocultar a senha" : "Mostrar a senha"}
+            className="absolute inset-y-1 right-1 min-w-20 cursor-pointer rounded-full px-3 text-sm font-semibold text-indigo-forte hover:bg-nevoa"
+          >
+            {ver ? "Ocultar" : "Mostrar"}
+          </button>
+        </div>
+        <button
+          type="submit"
+          disabled={ocupado}
+          aria-label={entrar ? "Entrar na conta" : "Criar a conta"}
+          title={entrar ? "Entrar na conta" : "Criar a conta"}
+          className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-full bg-indigo-forte text-white hover:bg-indigo-fundo disabled:cursor-wait disabled:opacity-60"
+        >
+          <Icone nome="enviadas" />
+        </button>
+      </div>
+      <p id={`${id}-ajuda`} className="px-2 text-sm text-grafite">
+        {entrar
+          ? "Esqueceu a senha? Toque em Agora não e siga: o consultor ajuda você a criar outra."
+          : "Pelo menos 8 caracteres. É com ela que você entra na área do cliente."}
+      </p>
+      {erro && <p id={`${id}-erro`} role="alert" className="px-2 text-sm font-medium text-perigo">{erro}</p>}
+      {ocupado && <p role="status" className="px-2 text-sm text-grafite">{entrar ? "Entrando na sua conta…" : "Criando a sua conta…"}</p>}
+      <Botao estilo="discreto" disabled={ocupado} onClick={pular}>Agora não</Botao>
     </form>
   );
 }

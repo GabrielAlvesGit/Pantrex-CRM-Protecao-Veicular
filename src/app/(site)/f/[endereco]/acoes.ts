@@ -2,6 +2,8 @@
 
 import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
+import { z } from "zod";
+import { contaNaConversa, regraDaContaNova, regraDeEntrar, type ContaNaConversa } from "@/application/conta";
 import { cotarPeloSite } from "@/application/cotacao";
 import { regraDaResposta, regraDoEnvio } from "@/application/conversa";
 import { regraDoVeiculoDaFipe } from "@/application/pipelines";
@@ -9,6 +11,7 @@ import { primeiroNome } from "@/domain/conversa";
 import { lerOrigem, type Origem, type OrigemAnotada } from "@/domain/origem";
 import { caminhoFipeValido, consultarFipe } from "@/infrastructure/fipe";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
+import { contas, obterConta } from "@/infrastructure/supabase/conta";
 import {
   ErroDoBanco, fontesDoServidor, gravadorDeCotacao, iniciarConversa, receberFormulario, registrarEtapa, type PedidoRecebido,
 } from "@/infrastructure/supabase/repositorios";
@@ -75,6 +78,66 @@ export async function responder(recebido: unknown): Promise<Registro> {
   }
 }
 
+export type PedidoDeConta = { ok: true; criada: boolean } | { ok: false; erro: string; pedeSenha?: true; recomecar?: true };
+
+/** O cliente lê isto na conversa: o que aconteceu e o que fazer */
+const NA_CONTA: Record<Extract<ContaNaConversa, { situacao: "erro" }>["motivo"], string> = {
+  outra_conta: "Este e-mail não pode ser usado na conta. Corrija o e-mail ou toque em Agora não.",
+  senha_errada: "A senha não confere. Confira e tente de novo, ou toque em Agora não.",
+  senha_fraca: "Essa senha é fácil de adivinhar. Misture letras e números.",
+  muitas_tentativas: "Muitas tentativas seguidas. Espere alguns minutos ou toque em Agora não.",
+};
+
+const regraDaContaQueExiste = regraDeEntrar.extend({ conversa: z.uuid() });
+
+/** O que a conversa manda para a conta, já no formato do caso de uso. Para entrar, bastam o e-mail e a senha. */
+function lerPedidoDeConta(recebido: unknown, entrar: boolean) {
+  if (entrar) {
+    const r = regraDaContaQueExiste.safeParse(recebido);
+    return r.success ? { dados: { ...r.data, nome: "", celular: "", modo: "entrar" as const } } : { erro: r.error.issues[0]?.message ?? SEM_INTERNET };
+  }
+  const r = regraDaContaNova.safeParse(recebido);
+  return r.success ? { dados: { ...r.data, modo: "criar" as const } } : { erro: r.error.issues[0]?.message ?? SEM_INTERNET };
+}
+
+/**
+ * RF47. Depois do e-mail: cria a conta do cliente e já entra, ou entra na que o e-mail já tem
+ * (modo "entrar"). A senha vai direto para o Supabase Auth: não é gravada no CRM nem no registro do
+ * servidor. A conta só nasce numa conversa de verdade, que já passou do de acordo e do celular.
+ */
+export async function conta(recebido: unknown, modo: unknown): Promise<PedidoDeConta> {
+  const { dados, erro } = lerPedidoDeConta(recebido, modo === "entrar");
+  if (!dados) return { ok: false, erro: erro ?? SEM_INTERNET };
+  const endereco = await ip();
+  const espera = Math.max(await contarAcesso("contas", endereco), await contarAcesso("senhas", endereco));
+  if (espera > 0) return { ok: false, erro: `Muitas tentativas seguidas da sua rede. Espere ${Math.ceil(espera / 60)} min ou toque em Agora não.` };
+
+  const { conversa: id } = dados;
+  try {
+    // Marcar o e-mail de novo não muda nada, mas confere a conversa: existe, está aberta e já passou do celular
+    await registrarEtapa({ conversa: id, pergunta: "email" });
+  } catch (e) {
+    if (codigo(e) === "P0003") return { ok: false, erro: ENCERRADA, recomecar: true };
+    if (codigo(e) !== "22023") console.error(e);
+    return { ok: false, erro: "Não deu para criar a conta nesta conversa. Toque em Agora não e siga com a cotação." };
+  }
+
+  try {
+    const resultado = await contaNaConversa(contas, dados);
+    if (resultado.situacao === "entrou") {
+      await contarAcesso("senhas", endereco, -1);
+      // Só conta no funil: a conta já está pronta, e uma falha aqui não a desfaz
+      await registrarEtapa({ conversa: id, pergunta: "senha" }).catch(() => undefined);
+      return { ok: true, criada: resultado.criada };
+    }
+    if (resultado.situacao === "pede_senha") return { ok: false, pedeSenha: true, erro: "Este e-mail já tem conta na Pantrex. Digite a senha dela para entrar." };
+    return { ok: false, erro: NA_CONTA[resultado.motivo] };
+  } catch (e) {
+    console.error("Conta da conversa não saiu:", e instanceof Error ? e.message : e);
+    return { ok: false, erro: "A conta não saiu agora. Tente de novo ou toque em Agora não." };
+  }
+}
+
 export interface Pronto {
   numero: number;
   /** O primeiro nome de quem vai atender */
@@ -85,6 +148,8 @@ export interface Pronto {
   proposta: string | null;
   /** O veículo entrou no pedido (achado na FIPE) */
   comVeiculo: boolean;
+  /** RF47: o pedido entrou na conta do cliente, que acompanha pela área do cliente */
+  naConta: boolean;
 }
 
 export type Envio = { pronto: Pronto } | { erro: string; recomecar?: true };
@@ -107,8 +172,13 @@ export async function enviar(recebido: unknown): Promise<Envio> {
 
   try {
     const veiculo = await veiculoDaFipe(campos);
+    // RF47: o pedido entra na conta logada quando o e-mail é o dela. A sessão vem do cookie da área do
+    // cliente, conferida pelo Supabase, e nunca de algo que a tela mande
+    const logada = dados.email ? await obterConta().catch(() => null) : null;
+    const naConta = logada !== null && logada.email === dados.email;
     const pedido = await receberFormulario({
       conversa: dados.conversa, cliente_nome: dados.nome, cliente_celular: dados.celular, cliente_email: dados.email, uf: dados.uf, ...veiculo,
+      ...(naConta && { conta_id: logada.id }),
     });
     const proposta = await cotar(pedido, dados.conversa);
     return {
@@ -119,6 +189,7 @@ export async function enviar(recebido: unknown): Promise<Envio> {
         cliente: primeiroNome(dados.nome),
         proposta,
         comVeiculo: "marca" in veiculo,
+        naConta,
       },
     };
   } catch (e) {

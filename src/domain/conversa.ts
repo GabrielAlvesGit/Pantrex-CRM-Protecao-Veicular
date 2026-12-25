@@ -5,7 +5,7 @@ import { limparCelular } from "@/lib/formato";
  * RF41 e RF42. A conversa do site faz uma pergunta por vez, nesta ordem. O banco guarda a etapa
  * mais adiantada de cada conversa, com a mesma ordem (privado.ordem_da_etapa): mude as duas juntas.
  */
-export const ETAPAS_DA_CONVERSA = ["abriu", "acordo", "nome", "celular", "email", "tipo", "marca", "modelo", "ano", "uf", "enviou"] as const;
+export const ETAPAS_DA_CONVERSA = ["abriu", "acordo", "nome", "celular", "email", "senha", "tipo", "marca", "modelo", "ano", "uf", "enviou"] as const;
 
 export type EtapaDaConversa = (typeof ETAPAS_DA_CONVERSA)[number];
 export type Pergunta = Exclude<EtapaDaConversa, "abriu" | "enviou">;
@@ -20,6 +20,7 @@ export const NOME_DA_ETAPA: Record<Exclude<EtapaDaConversa, "abriu">, string> = 
   nome: "Nome",
   celular: "Celular",
   email: "E-mail",
+  senha: "Senha da conta",
   tipo: "Tipo do veículo",
   marca: "Marca",
   modelo: "Modelo",
@@ -30,22 +31,27 @@ export const NOME_DA_ETAPA: Record<Exclude<EtapaDaConversa, "abriu">, string> = 
 
 export const ordemDa = (etapa: EtapaDaConversa) => ETAPAS_DA_CONVERSA.indexOf(etapa);
 
-/** As perguntas de um formulário, na ordem. Sem o veículo, o estado vem logo depois do e-mail. */
-export const perguntasDo = (pedeVeiculo: boolean): Pergunta[] => [
+/**
+ * As perguntas de um formulário, na ordem. A senha (RF47) vem logo depois do e-mail. Sem o veículo,
+ * o estado vem depois dela. O funil sempre conta a senha: quem não a vê passa por ela.
+ */
+export const perguntasDo = (pedeVeiculo: boolean, pedeSenha = true): Pergunta[] => [
   "acordo",
   "nome",
   "celular",
   "email",
+  ...(pedeSenha ? (["senha"] as const) : []),
   ...(pedeVeiculo ? DO_VEICULO : []),
   "uf",
 ];
 
 /**
- * O que perguntar agora. Quem segue sem o veículo (ou fica sem a tabela FIPE) pula o resto dele.
+ * O que perguntar agora. Quem segue sem o veículo (ou fica sem a tabela FIPE) pula o resto dele, e
+ * quem não pede a senha (não deixou o e-mail, ou já entrou na conta com ele) pula a senha.
  * Null: tudo respondido, falta só conferir e enviar.
  */
-export function proximaPergunta(respondidas: readonly Pergunta[], pedeVeiculo: boolean, semVeiculo: boolean): Pergunta | null {
-  return perguntasDo(pedeVeiculo && !semVeiculo).find((p) => !respondidas.includes(p)) ?? null;
+export function proximaPergunta(respondidas: readonly Pergunta[], pedeVeiculo: boolean, semVeiculo: boolean, semSenha = false): Pergunta | null {
+  return perguntasDo(pedeVeiculo && !semVeiculo, !semSenha).find((p) => !respondidas.includes(p)) ?? null;
 }
 
 // ------------------------------------------------------------------ respostas

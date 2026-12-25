@@ -12,6 +12,7 @@ const NOME_CURTO: Record<EtapaDaConversa, string> = {
   nome: "Nome",
   celular: "Celular",
   email: "E-mail",
+  senha: "Senha",
   tipo: "Tipo do veículo",
   marca: "Marca",
   modelo: "Modelo",

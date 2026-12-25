@@ -3,12 +3,10 @@ import { Capa } from "@/components/site/capa";
 import { CoberturasInclusas } from "@/components/site/coberturas-inclusas";
 import { Degrau } from "@/components/site/degrau";
 import { ListaDePlanos } from "@/components/site/lista-de-planos";
+import { COTACAO_DO_SITE as FORMULARIO_DO_SITE } from "@/components/site/paginas";
 import { SecaoAnimada } from "@/components/site/secao-animada";
 import { TresValores } from "@/components/site/tres-valores";
 import { listarPlanos, listarRegionais } from "@/infrastructure/supabase/catalogo";
-
-/** O formulário do site: o pedido cai direto no funil de vendas, com a origem registrada */
-const FORMULARIO_DO_SITE = "/f/cotacao";
 
 export default async function Inicio() {
   const [planos, regionais] = await Promise.all([listarPlanos(), listarRegionais()]);

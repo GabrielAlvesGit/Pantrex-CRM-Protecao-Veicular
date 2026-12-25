@@ -17,6 +17,8 @@ const LIMITES = {
   fipe: { p_limite: 200, p_janela: "10 minutes", p_bloqueio: "10 minutes" },
   /** RF44: cada Pix pedido na proposta fala com o Asaas. Quem paga pede um, ou troca de plano uma vez */
   pix: { p_limite: 10, p_janela: "10 minutes", p_bloqueio: "30 minutes" },
+  /** RF47: criar ou entrar na conta pela conversa. Também segura quem testa e-mails para ver quais têm conta */
+  contas: { p_limite: 10, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
 } as const;
 
 /** Na Vercel, o x-real-ip é escrito por ela: quem acessa não consegue inventar outro. */

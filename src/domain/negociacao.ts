@@ -105,6 +105,8 @@ export interface Negociacao {
   asaas_cliente: string | null;
   /** RF45: num caso de inadimplência, a venda de onde ele veio */
   venda_id: string | null;
+  /** RF47: a conta do cliente que fez o pedido pela conversa do site, se ele criou uma */
+  conta_id: string | null;
   cliente_nome: string;
   cliente_celular: string;
   cliente_email: string | null;

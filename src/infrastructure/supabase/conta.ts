@@ -1,0 +1,134 @@
+import "server-only";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import type { Contas, TipoDaConta } from "@/application/conta";
+import type { PedidoDoCliente } from "@/domain/conta";
+import { clienteDaConta, clienteSecreto } from "./clientes";
+
+export interface Conta {
+  id: string;
+  email: string;
+  /** O nome e o celular que a pessoa deu na conversa em que criou a conta */
+  nome: string;
+  celular: string;
+}
+
+const texto = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * RF47. Quem está logado na área do cliente, ou null. Vale só a conta marcada como cliente no
+ * app_metadata, que só o servidor grava; o user_metadata o próprio usuário muda, então não decide nada.
+ */
+export const obterConta = cache(async (): Promise<Conta | null> => {
+  const banco = await clienteDaConta();
+  const { data } = await banco.auth.getUser();
+  const u = data.user;
+  if (!u || u.app_metadata?.tipo !== "cliente") return null;
+  return { id: u.id, email: (u.email ?? "").toLowerCase(), nome: texto(u.user_metadata?.nome), celular: texto(u.user_metadata?.celular) };
+});
+
+/** Toda página e toda ação da área do cliente começa por aqui */
+export async function exigirConta(): Promise<Conta> {
+  const conta = await obterConta();
+  if (!conta) redirect("/conta/entrar");
+  return conta;
+}
+
+/** O Supabase Auth de verdade, para o caso de uso de src/application/conta.ts */
+export const contas: Contas = {
+  async tipoDaConta(email) {
+    const { data, error } = await clienteSecreto().rpc("tipo_da_conta", { p_email: email });
+    if (error) throw new Error(`tipo_da_conta: ${error.message}`);
+    return (data ?? null) as TipoDaConta;
+  },
+
+  async criar({ email, senha, nome, celular }) {
+    const { error } = await clienteSecreto().auth.admin.createUser({
+      email,
+      password: senha,
+      // Sem um servidor de e-mail próprio, o Supabase não manda a confirmação para fora da equipe do projeto
+      email_confirm: true,
+      app_metadata: { tipo: "cliente" },
+      user_metadata: { nome, celular },
+    });
+    if (!error) return "criada";
+    if (error.code === "email_exists" || error.code === "user_already_exists") return "existe";
+    if (error.code === "weak_password") return "senha_fraca";
+    throw new Error(`criar conta: ${error.code ?? error.status} ${error.message}`);
+  },
+
+  async entrar(email, senha) {
+    const banco = await clienteDaConta();
+    const { data, error } = await banco.auth.signInWithPassword({ email, password: senha });
+    if (error) {
+      if (error.status === 429) return "muitas_tentativas";
+      if (error.code === "invalid_credentials") return "senha_errada";
+      throw new Error(`entrar na conta: ${error.code ?? error.status} ${error.message}`);
+    }
+    // O caso de uso já barrou a equipe antes da senha; isto é a segunda porta
+    if (data.user?.app_metadata?.tipo !== "cliente") {
+      await banco.auth.signOut({ scope: "local" });
+      return "senha_errada";
+    }
+    return "ok";
+  },
+};
+
+/**
+ * RF47. O código de uso único do link de nova senha, que o consultor manda pelo WhatsApp. Só para
+ * conta de cliente: o link nunca abre a conta de alguém da equipe. Null: a conta não existe mais.
+ * O Supabase não manda e-mail nenhum aqui: só devolve o código.
+ */
+export async function codigoDeNovaSenha(contaId: string): Promise<string | null> {
+  const admin = clienteSecreto().auth.admin;
+  const { data, error } = await admin.getUserById(contaId);
+  if (error) {
+    if (error.status === 404) return null;
+    throw new Error(`ler a conta: ${error.code ?? error.status} ${error.message}`);
+  }
+  const email = data.user.email;
+  if (!email || data.user.app_metadata?.tipo !== "cliente") return null;
+  const link = await admin.generateLink({ type: "recovery", email });
+  if (link.error) throw new Error(`link de nova senha: ${link.error.code ?? link.error.status} ${link.error.message}`);
+  return link.data.properties.hashed_token;
+}
+
+export type TrocaDeSenha = "trocada" | "mesma" | "vencido" | "recusada" | "muitas_tentativas";
+
+/**
+ * RF47. Troca a senha pelo código do link: o código abre a sessão da conta e, com ela, a senha nova
+ * é gravada. Se a troca falhar depois, a sessão é desfeita: ninguém fica dentro da conta sem saber
+ * a senha. "mesma": digitou a senha que já tinha, então sabe qual é, e fica dentro.
+ */
+export async function trocarSenhaPeloLink(codigo: string, senha: string): Promise<TrocaDeSenha> {
+  const banco = await clienteDaConta();
+  const { data, error } = await banco.auth.verifyOtp({ type: "recovery", token_hash: codigo });
+  if (error) {
+    if (error.status === 429) return "muitas_tentativas";
+    if (error.code === "otp_expired" || error.status === 403) return "vencido";
+    throw new Error(`código de nova senha: ${error.code ?? error.status} ${error.message}`);
+  }
+  if (data.user?.app_metadata?.tipo !== "cliente") {
+    await banco.auth.signOut({ scope: "local" });
+    return "vencido";
+  }
+  const troca = await banco.auth.updateUser({ password: senha });
+  if (!troca.error) return "trocada";
+  if (troca.error.code === "same_password") return "mesma";
+  await banco.auth.signOut({ scope: "local" });
+  if (troca.error.code === "weak_password") return "recusada";
+  throw new Error(`gravar a senha nova: ${troca.error.code ?? troca.error.status} ${troca.error.message}`);
+}
+
+export async function sairDaConta() {
+  const banco = await clienteDaConta();
+  await banco.auth.signOut({ scope: "local" });
+}
+
+/** Os pedidos da conta logada, pela função do banco, que confere o token do próprio cliente */
+export async function lerMinhaConta(): Promise<PedidoDoCliente[]> {
+  const banco = await clienteDaConta();
+  const { data, error } = await banco.rpc("minha_conta");
+  if (error) throw new Error(`minha_conta: ${error.message}`);
+  return ((data as { pedidos?: PedidoDoCliente[] } | null)?.pedidos ?? []) as PedidoDoCliente[];
+}

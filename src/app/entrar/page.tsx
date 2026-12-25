@@ -33,6 +33,10 @@ export default async function Entrar({ searchParams }: PageProps<"/entrar">) {
             </Aviso>
           )}
           <FormularioDeEntrada volta={typeof volta === "string" ? volta : ""} />
+          <p className="mt-8 text-grafite">
+            É cliente da Pantrex?{" "}
+            <Link href="/conta/entrar" className="font-semibold text-indigo-forte underline underline-offset-4">Entre na área do cliente</Link>.
+          </p>
         </div>
       </div>
       <Toasts />
