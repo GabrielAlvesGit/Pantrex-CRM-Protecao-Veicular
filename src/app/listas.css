@@ -88,5 +88,27 @@
       margin-left: auto;
       color: var(--color-indigo-forte);
     }
+
+    /*
+     * Lista com grupos, como a pipeline e as etapas dela: o nome do grupo em negrito e as opções
+     * recuadas, sem negrito. A escolhida se destaca pela cor e pelo ✓, não pelo peso.
+     */
+    optgroup {
+      padding-top: 0.25rem;
+      color: var(--color-noite);
+      font-weight: 700;
+    }
+
+    optgroup + optgroup {
+      margin-top: 0.375rem;
+      padding-top: 0.625rem;
+      border-top: 1px solid var(--color-linha);
+    }
+
+    optgroup option,
+    optgroup option:checked {
+      padding-inline-start: 1.75rem;
+      font-weight: 400;
+    }
   }
 }
