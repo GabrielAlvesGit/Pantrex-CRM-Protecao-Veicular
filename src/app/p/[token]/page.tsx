@@ -4,11 +4,15 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
+import { primeiraCobranca, type Cobranca } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
+import { situacaoDaChave } from "@/infrastructure/asaas";
+import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
 import { lerCotacaoPeloToken } from "@/infrastructure/supabase/repositorios";
 import { celularBr, dataBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { ContaDoPlano, Servicos } from "./plano";
 import { BotaoDeImprimir, MarcarVisualizacao } from "./interacoes";
+import { AcompanharPagamento, CopiarCodigo, QueroEstePlano } from "./pix";
 
 const lerProposta = cache(lerCotacaoPeloToken);
 
@@ -31,15 +35,38 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
   const { resultado, veiculo, vendedor, cliente, entrada } = proposta.retrato;
   const numero = numeroDaCotacao(proposta.numero);
   const validade = dataBr(resultado.valida_ate);
-  const vencida = resultado.valida_ate < hojeEmSaoPaulo();
+  const hoje = hojeEmSaoPaulo();
+  const vencida = resultado.valida_ate < hoje;
   const escolhido = resultado.planos.find((p) => p.selecionado);
   const outros = resultado.planos.filter((p) => p !== escolhido);
   const primeiroNome = vendedor.nome.split(" ")[0];
+
+  // RF44: o Pix desta proposta. Só a mais recente da negociação, ainda válida, pode ser paga
+  const [cobrancas, ultima, negociacao] = await Promise.all([
+    bancoDeCobrancas.pixDaNegociacao(proposta.negociacao_id),
+    ehACotacaoMaisRecente(proposta.negociacao_id, proposta.id),
+    lerNegociacaoDaProposta(proposta.negociacao_id),
+  ]);
+  const paga = cobrancas.find((c) => c.status === "paga");
+  const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
+  // Sem o Asaas ligado, o botão só daria erro: a proposta fica como era, com o WhatsApp
+  const podePagar = !paga && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
+  const areaDoPix = (p: PlanoCotado, principal: boolean) => {
+    if (!podePagar) return null;
+    if (pendente?.plano === p.plano) return <PagueComPix pix={pendente} />;
+    const conta = primeiraCobranca(resultado, p.plano);
+    if (!conta) return null;
+    const trocaDe = pendente ? pendente.plano_nome : null;
+    return <QueroEstePlano token={token} conta={conta} pedeCpf={!negociacao?.asaas_cliente} principal={principal} trocaDe={trocaDe} />;
+  };
+
   const conversa = linkDoWhatsapp(
     vendedor.whatsapp,
-    vencida
-      ? `Olá, ${primeiroNome}! A minha proposta ${numero} da Pantrex venceu. Pode fazer uma nova?`
-      : `Olá, ${primeiroNome}! Vi a proposta ${numero} da Pantrex${escolhido ? ` e quero seguir com o plano ${escolhido.nome}` : " e quero conversar sobre os planos"}.`,
+    paga
+      ? `Olá, ${primeiroNome}! Paguei o Pix da proposta ${numero} da Pantrex.`
+      : vencida
+        ? `Olá, ${primeiroNome}! A minha proposta ${numero} da Pantrex venceu. Pode fazer uma nova?`
+        : `Olá, ${primeiroNome}! Vi a proposta ${numero} da Pantrex${escolhido ? ` e quero seguir com o plano ${escolhido.nome}` : " e quero conversar sobre os planos"}.`,
   );
 
   return (
@@ -55,11 +82,25 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
         </header>
 
         <div className="space-y-12 px-6 py-10 md:px-12 md:py-12 print:space-y-8 print:py-8">
-          {vencida && (
+          {paga ? (
+            <div role="status" className="rounded-cartao bg-sucesso-claro px-5 py-4 text-sucesso [print-color-adjust:exact]">
+              <p className="flex items-center gap-2 font-semibold">
+                <Icone nome="visto" /> Pagamento recebido{paga.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}`}
+              </p>
+              <p>Plano {paga.plano_nome} contratado. O {primeiroNome} vai falar com você sobre os próximos passos.</p>
+            </div>
+          ) : vencida ? (
             <div role="status" className="rounded-cartao bg-perigo-claro px-5 py-4 text-perigo">
               <p className="font-semibold">Esta proposta venceu em {validade}</p>
               <p>Os valores podem ter mudado. Peça uma nova ao seu vendedor.</p>
             </div>
+          ) : (
+            !ultima && (
+              <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
+                <p className="font-semibold">Esta proposta foi atualizada</p>
+                <p>O {primeiroNome} preparou uma proposta mais nova para você. Peça o link dela no WhatsApp para contratar.</p>
+              </div>
+            )
           )}
 
           <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-[1.4fr_1fr] print:grid-cols-[1.4fr_1fr]">
@@ -87,6 +128,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
                 <ContaDoPlano plano={escolhido} />
                 <Pagamentos plano={escolhido} participacao={resultado.participacao} rastreador={resultado.cobra_rastreador} />
               </div>
+              {podePagar && <div className="mt-6">{areaDoPix(escolhido, true)}</div>}
               <h3 className="mt-10 text-xl font-bold">O que está incluído</h3>
               <Servicos itens={escolhido.servicos} />
             </section>
@@ -119,6 +161,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
                       <Servicos itens={p.servicos} umaColuna={outros.length > 1} />
                     </details>
                     <p className="mt-4 hidden text-sm print:block">Inclui: {p.servicos.join("; ")}.</p>
+                    {podePagar && <div className="mt-5">{areaDoPix(p, false)}</div>}
                   </li>
                 ))}
               </ul>
@@ -153,6 +196,44 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
         </a>
       </div>
     </div>
+  );
+}
+
+/** RF44. O Pix gerado para o plano, no lugar do botão. A página confere sozinha quando ele é pago. */
+function PagueComPix({ pix }: { pix: Cobranca }) {
+  return (
+    <section id="pix" aria-labelledby="titulo-pix" className="rounded-cartao border-2 border-indigo p-5 md:p-6 print:hidden">
+      <h3 id="titulo-pix" className="flex items-center gap-2 text-xl font-bold">
+        <Icone nome="pix" className="size-6 text-indigo" /> Pague com Pix
+      </h3>
+      <p className="mt-1">
+        <strong className="dinheiro">{reais(pix.valor_centavos)}</strong>, a adesão e a 1ª mensalidade do plano {pix.plano_nome}. Vence em{" "}
+        <strong className="dinheiro">{dataBr(pix.vencimento)}</strong>.
+      </p>
+      <div className="mt-5 grid items-start gap-6 sm:grid-cols-[auto_1fr]">
+        {pix.pix_imagem && (
+          <Image
+            src={`data:image/png;base64,${pix.pix_imagem}`}
+            alt="QR Code do Pix"
+            width={184}
+            height={184}
+            unoptimized
+            className="order-2 rounded-campo border border-linha sm:order-1"
+          />
+        )}
+        <div className="order-1 min-w-0 sm:order-2">
+          <p className="mb-3 text-grafite">No app do seu banco, escolha pagar com Pix e leia o QR Code. Ou copie o código:</p>
+          {pix.pix_copia_e_cola && <CopiarCodigo codigo={pix.pix_copia_e_cola} />}
+          {pix.link && (
+            <a href={pix.link} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center gap-1.5 font-semibold text-indigo-forte underline-offset-4 hover:underline">
+              <Icone nome="externo" className="size-4" /> Abrir a página de pagamento do Asaas
+            </a>
+          )}
+        </div>
+      </div>
+      <p className="mt-5 text-sm text-grafite">Assim que o pagamento cair, esta página mostra a confirmação. Não precisa mandar comprovante.</p>
+      <AcompanharPagamento />
+    </section>
   );
 }
 

@@ -15,6 +15,8 @@ const LIMITES = {
   respostas: { p_limite: 300, p_janela: "10 minutes", p_bloqueio: "15 minutes" },
   /** A tabela FIPE sem login, para o formulário público: dá para escolher vários veículos com folga */
   fipe: { p_limite: 200, p_janela: "10 minutes", p_bloqueio: "10 minutes" },
+  /** RF44: cada Pix pedido na proposta fala com o Asaas. Quem paga pede um, ou troca de plano uma vez */
+  pix: { p_limite: 10, p_janela: "10 minutes", p_bloqueio: "30 minutes" },
 } as const;
 
 /** Na Vercel, o x-real-ip é escrito por ela: quem acessa não consegue inventar outro. */
