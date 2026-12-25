@@ -4,9 +4,14 @@ import { hojeEmSaoPaulo } from "@/lib/formato";
 
 /** O que o sistema usa do Asaas. A implementação fala com o sandbox (infrastructure/asaas.ts). */
 export interface Asaas {
-  /** O cliente que já existe no Asaas com esse CPF, para não criar outro */
-  acharCliente(cpf: string): Promise<string | null>;
+  /**
+   * O cliente que o sistema já criou no Asaas para esta negociação, achado pela referência. Nunca
+   * pelo CPF: na proposta, quem pede pode digitar o de outra pessoa.
+   */
+  acharCliente(referencia: string): Promise<{ id: string; cpf: string | null } | null>;
   criarCliente(c: { nome: string; cpf: string; referencia: string }): Promise<string>;
+  /** Uma tentativa anterior criou o cliente com outro CPF: fica o último informado */
+  trocarCpf(cliente: string, cpf: string): Promise<void>;
   criarPix(p: { cliente: string; valor_centavos: number; vencimento: string; descricao: string; referencia: string }): Promise<{ id: string; link: string | null }>;
   lerQrCode(pagamento: string): Promise<{ copia_e_cola: string; imagem: string }>;
   cancelar(pagamento: string): Promise<void>;
@@ -125,7 +130,10 @@ export async function gerarPix(
 
   let cliente = negociacao.asaas_cliente;
   if (!cliente && cpf) {
-    cliente = (await asaas.acharCliente(cpf)) ?? (await asaas.criarCliente({ nome: negociacao.cliente_nome, cpf, referencia: negociacao.id }));
+    // Um cliente no Asaas por negociação. Achado pelo CPF, o Pix iria para o cadastro de outra pessoa
+    const achado = await asaas.acharCliente(negociacao.id);
+    if (achado && achado.cpf !== cpf) await asaas.trocarCpf(achado.id, cpf);
+    cliente = achado?.id ?? (await asaas.criarCliente({ nome: negociacao.cliente_nome, cpf, referencia: negociacao.id }));
   }
   if (!cliente) return erro("precisa_cpf");
 

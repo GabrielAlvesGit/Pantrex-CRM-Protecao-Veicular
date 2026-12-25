@@ -66,13 +66,16 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
 }
 
 /** Um Asaas e um banco de mentira, que anotam cada chamada na ordem */
-function montar(opcoes: { existentes?: Cobranca[]; clienteDoCpf?: string | null; qrFalha?: boolean; repetido?: boolean } = {}) {
+function montar(
+  opcoes: { existentes?: Cobranca[]; clienteDaNegociacao?: { id: string; cpf: string | null } | null; qrFalha?: boolean; repetido?: boolean } = {},
+) {
   const chamadas: string[] = [];
   const gravados: PixParaGravar[] = [];
   let existentes = opcoes.existentes ?? [];
   const asaas: Asaas = {
-    acharCliente: async (cpf) => (chamadas.push(`achar cliente ${cpf}`), opcoes.clienteDoCpf ?? null),
+    acharCliente: async (referencia) => (chamadas.push(`achar cliente ${referencia}`), opcoes.clienteDaNegociacao ?? null),
     criarCliente: async (c) => (chamadas.push(`criar cliente ${c.nome} ${c.cpf} ${c.referencia}`), "cus_novo"),
+    trocarCpf: async (id, cpf) => void chamadas.push(`trocar cpf ${id} ${cpf}`),
     criarPix: async (p) => (chamadas.push(`criar pix ${p.cliente} ${p.valor_centavos} ${p.vencimento}`), { id: "pay_novo", link: "https://sandbox.asaas.com/i/novo" }),
     lerQrCode: async (id) => {
       chamadas.push(`ler qr ${id}`);
@@ -119,7 +122,7 @@ describe("gerar o Pix (RF44)", () => {
     const r = await gerarPix({ asaas, banco }, pedido());
     expect(r).toMatchObject({ situacao: "gerado", novo: true, pix: { valor_centavos: 54_805, vencimento: "2026-12-27", pix_copia_e_cola: "000201novo" } });
     expect(chamadas).toEqual([
-      "achar cliente 52998224725",
+      "achar cliente neg-1",
       "criar cliente Carlos Mendes 52998224725 neg-1",
       "criar pix cus_novo 54805 2026-12-27",
       "ler qr pay_novo",
@@ -133,11 +136,16 @@ describe("gerar o Pix (RF44)", () => {
     expect(gravados[0]?.vencimento).toBe("2026-12-26");
   });
 
-  it("usa o cliente que já existe no Asaas com esse CPF, sem criar outro", async () => {
-    const { asaas, banco, chamadas } = montar({ clienteDoCpf: "cus_antigo" });
+  it("acha o cliente do Asaas pela negociação, nunca pelo CPF: o CPF de outra pessoa não leva o Pix para o cadastro dela", async () => {
+    const { asaas, banco, chamadas } = montar({ clienteDaNegociacao: { id: "cus_antigo", cpf: "52998224725" } });
     await gerarPix({ asaas, banco }, pedido());
-    expect(chamadas.filter((c) => c.startsWith("criar cliente"))).toEqual([]);
-    expect(chamadas).toContain("criar pix cus_antigo 54805 2026-12-27");
+    expect(chamadas).toEqual(["achar cliente neg-1", "criar pix cus_antigo 54805 2026-12-27", "ler qr pay_novo"]);
+  });
+
+  it("o CPF corrigido numa nova tentativa troca o CPF do cliente que a anterior criou", async () => {
+    const { asaas, banco, chamadas } = montar({ clienteDaNegociacao: { id: "cus_antigo", cpf: "11144477735" } });
+    await gerarPix({ asaas, banco }, pedido());
+    expect(chamadas.slice(0, 3)).toEqual(["achar cliente neg-1", "trocar cpf cus_antigo 52998224725", "criar pix cus_antigo 54805 2026-12-27"]);
   });
 
   it("negociação que já tem cliente no Asaas não pede o CPF de novo", async () => {

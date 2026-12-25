@@ -123,9 +123,17 @@ const paraOSistema = (p: Pagamento): PagamentoDoAsaas => ({
 });
 
 export const asaas: Asaas = {
-  async acharCliente(cpf) {
-    const lista = await pedir<Lista<{ id: string; deleted?: boolean }>>("GET", `/customers?cpfCnpj=${cpf}&limit=10`);
-    return lista.data.find((c) => !c.deleted)?.id ?? null;
+  async acharCliente(referencia) {
+    const lista = await pedir<Lista<{ id: string; cpfCnpj?: string | null; deleted?: boolean }>>(
+      "GET",
+      `/customers?externalReference=${encodeURIComponent(referencia)}&limit=10`,
+    );
+    const c = lista.data.find((x) => !x.deleted);
+    return c ? { id: c.id, cpf: c.cpfCnpj ?? null } : null;
+  },
+
+  async trocarCpf(cliente, cpf) {
+    await pedir("PUT", `/customers/${encodeURIComponent(cliente)}`, { cpfCnpj: cpf });
   },
 
   async criarCliente({ nome, cpf, referencia }) {
