@@ -56,7 +56,11 @@ const ICONE_DA_SITUACAO: Record<Situacao, NomeDoIcone> = {
 /** Quanto o mouse anda, com o botão apertado, até deixar de ser um clique */
 const FOLGA = 6;
 
-/** Arrastar no computador; no celular e no teclado, o "Mover" de cada cartão faz o mesmo. */
+/**
+ * Arrastar no computador; no celular e no teclado, o "Mover" de cada cartão faz o mesmo. As colunas
+ * ficam lado a lado em qualquer tela: no celular, o quadro desliza para o lado e cada coluna rola
+ * para baixo, sem barra de rolagem à vista.
+ */
 export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: {
   etapas: EtapaDoQuadro[];
   pipeline: string;
@@ -77,7 +81,6 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
   const [busca, setBusca] = useState("");
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [vendedor, setVendedor] = useState("");
-  const [aberta, setAberta] = useState(etapas[0]?.id ?? "");
   const router = useRouter();
   const [trocando, trocar] = useTransition();
   const [escolhida, setEscolhida] = useState(pipeline);
@@ -249,28 +252,12 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
         </Aviso>
       )}
 
-      <div role="tablist" aria-label="Etapas" className="mb-5 flex flex-wrap gap-2 lg:hidden">
-        {etapas.map((e, i) => (
-          <button
-            key={e.id}
-            type="button"
-            role="tab"
-            aria-selected={aberta === e.id}
-            onClick={() => setAberta(e.id)}
-            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-linha bg-papel px-4 font-medium aria-selected:border-indigo-forte aria-selected:bg-ceu-claro aria-selected:text-indigo-fundo"
-          >
-            <span aria-hidden="true" className={`size-2.5 rounded-full ${corDa(e, i)}`} />
-            {e.nome} <span className="dinheiro opacity-75">{daEtapa(e.id).length}</span>
-          </button>
-        ))}
-      </div>
-
       <div
         ref={quadro}
         data-tutorial="etapas"
         data-levando={levando ? "" : undefined}
         aria-busy={trocando || undefined}
-        className={`suave select-none data-levando:**:cursor-grabbing lg:grid lg:min-h-0 lg:flex-1 lg:auto-cols-[minmax(12.5rem,1fr)] lg:grid-flow-col lg:grid-rows-[minmax(0,1fr)] lg:gap-3 lg:overflow-x-auto ${trocando ? "opacity-60" : ""}`}
+        className={`suave grid auto-cols-[min(82vw,18rem)] grid-flow-col grid-rows-[minmax(0,1fr)] gap-3 overflow-x-auto overscroll-x-contain select-none scrollbar-none data-levando:snap-none! data-levando:**:cursor-grabbing max-lg:-mx-4 max-lg:h-[calc(100dvh-6rem)] max-lg:min-h-96 max-lg:snap-x max-lg:snap-mandatory max-lg:scroll-px-4 max-lg:px-4 md:max-lg:-mx-8 md:max-lg:scroll-px-8 md:max-lg:px-8 lg:min-h-0 lg:flex-1 lg:auto-cols-[minmax(12.5rem,1fr)] lg:scrollbar-thin ${trocando ? "opacity-60" : ""}`}
       >
         {etapas.map((etapa, i) => {
           const lista = daEtapa(etapa.id);
@@ -281,12 +268,12 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
               key={etapa.id}
               data-etapa={etapa.id}
               aria-label={etapa.nome}
-              className={`suave flex flex-col rounded-cartao lg:overflow-clip lg:border lg:bg-ceu-claro ${aberta === etapa.id ? "" : "max-lg:hidden"} ${
-                recebe ? "lg:border-indigo lg:bg-ceu/45" : "lg:border-transparent"
+              className={`suave flex min-h-0 flex-col overflow-clip rounded-cartao border max-lg:snap-start ${
+                recebe ? "border-indigo bg-ceu/45" : "border-transparent bg-ceu-claro"
               }`}
             >
-              <span aria-hidden="true" className={`hidden h-1 shrink-0 lg:block ${corDa(etapa, i)}`} />
-              <div className="px-4 pt-3 pb-2 max-lg:hidden">
+              <span aria-hidden="true" className={`h-1 shrink-0 ${corDa(etapa, i)}`} />
+              <div className="px-4 pt-3 pb-2">
                 <h2 className="flex items-center gap-2 font-texto font-semibold">
                   <Icone nome={iconeDa(etapa, i)} className="size-5 shrink-0 text-indigo-forte" />
                   <span className="min-w-0 truncate">{etapa.nome}</span>
@@ -294,7 +281,7 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
                 </h2>
                 <p className="dinheiro min-h-5 text-sm text-grafite">{soma ? `${reais(soma)} por mês` : null}</p>
               </div>
-              <ul className="space-y-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-2.5 lg:pt-1 lg:pb-3 lg:scrollbar-thin">
+              <ul className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-2.5 pt-1 pb-3 scrollbar-none lg:scrollbar-thin">
                 {recebe && (
                   <li aria-hidden="true" className="grid h-20 place-items-center rounded-cartao border-2 border-dashed border-indigo font-medium text-indigo-fundo">
                     Solte aqui
