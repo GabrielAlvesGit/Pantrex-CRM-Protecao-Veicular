@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AtualizarSozinho, BotaoDeAcao, BotaoDeCobrar, BotaoDeCopiarPix } from "@/components/painel/pagamento";
 import { Icone } from "@/components/ui/icone";
-import { diasDeAtraso, type Assinatura, type Cobranca, type SituacaoDaCobranca } from "@/domain/cobranca";
+import { diasDeAtraso, pixQueFechou, type Assinatura, type Cobranca, type SituacaoDaCobranca } from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import { linkDaProposta } from "@/infrastructure/site";
@@ -112,7 +112,9 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
   const daVenda = cobrancas.filter((c) => c.negociacao_id === negociacao.id);
   const pixes = daVenda.filter((c) => c.tipo === "primeira");
   const mensalidades = daVenda.filter((c) => c.tipo === "mensalidade").sort((a, b) => b.vencimento.localeCompare(a.vencimento));
-  const paga = pixes.find((c) => c.status === "paga");
+  const paga = pixQueFechou(pixes);
+  // Pago com a venda já paga: veio a mais, e o banco não mexeu na negociação por causa dele
+  const aMais = pixes.filter((c) => c.status === "paga" && c !== paga);
   const pendente = pixes.find((c) => c.status === "pendente");
   const ultimo = pixes[0];
   const esperando = (pendente && pendente.vencimento >= hoje) || mensalidades.some((c) => c.status === "pendente");
@@ -146,6 +148,12 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
             <p className="dinheiro mt-1 text-grafite">
               {reais(paga.valor_centavos)} pelo Pix: a adesão e a 1ª mensalidade do plano {paga.plano_nome}.
             </p>
+            {aMais.length > 0 && (
+              <p role="alert" className="dinheiro mt-3 rounded-campo bg-perigo-claro px-4 py-3 text-perigo">
+                <strong>Chegou mais de um pagamento do Pix.</strong> Devolva pelo Asaas {plural(aMais.length, "o que veio", "os que vieram")} a
+                mais: {aMais.map((c) => reais(c.valor_centavos)).join(", ")}.
+              </p>
+            )}
           </div>
         ) : pendente && pendente.vencimento >= hoje ? (
           <div className="space-y-4">

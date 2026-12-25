@@ -50,5 +50,15 @@ export async function POST(pedido: Request) {
       ),
     );
   }
+  // O Pix que venceu, ou os outros da venda paga, saem do Asaas: ninguém paga duas vezes nem o preço
+  // de uma proposta vencida. Se um não sair, um segundo pagamento fica gravado "em dobro"
+  const apagar = feito.apagar ?? [];
+  if (apagar.length) {
+    after(() =>
+      Promise.all(
+        apagar.map((id) => asaas.cancelar(id).catch((e) => console.error("Pix não saiu do Asaas:", id, e instanceof Error ? e.message : e))),
+      ),
+    );
+  }
   return Response.json({ recebido: feito.resultado }, { headers: { "Cache-Control": "no-store" } });
 }

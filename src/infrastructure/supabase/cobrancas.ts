@@ -43,7 +43,8 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
         .eq("negociacao_id", negociacao)
         .eq("tipo", "primeira")
         .eq("status", "paga")
-        .order("paga_em", { ascending: false })
+        // A venda é o primeiro pagamento: um segundo veio a mais e não muda a mensalidade
+        .order("paga_em", { ascending: true })
         .limit(1)
         .maybeSingle<{ plano_nome: string; mensalidade_centavos: number; paga_em: string }>(),
       banco.from("assinaturas").select("negociacao_id", { count: "exact", head: true }).eq("negociacao_id", negociacao),
@@ -59,10 +60,13 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
   },
 };
 
-/** O que o aviso do Asaas fez, e se ainda falta programar a mensalidade de uma venda */
+/** O que o aviso do Asaas fez, e o que o servidor ainda faz no Asaas depois dele */
 export interface AvisoRecebido {
   resultado: string;
+  /** A venda paga agora, que passa a ter mensalidade */
   programar: string | null;
+  /** Os Pix que saem do Asaas: o que venceu, ou os outros da venda que acabou de ser paga */
+  apagar?: string[] | null;
 }
 
 /** RF44. Só depois de conferir o token. Erro aqui faz o Asaas mandar o aviso de novo. */

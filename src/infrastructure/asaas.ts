@@ -91,6 +91,15 @@ interface Lista<T> {
   data: T[];
 }
 
+/** O Asaas guarda a cobrança apagada, com deleted: true. Paga, ela não sai, e o erro segue. */
+async function jaApagada(caminho: string): Promise<boolean> {
+  try {
+    return (await pedir<{ deleted?: boolean }>("GET", caminho)).deleted === true;
+  } catch (e) {
+    return e instanceof ErroDoAsaas && e.status === 404;
+  }
+}
+
 /** Só os campos que o sistema usa: o Asaas manda mais, e pode mandar campos novos */
 interface Pagamento {
   id: string;
@@ -160,11 +169,13 @@ export const asaas: Asaas = {
   },
 
   async cancelar(pagamento) {
+    const caminho = `/payments/${encodeURIComponent(pagamento)}`;
     try {
-      await pedir("DELETE", `/payments/${encodeURIComponent(pagamento)}`);
+      await pedir("DELETE", caminho);
     } catch (e) {
-      // Já apagada no painel do Asaas: o que se queria já aconteceu
-      if (!(e instanceof ErroDoAsaas && e.status === 404)) throw e;
+      // Já apagada, pelo sistema (o Pix que venceu) ou no painel do Asaas: o que se queria já aconteceu
+      if (e instanceof ErroDoAsaas && (e.status === 404 || (e.status === 400 && (await jaApagada(caminho))))) return;
+      throw e;
     }
   },
 

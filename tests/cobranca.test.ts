@@ -5,6 +5,7 @@ import {
   lerCpf,
   lerPagamentoDoHistorico,
   mesQueVem,
+  pixQueFechou,
   primeiraCobranca,
   reaisParaOAsaas,
   seloDoPagamento,
@@ -154,6 +155,31 @@ describe("o selo do card do funil (RF44 e RF45)", () => {
   it("mensalidade em dia não muda o selo do Pix pago", () => {
     expect(seloDoPagamento([pix("paga"), mes("pendente", "2027-01-25")], HOJE)).toEqual({ tipo: "pago", em: "2026-12-25T14:03:00Z" });
   });
+
+  it("a venda paga continua paga no card, mesmo com um Pix mais novo que saiu do Asaas depois", () => {
+    expect(seloDoPagamento([pix("paga"), pix("cancelada", "2026-12-28", "2026-12-25T16:00:00Z")], HOJE)).toEqual({
+      tipo: "pago",
+      em: "2026-12-25T14:03:00Z",
+    });
+  });
+});
+
+describe("o Pix que fechou a venda (RF44)", () => {
+  const pago = (id: string, paga_em: string) => ({ id, tipo: "primeira", status: "paga", paga_em }) as const;
+
+  it("é o primeiro pago: outro pago depois veio a mais", () => {
+    const lista = [pago("segundo", "2026-12-26T09:00:00Z"), pago("primeiro", "2026-12-25T14:03:00Z")];
+    expect(pixQueFechou(lista)?.id).toBe("primeiro");
+  });
+
+  it("mensalidade paga e Pix cancelado não fecham venda", () => {
+    expect(
+      pixQueFechou([
+        { tipo: "mensalidade", status: "paga", paga_em: "2026-12-25T14:03:00Z" },
+        { tipo: "primeira", status: "cancelada", paga_em: null },
+      ]),
+    ).toBeUndefined();
+  });
 });
 
 describe("o pagamento no histórico", () => {
@@ -178,6 +204,9 @@ describe("o pagamento no histórico", () => {
     );
     expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805}')).toBe("Pagamento de R$ 548,05 recebido pelo Pix");
     expect(conta('{"acao": "pago", "tipo": "mensalidade", "valor": 24805}')).toBe("Mensalidade de R$ 248,05 paga");
+    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 61990, "dobro": true}')).toBe(
+      "Chegou outro pagamento de R$ 619,90 pelo Pix, com a venda já paga. Devolva pelo Asaas",
+    );
     expect(conta('{"acao": "vencido", "tipo": "mensalidade", "valor": 24805, "vencimento": "2027-01-25"}')).toBe(
       "Mensalidade de R$ 248,05 venceu em 25/01/2027 sem pagamento",
     );

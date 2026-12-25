@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gerarPix, programarMensalidade, type Asaas, type BancoDeCobrancas, type PixParaGravar } from "@/application/cobranca";
+import { cancelarPixDeOutraCotacao, gerarPix, programarMensalidade, type Asaas, type BancoDeCobrancas, type PixParaGravar } from "@/application/cobranca";
 import type { Cobranca } from "@/domain/cobranca";
 import type { Cotacao } from "@/domain/negociacao";
 import type { PlanoCotado, ResultadoOk } from "@/domain/tipos";
@@ -176,6 +176,31 @@ describe("gerar o Pix (RF44)", () => {
     expect(gravados[0]?.autor).toBe("vendedora-1");
   });
 
+  it("o Pix vencido sai do Asaas antes do novo nascer: o cliente não paga os dois", async () => {
+    const { asaas, banco, chamadas } = montar({ existentes: [cobranca({ status: "vencida", vencimento: "2026-12-24" })] });
+    const r = await gerarPix({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerado", novo: true });
+    expect(chamadas.slice(0, 2)).toEqual(["cancelar pay_velho", "cancelar no banco pay_velho por cliente"]);
+  });
+
+  it("reaproveitar o Pix pendente também tira do Asaas um vencido que tenha ficado", async () => {
+    const vencido = cobranca({ id: "cob-vencida", asaas_id: "pay_vencido", status: "vencida", vencimento: "2026-12-20" });
+    const { asaas, banco, chamadas } = montar({ existentes: [cobranca({}), vencido] });
+    const r = await gerarPix({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerado", novo: false, pix: { asaas_id: "pay_velho" } });
+    expect(chamadas).toEqual(["cancelar pay_vencido", "cancelar no banco pay_vencido por cliente"]);
+  });
+
+  it("se o Asaas não tira o Pix antigo, o novo não nasce", async () => {
+    const m = montar({ existentes: [cobranca({ status: "vencida" })] });
+    m.asaas.cancelar = async () => {
+      throw new Error("o Asaas não respondeu");
+    };
+    await expect(gerarPix({ asaas: m.asaas, banco: m.banco }, pedido({ plano: "completo" }))).rejects.toThrow("não respondeu");
+    expect(m.chamadas.some((c) => c.startsWith("criar pix"))).toBe(false);
+    expect(m.gravados).toEqual([]);
+  });
+
   it("um Pix pendente que já passou do prazo também é trocado por um novo", async () => {
     const { asaas, banco, chamadas } = montar({ existentes: [cobranca({ vencimento: "2026-12-24" })] });
     await gerarPix({ asaas, banco }, pedido());
@@ -204,6 +229,27 @@ describe("gerar o Pix (RF44)", () => {
     const r = await gerarPix({ asaas, banco }, pedido());
     expect(r).toMatchObject({ situacao: "gerado", novo: false, pix: { asaas_id: "pay_outro" } });
     expect(chamadas.at(-1)).toBe("cancelar pay_novo");
+  });
+});
+
+describe("cotação nova (RF44)", () => {
+  it("tira do Asaas o Pix em aberto das cotações anteriores, o vencido também", async () => {
+    const vencido = cobranca({ id: "cob-vencida", asaas_id: "pay_vencido", status: "vencida", vencimento: "2026-12-20" });
+    const { asaas, banco, chamadas } = montar({ existentes: [cobranca({}), vencido, cobranca({ id: "cob-c", asaas_id: "pay_c", status: "cancelada" })] });
+    expect(await cancelarPixDeOutraCotacao({ asaas, banco }, { negociacao: "neg-1", cotacao: "cot-2", autor: "vendedora-1" })).toBe(2);
+    expect(chamadas).toEqual([
+      "cancelar pay_velho",
+      "cancelar no banco pay_velho por vendedora-1",
+      "cancelar pay_vencido",
+      "cancelar no banco pay_vencido por vendedora-1",
+    ]);
+  });
+
+  it("o Pix da própria cotação nova fica, e sem Pix em aberto ninguém fala com o Asaas", async () => {
+    const daNova = cobranca({ id: "cob-nova", asaas_id: "pay_danova", cotacao_id: "cot-2" });
+    const { asaas, banco, chamadas } = montar({ existentes: [daNova, cobranca({ status: "cancelada" })] });
+    expect(await cancelarPixDeOutraCotacao({ asaas, banco }, { negociacao: "neg-1", cotacao: "cot-2", autor: null })).toBe(0);
+    expect(chamadas).toEqual([]);
   });
 });
 

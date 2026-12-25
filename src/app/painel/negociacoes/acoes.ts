@@ -4,10 +4,13 @@ import { randomBytes } from "node:crypto";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { cancelarPixDeOutraCotacao } from "@/application/cobranca";
 import { calcularCotacao, gerarCotacao, montarEntrada, resumoDosPrecos } from "@/application/cotacao";
 import { regraDaNegociacao, regraDoMovimento, regraDosAjustes } from "@/application/negociacao";
 import { acharEtapa, etapasDeEntrada, MENSAGEM_DE_ERRO, podeCotar, type Ajustes } from "@/domain/negociacao";
 import type { ResultadoDaCotacao } from "@/domain/tipos";
+import { asaas } from "@/infrastructure/asaas";
+import { bancoDeCobrancas } from "@/infrastructure/supabase/cobrancas";
 import {
   ErroDoBanco, fontesDePreco, gravadorDeCotacao, lerNegociacao, lerPipelines, moverNegociacao, registrarEnvio, salvarNegociacao,
 } from "@/infrastructure/supabase/repositorios";
@@ -105,6 +108,7 @@ export async function gerar(negociacaoId: string, recebido: Ajustes, chave: stri
   if (!ajustes || !z.uuid().safeParse(chave).success) return { erro: MENSAGEM_DE_ERRO.entrada_invalida };
 
   let numero: number;
+  let geradaId: string;
   try {
     // Com o cliente da sessão: se a negociação for de outro vendedor, não volta nada
     const negociacao = await lerNegociacao(negociacaoId);
@@ -121,9 +125,17 @@ export async function gerar(negociacaoId: string, recebido: Ajustes, chave: stri
         novo: { resultado: r.resultado, resumo: resumoDosPrecos(r.resultado) },
       };
     numero = r.numero;
+    geradaId = r.id;
   } catch (e) {
     console.error(e);
     return { erro: "A cotação não foi gravada. Seus ajustes continuam aqui: tente de novo." };
+  }
+  // RF44: o Pix da cotação anterior perde o valor e sai do Asaas, para o cliente não pagar o preço
+  // velho. A cotação nova já está gravada: se o Asaas falhar agora, fica o registro no log
+  try {
+    await cancelarPixDeOutraCotacao({ asaas, banco: bancoDeCobrancas }, { negociacao: negociacaoId, cotacao: geradaId, autor: perfil.id });
+  } catch (e) {
+    console.error("Pix da cotação anterior não saiu do Asaas:", e instanceof Error ? e.message : e);
   }
   redirect(`/painel/negociacoes/${negociacaoId}?gerada=${numero}`);
 }

@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { gerarPix, programarMensalidade, type SemPix } from "@/application/cobranca";
-import { lerCpf, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
+import { lerCpf, pixQueFechou, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
 import { acharEtapa } from "@/domain/negociacao";
 import { asaas, ErroDoAsaas, simularAtraso, simularPagamento, situacaoDaChave } from "@/infrastructure/asaas";
@@ -53,7 +53,7 @@ export async function prepararPix(negociacao: string): Promise<Retorno & { prepa
     const [[ultima], cobrancas] = await Promise.all([lerCotacoesDaNegociacao(negociacao), lerCobrancas(negociacao)]);
     const hoje = hojeEmSaoPaulo();
 
-    const paga = cobrancas.find((c) => c.tipo === "primeira" && c.status === "paga" && c.negociacao_id === negociacao);
+    const paga = pixQueFechou(cobrancas.filter((c) => c.negociacao_id === negociacao));
     if (paga) return nao(`O pagamento desta negociação já foi recebido${paga.paga_em ? ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}` : ""}.`);
     if (!ultima) return nao("Esta negociação ainda não tem cotação. Gere uma para cobrar pelo Pix.");
     const resultado = ultima.retrato.resultado;
@@ -188,6 +188,8 @@ export async function simular(negociacao: string, cobranca: string, oque: "pagam
     const alvo = (await lerCobrancas(negociacao)).find((c) => c.id === cobranca);
     if (!alvo) return { erro: "Essa cobrança não é desta negociação. Atualize a página." };
     if (oque === "pagamento" && !["pendente", "vencida"].includes(alvo.status)) return { erro: "Só uma cobrança em aberto pode ser paga." };
+    // O Pix da venda que venceu já saiu do Asaas: para testar o pagamento, gere outro
+    if (oque === "pagamento" && alvo.tipo === "primeira" && alvo.status !== "pendente") return { erro: "Este Pix venceu e saiu do Asaas. Gere outro para testar." };
     if (oque === "atraso" && alvo.status !== "pendente") return { erro: "Só uma cobrança que espera pagamento pode vencer." };
     await (oque === "pagamento" ? simularPagamento : simularAtraso)(alvo.asaas_id);
   } catch (e) {

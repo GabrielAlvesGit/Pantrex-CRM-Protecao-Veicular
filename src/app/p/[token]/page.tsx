@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
-import { primeiraCobranca, type Cobranca } from "@/domain/cobranca";
+import { pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
@@ -47,7 +47,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
     ehACotacaoMaisRecente(proposta.negociacao_id, proposta.id),
     lerNegociacaoDaProposta(proposta.negociacao_id),
   ]);
-  const paga = cobrancas.find((c) => c.status === "paga");
+  const paga = pixQueFechou(cobrancas);
   const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
   // Sem o Asaas ligado, o botão só daria erro: a proposta fica como era, com o WhatsApp
   const podePagar = !paga && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";

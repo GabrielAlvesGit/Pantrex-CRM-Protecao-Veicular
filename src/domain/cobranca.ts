@@ -140,6 +140,16 @@ export type SeloDoPagamento =
 export type CobrancaNoCard = Pick<Cobranca, "tipo" | "status" | "vencimento" | "valor_centavos" | "paga_em" | "criada_em">;
 
 /**
+ * O Pix que fechou a venda: o primeiro pago. Outro pago depois dele veio a mais, e o banco grava
+ * esse "em dobro". Vale mesmo que um Pix mais novo tenha saído do Asaas depois.
+ */
+export function pixQueFechou<T extends Pick<Cobranca, "tipo" | "status" | "paga_em">>(cobrancas: T[]): T | undefined {
+  return cobrancas
+    .filter((c) => c.tipo === "primeira" && c.status === "paga" && c.paga_em)
+    .sort((a, b) => (a.paga_em ?? "").localeCompare(b.paga_em ?? ""))[0];
+}
+
+/**
  * O que o card do funil mostra. Mensalidade vencida vem antes de tudo: na venda, as dela; no caso
  * de inadimplência, as que entraram nele. Sem isso, a situação do Pix mais recente da venda.
  */
@@ -154,9 +164,10 @@ export function seloDoPagamento(cobrancas: CobrancaNoCard[], hoje: string): Selo
       quantas: vencidas.length,
     };
   }
+  const fechou = pixQueFechou(cobrancas);
+  if (fechou?.paga_em) return { tipo: "pago", em: fechou.paga_em };
   const pix = cobrancas.filter((c) => c.tipo === "primeira").sort((a, b) => b.criada_em.localeCompare(a.criada_em))[0];
   if (!pix) return null;
-  if (pix.status === "paga" && pix.paga_em) return { tipo: "pago", em: pix.paga_em };
   // O aviso de vencido do Asaas chega um pouco depois da data: o card não espera por ele
   if (pix.status === "vencida" || (pix.status === "pendente" && pix.vencimento < hoje)) return { tipo: "vencido" };
   if (pix.status === "pendente") return { tipo: "aguardando", vencimento: pix.vencimento };
@@ -177,6 +188,8 @@ export interface PagamentoNoHistorico {
   vencimento?: string;
   /** No caso de inadimplência: o número do pedido da venda */
   venda?: number;
+  /** Pago quando a venda já estava paga: o vendedor devolve pelo Asaas */
+  dobro?: boolean;
 }
 
 export function lerPagamentoDoHistorico(detalhe: string | null): PagamentoNoHistorico | null {
@@ -209,6 +222,7 @@ export function contarPagamento(
         p.vencimento ? `. Vence em ${emData(p.vencimento)}` : ""
       }`;
     case "pago":
+      if (p.dobro) return `Chegou outro pagamento de ${valor} pelo Pix, com a venda já paga. Devolva pelo Asaas`;
       return mensalidade ? `Mensalidade de ${valor} paga` : `Pagamento de ${valor} recebido pelo Pix`;
     case "vencido":
       return mensalidade

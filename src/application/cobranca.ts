@@ -83,10 +83,22 @@ export type SemPix = "sem_plano" | "antiga" | "vencida" | "ja_pago" | "precisa_c
 
 export type ResultadoDoPix = { situacao: "gerado"; pix: PixPronto; novo: boolean } | { situacao: "erro"; motivo: SemPix };
 
+/** Os Pix da venda que ainda dá para pagar: o vencido também, até sair do Asaas */
+const emAberto = (c: Cobranca) => c.status === "pendente" || c.status === "vencida";
+
+/** Tira do Asaas e do banco os Pix da lista. Um que não sai trava o resto: nada de dois Pix valendo. */
+async function cancelarTodos(deps: { asaas: Asaas; banco: BancoDeCobrancas }, pixes: Cobranca[], autor: string | null) {
+  for (const c of pixes) {
+    await deps.asaas.cancelar(c.asaas_id);
+    await deps.banco.cancelarNoBanco(c.asaas_id, autor);
+  }
+}
+
 /**
  * RF44. A primeira cobrança: a adesão e a 1ª mensalidade do plano escolhido, tiradas do retrato da
  * cotação aqui no servidor. Quem pede manda só o plano e, sem cliente no Asaas ainda, o CPF.
- * O Pix pendente do mesmo plano é reaproveitado; o de outro plano é cancelado antes do novo.
+ * O Pix pendente do mesmo plano é reaproveitado; qualquer outro em aberto sai antes do novo, para
+ * o cliente não pagar dois.
  */
 export async function gerarPix(
   deps: { asaas: Asaas; banco: BancoDeCobrancas },
@@ -118,15 +130,13 @@ export async function gerarPix(
 
   const existentes = await banco.pixDaNegociacao(negociacao.id);
   if (existentes.some((c) => c.status === "paga")) return erro("ja_pago");
-  const pendente = existentes.find((c) => c.status === "pendente");
-  if (pendente) {
-    if (pendente.plano === plano && pendente.cotacao_id === cotacao.id && pendente.vencimento >= hoje) {
-      return { situacao: "gerado", pix: pendente, novo: false };
-    }
-    // Outro plano, outra cotação ou o prazo passou: o anterior sai antes de o novo nascer
-    await asaas.cancelar(pendente.asaas_id);
-    await banco.cancelarNoBanco(pendente.asaas_id, autor);
-  }
+  // Sem cliente no Asaas, o CPF vem antes de qualquer mudança: nenhum Pix sai sem outro no lugar
+  if (!negociacao.asaas_cliente && !cpf) return erro("precisa_cpf");
+  const abertos = existentes.filter(emAberto);
+  const igual = abertos.find((c) => c.status === "pendente" && c.plano === plano && c.cotacao_id === cotacao.id && c.vencimento >= hoje);
+  // Outro plano, outra cotação, o prazo passou ou o Pix venceu: os anteriores saem antes do novo
+  await cancelarTodos(deps, abertos.filter((c) => c !== igual), autor);
+  if (igual) return { situacao: "gerado", pix: igual, novo: false };
 
   let cliente = negociacao.asaas_cliente;
   if (!cliente && cpf) {
@@ -187,6 +197,19 @@ export async function gerarPix(
     return { situacao: "gerado", pix: outro, novo: false };
   }
   return { situacao: "gerado", pix: { id: gravado, ...pix }, novo: true };
+}
+
+/**
+ * RF44. Uma cotação nova tira o valor da anterior: o Pix dela sai do Asaas, para o cliente não pagar
+ * o preço velho. O Pix da cotação nova, se já houver, fica. Devolve quantos saíram.
+ */
+export async function cancelarPixDeOutraCotacao(
+  deps: { asaas: Asaas; banco: BancoDeCobrancas },
+  pedido: { negociacao: string; cotacao: string; autor: string | null },
+): Promise<number> {
+  const velhos = (await deps.banco.pixDaNegociacao(pedido.negociacao)).filter((c) => emAberto(c) && c.cotacao_id !== pedido.cotacao);
+  await cancelarTodos(deps, velhos, pedido.autor);
+  return velhos.length;
 }
 
 export type Programacao = "programada" | "ja_estava" | "sem_pagamento";
