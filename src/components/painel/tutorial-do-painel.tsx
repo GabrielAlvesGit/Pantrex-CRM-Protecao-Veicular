@@ -25,7 +25,7 @@ const DO_VENDEDOR: Tela[] = [
     em: /^\/painel\/funil$/,
     rota: "/painel/funil",
     passos: [
-      { alvo: "pipelines", titulo: "Uma pipeline por vez", texto: "Vendas, reuniões, clientes que faltaram: escolha aqui qual funil ver. Pelo Mover, a negociação passa de uma pipeline para outra." },
+      { alvo: "pipelines", titulo: "Uma pipeline por vez", texto: "Vendas, reuniões, clientes que faltaram: escolha na lista qual funil ver. Pelo Mover, a negociação passa de uma pipeline para outra." },
       { alvo: "etapas", titulo: "Cada coluna é uma etapa", texto: "Arraste o cartão ou use o botão Mover. Em Vendas, gerar e enviar a cotação já movem sozinhos." },
       { alvo: "filtros", titulo: "Ache rápido", texto: "Busque por cliente, placa ou veículo, ou veja só as propostas que estão vencendo." },
     ],

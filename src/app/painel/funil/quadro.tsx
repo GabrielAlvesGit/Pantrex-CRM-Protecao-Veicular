@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useOptimistic, useRef, useState, useTransition, type PointerEvent as EventoDoPonteiro } from "react";
+import { useRouter } from "next/navigation";
+import { useId, useOptimistic, useRef, useState, useTransition, type ComponentProps, type PointerEvent as EventoDoPonteiro } from "react";
 import { destinoNosGrupos, MotivoDaPerda, MoverEtapa, type AcaoDeMover } from "@/components/painel/mover-etapa";
+import { Aviso } from "@/components/ui/aviso";
 import { Botao } from "@/components/ui/botao";
-import { CampoDeBusca, Selecao } from "@/components/ui/campo";
+import { CampoDeBusca } from "@/components/ui/campo";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { fazer } from "@/components/ui/toast";
 import type { Etapa, GrupoDeEtapas, TipoDeEtapa } from "@/domain/negociacao";
@@ -51,15 +53,15 @@ const ICONE_DA_SITUACAO: Record<Situacao, NomeDoIcone> = {
   fora: "alerta",
 };
 
-
-
 /** Quanto o mouse anda, com o botão apertado, até deixar de ser um clique */
 const FOLGA = 6;
 
 /** Arrastar no computador; no celular e no teclado, o "Mover" de cada cartão faz o mesmo. */
-export function Quadro({ etapas, pipeline, grupos, cartoes, mover }: {
+export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: {
   etapas: EtapaDoQuadro[];
   pipeline: string;
+  /** As pipelines ativas, na ordem do menu de escolha */
+  pipelines: { id: string; nome: string }[];
   grupos: GrupoDeEtapas[];
   cartoes: CartaoDoFunil[];
   mover: AcaoDeMover;
@@ -76,6 +78,12 @@ export function Quadro({ etapas, pipeline, grupos, cartoes, mover }: {
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [vendedor, setVendedor] = useState("");
   const [aberta, setAberta] = useState(etapas[0]?.id ?? "");
+  const router = useRouter();
+  const [trocando, trocar] = useTransition();
+  const [escolhida, setEscolhida] = useState(pipeline);
+  // No celular, a cotação e o vendedor ficam atrás do botão Filtros; a busca fica sempre à vista
+  const [verFiltros, setVerFiltros] = useState(false);
+  const idDosFiltros = useId();
   const [levando, setLevando] = useState<{ cartao: CartaoDoFunil; largura: number; translate: string } | null>(null);
   const [destino, setDestino] = useState<string | null>(null);
   const [perdendo, setPerdendo] = useState<{ cartao: CartaoDoFunil; para: string } | null>(null);
@@ -89,6 +97,7 @@ export function Quadro({ etapas, pipeline, grupos, cartoes, mover }: {
   );
   const visiveis = situacao ? achados.filter((c) => esta(c, situacao)) : achados;
   const filtrando = Boolean(termo || situacao || vendedor);
+  const escondidosEmUso = Number(situacao !== null) + Number(vendedor !== "");
   const daEtapa = (e: string) => visiveis.filter((c) => c.etapa === e);
 
   const soltar = (cartao: CartaoDoFunil, para: string | null) => {
@@ -148,41 +157,97 @@ export function Quadro({ etapas, pipeline, grupos, cartoes, mover }: {
 
   return (
     <>
-      <div data-tutorial="filtros" className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <CampoDeBusca rotulo="Cliente, placa ou veículo" value={busca} onChange={(e) => setBusca(e.target.value)} className="w-full sm:w-72" />
-        <div role="group" aria-label="Filtrar pela cotação" className="flex flex-wrap gap-2">
-          {(Object.keys(SITUACOES) as Situacao[]).map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={situacao === s}
-              onClick={() => setSituacao(situacao === s ? null : s)}
-              className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-linha bg-papel px-3 font-medium hover:border-indigo aria-pressed:border-indigo-forte aria-pressed:bg-indigo-forte aria-pressed:text-white"
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-start">
+        {pipelines.length > 1 && (
+          <div data-tutorial="pipelines" className="sm:w-64 lg:w-52 lg:shrink-0">
+            <Filtro
+              rotulo="Pipeline"
+              icone="funil"
+              destaque
+              value={escolhida}
+              onChange={(e) => {
+                const id = e.target.value;
+                setEscolhida(id);
+                trocar(() => router.push(`/painel/funil?pipeline=${id}`));
+              }}
             >
-              <Icone nome={ICONE_DA_SITUACAO[s]} className="size-4" />
-              {SITUACOES[s]} <span className="dinheiro opacity-75">{achados.filter((c) => esta(c, s)).length}</span>
-            </button>
-          ))}
-        </div>
-        {vendedores.length > 1 && (
-          <Selecao rotulo="Vendedor" rotuloOculto value={vendedor} onChange={(e) => setVendedor(e.target.value)} className="w-52">
-            <option value="">Toda a equipe</option>
-            {vendedores.map((v) => <option key={v}>{v}</option>)}
-          </Selecao>
+              {pipelines.map((p) => (
+                <option key={p.id} value={p.id}>{p.nome}</option>
+              ))}
+            </Filtro>
+          </div>
         )}
-        {filtrando && (
-          <Botao
-            estilo="discreto"
-            onClick={() => {
-              setBusca("");
-              setSituacao(null);
-              setVendedor("");
-            }}
+        <div
+          data-tutorial="filtros"
+          className={`flex flex-wrap items-center gap-3 lg:min-w-0 lg:flex-1 ${pipelines.length > 1 ? "lg:border-l lg:border-linha lg:pl-3" : ""}`}
+        >
+          <CampoDeBusca
+            rotulo="Cliente, placa ou veículo"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="min-w-0 flex-1 sm:w-64 sm:flex-none lg:max-w-80 lg:min-w-56 lg:flex-1"
+          />
+          <button
+            type="button"
+            aria-label={escondidosEmUso ? `Filtros, ${escondidosEmUso} em uso` : "Filtros"}
+            title="Filtros"
+            aria-expanded={verFiltros}
+            aria-controls={idDosFiltros}
+            onClick={() => setVerFiltros(!verFiltros)}
+            className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-[#8f919b] bg-papel text-indigo-forte hover:border-indigo aria-expanded:border-indigo-forte aria-expanded:bg-ceu-claro sm:hidden"
           >
-            Limpar filtros
-          </Botao>
-        )}
+            <Icone nome="pipelines" className="size-5" />
+            {escondidosEmUso > 0 && (
+              <span className="dinheiro absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-indigo-forte text-xs font-semibold text-white">
+                {escondidosEmUso}
+              </span>
+            )}
+          </button>
+          <div id={idDosFiltros} className={`w-full flex-col gap-3 sm:flex sm:w-auto sm:flex-row sm:flex-wrap sm:items-center ${verFiltros ? "flex" : "hidden"}`}>
+            <Filtro
+              rotulo="Cotação"
+              icone="cotacoes"
+              ativo={situacao !== null}
+              value={situacao ?? ""}
+              onChange={(e) => setSituacao(e.target.value ? (e.target.value as Situacao) : null)}
+              className="sm:w-56"
+            >
+              <option value="">Todas as cotações</option>
+              {(Object.keys(SITUACOES) as Situacao[]).map((s) => (
+                <option key={s} value={s}>{`${SITUACOES[s]} (${achados.filter((c) => esta(c, s)).length})`}</option>
+              ))}
+            </Filtro>
+            {vendedores.length > 1 && (
+              <Filtro rotulo="Vendedor" icone="cliente" ativo={vendedor !== ""} value={vendedor} onChange={(e) => setVendedor(e.target.value)} className="sm:w-52">
+                <option value="">Toda a equipe</option>
+                {vendedores.map((v) => <option key={v}>{v}</option>)}
+              </Filtro>
+            )}
+          </div>
+          {filtrando && (
+            <Botao
+              estilo="discreto"
+              className="max-sm:basis-full max-sm:justify-start"
+              onClick={() => {
+                setBusca("");
+                setSituacao(null);
+                setVendedor("");
+              }}
+            >
+              Limpar filtros
+            </Botao>
+          )}
+        </div>
       </div>
+
+      {cartoes.length === 0 && (
+        <Aviso className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <span>Ninguém em {pipelines.find((p) => p.id === pipeline)?.nome ?? "esta pipeline"} ainda. Cada cliente aparece na etapa em que a conversa está.</span>
+          <Link href={`/painel/negociacoes/nova?pipeline=${pipeline}`} className="font-semibold text-indigo-forte underline underline-offset-4">
+            Cadastrar um cliente aqui
+          </Link>
+        </Aviso>
+      )}
 
       <div role="tablist" aria-label="Etapas" className="mb-5 flex flex-wrap gap-2 lg:hidden">
         {etapas.map((e, i) => (
@@ -204,7 +269,8 @@ export function Quadro({ etapas, pipeline, grupos, cartoes, mover }: {
         ref={quadro}
         data-tutorial="etapas"
         data-levando={levando ? "" : undefined}
-        className="select-none data-levando:**:cursor-grabbing lg:grid lg:min-h-0 lg:flex-1 lg:auto-cols-[minmax(12.5rem,1fr)] lg:grid-flow-col lg:grid-rows-[minmax(0,1fr)] lg:gap-3 lg:overflow-x-auto"
+        aria-busy={trocando || undefined}
+        className={`suave select-none data-levando:**:cursor-grabbing lg:grid lg:min-h-0 lg:flex-1 lg:auto-cols-[minmax(12.5rem,1fr)] lg:grid-flow-col lg:grid-rows-[minmax(0,1fr)] lg:gap-3 lg:overflow-x-auto ${trocando ? "opacity-60" : ""}`}
       >
         {etapas.map((etapa, i) => {
           const lista = daEtapa(etapa.id);
@@ -273,6 +339,32 @@ export function Quadro({ etapas, pipeline, grupos, cartoes, mover }: {
         aoConfirmar={(motivo) => mover(perdendo?.cartao.id ?? "", perdendo?.para ?? "", motivo)}
       />
     </>
+  );
+}
+
+/** Uma lista de escolha em pílula, com o ícone dentro, igual à busca. O nome é lido em voz alta e aparece no mouse. */
+function Filtro({ rotulo, icone, destaque, ativo, className = "", children, ...select }: {
+  rotulo: string;
+  icone: NomeDoIcone;
+  /** A pipeline: o que se está vendo, não um filtro */
+  destaque?: boolean;
+  /** Filtro em uso: a borda fica mais forte */
+  ativo?: boolean;
+} & ComponentProps<"select">) {
+  const id = useId();
+  const tom = destaque
+    ? "border-transparent bg-ceu-claro font-semibold text-indigo-fundo"
+    : ativo
+      ? "border-indigo-forte bg-papel font-semibold text-indigo-fundo"
+      : "border-[#8f919b] bg-papel";
+  return (
+    <div className={`relative ${className}`}>
+      <label htmlFor={id} className="sr-only">{rotulo}</label>
+      <Icone nome={icone} className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-5 -translate-y-1/2 text-indigo-forte" />
+      <select id={id} title={rotulo} {...select} className={`min-h-11 w-full rounded-full border pr-3 pl-11 hover:border-indigo ${tom}`}>
+        {children}
+      </select>
+    </div>
   );
 }
 

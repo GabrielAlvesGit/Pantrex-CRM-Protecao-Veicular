@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Pagina } from "@/components/painel/pagina";
-import { Aviso, Vazio } from "@/components/ui/aviso";
+import { Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { somarDias } from "@/domain/motor/basico";
 import { gruposParaMover, nomeDoVeiculo, pipelinesAtivas } from "@/domain/negociacao";
@@ -24,7 +23,7 @@ function situacaoDe(cotacao: { status: string; valida_ate: string | null } | und
   return cotacao.valida_ate <= somarDias(hoje, AVISAR_ANTES) ? "vencendo" : "valendo";
 }
 
-/** RF31. Uma pipeline por vez, escolhida no alto. */
+/** RF31. Uma pipeline por vez, escolhida na lista do alto, junto dos filtros. */
 export default async function Funil({ searchParams }: PageProps<"/painel/funil">) {
   const perfil = await exigirSessao();
   const [pipelines, { pipeline: pedida }] = await Promise.all([lerPipelines(), searchParams]);
@@ -63,32 +62,11 @@ export default async function Funil({ searchParams }: PageProps<"/painel/funil">
           : "Arraste o cartão para a etapa certa ou use o botão Mover."
       }
     >
-      <nav aria-label="Pipelines" data-tutorial="pipelines" className="mb-5 flex flex-wrap gap-2">
-        {ativas.map((p) => (
-          <Link
-            key={p.id}
-            href={`/painel/funil?pipeline=${p.id}`}
-            aria-current={p.id === atual.id ? "page" : undefined}
-            className="flex min-h-11 items-center rounded-full border border-linha bg-papel px-5 font-semibold hover:border-indigo aria-[current=page]:border-noite aria-[current=page]:bg-noite aria-[current=page]:text-white"
-          >
-            {p.nome}
-          </Link>
-        ))}
-      </nav>
-
-      {negociacoes.length === 0 && (
-        <Aviso className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <span>Ninguém em {atual.nome} ainda. Cada cliente aparece na etapa em que a conversa está.</span>
-          <Link href={`/painel/negociacoes/nova?pipeline=${atual.id}`} className="font-semibold text-indigo-forte underline underline-offset-4">
-            Cadastrar um cliente aqui
-          </Link>
-        </Aviso>
-      )}
-
       <Quadro
         key={atual.id}
         etapas={atual.etapas.map(({ id, nome, tipo }) => ({ id, nome, tipo }))}
         pipeline={atual.id}
+        pipelines={ativas.map(({ id, nome }) => ({ id, nome }))}
         grupos={gruposParaMover(pipelines, atual.id)}
         mover={mover}
         cartoes={negociacoes.map((n) => {
