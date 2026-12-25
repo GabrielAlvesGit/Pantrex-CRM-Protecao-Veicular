@@ -51,10 +51,14 @@ export function Cabecalho() {
       data-capa={capa || undefined}
       data-na-capa={(naCapa && !aberto) || undefined}
       data-descida={(capa && descida) || undefined}
-      className="cabecalho depois-da-abertura group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-capa:text-noite data-na-capa:absolute data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
+      className="cabecalho group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-capa:text-noite data-na-capa:absolute data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
       onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
     >
-      <div className="mx-auto grid h-18 max-w-6xl grid-cols-[1fr_auto] items-center gap-6 px-6 lg:grid-cols-[1fr_auto_1fr]">
+      {/*
+        O conteúdo aparece depois da abertura da capa. O efeito fica aqui, e não no header: o header troca de
+        animação ao descer (globals.css), e a troca recomeçaria o efeito, com o menu sumido por quase 2 s.
+      */}
+      <div className="depois-da-abertura mx-auto grid h-18 max-w-6xl grid-cols-[1fr_auto] items-center gap-6 px-6 lg:grid-cols-[1fr_auto_1fr]">
         <Link href="/" aria-label="Pantrex, página inicial" onClick={() => setAberto(false)} className="relative w-fit">
           <Image src="/marca/logo.svg" alt="" width={154} height={36} unoptimized
             className="suave opacity-0 group-data-solido/cabecalho:opacity-100" />
