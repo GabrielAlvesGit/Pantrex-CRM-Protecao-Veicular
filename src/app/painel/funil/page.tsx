@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Pagina } from "@/components/painel/pagina";
 import { Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
+import { seloDoPagamento } from "@/domain/cobranca";
 import { somarDias } from "@/domain/motor/basico";
 import { gruposParaMover, nomeDoVeiculo, pipelinesAtivas } from "@/domain/negociacao";
 import { canalDoPedido } from "@/domain/origem";
@@ -9,6 +10,7 @@ import { lerPipelines, listarNegociacoes } from "@/infrastructure/supabase/repos
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { hojeEmSaoPaulo } from "@/lib/formato";
 import { mover } from "../negociacoes/acoes";
+import { cobrar, prepararPix } from "../negociacoes/pix";
 import { Quadro, type Situacao } from "./quadro";
 
 export const metadata: Metadata = { title: "Funil" };
@@ -70,6 +72,7 @@ export default async function Funil({ searchParams }: PageProps<"/painel/funil">
         pipelines={ativas.map(({ id, nome }) => ({ id, nome }))}
         grupos={gruposParaMover(pipelines, atual.id)}
         mover={mover}
+        pix={{ preparar: prepararPix, cobrar }}
         cartoes={negociacoes.map((n) => {
           const ultima = n.cotacoes[0];
           return {
@@ -85,6 +88,9 @@ export default async function Funil({ searchParams }: PageProps<"/painel/funil">
             validaAte: ultima?.valida_ate ?? null,
             situacao: situacaoDe(ultima, hoje),
             origem: { canal: canalDoPedido(n), fonte: n.origem?.fonte ?? null, campanha: n.origem?.campanha ?? null },
+            // RF45: o caso de inadimplência mostra as mensalidades que entraram nele; a venda, o Pix e as vencidas dela
+            caso: n.venda_id !== null,
+            pagamento: seloDoPagamento(n.venda_id ? n.atrasadas : n.pix, hoje),
           };
         })}
       />

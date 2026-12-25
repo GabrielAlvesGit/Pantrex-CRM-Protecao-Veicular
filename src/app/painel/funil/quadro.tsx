@@ -3,17 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useOptimistic, useRef, useState, useTransition, type ComponentProps, type PointerEvent as EventoDoPonteiro } from "react";
+import { CobrarPeloPix, type AcoesDoPix } from "@/components/painel/cobrar-pelo-pix";
 import { destinoNosGrupos, MotivoDaPerda, MoverEtapa, type AcaoDeMover } from "@/components/painel/mover-etapa";
 import { Aviso } from "@/components/ui/aviso";
 import { Botao } from "@/components/ui/botao";
 import { CampoDeBusca } from "@/components/ui/campo";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { fazer } from "@/components/ui/toast";
+import type { SeloDoPagamento } from "@/domain/cobranca";
 import type { Etapa, GrupoDeEtapas, TipoDeEtapa } from "@/domain/negociacao";
 import { normalizar } from "@/domain/motor/basico";
 import { CANAIS_DO_PEDIDO, fonteECampanha, type CanalDoPedido } from "@/domain/origem";
 import type { TipoDeVeiculo } from "@/domain/tipos";
-import { dataBr, reais } from "@/lib/formato";
+import { dataBr, hojeEmSaoPaulo, plural, reais } from "@/lib/formato";
 
 export interface CartaoDoFunil {
   id: string;
@@ -31,6 +33,10 @@ export interface CartaoDoFunil {
   situacao: Situacao;
   /** RF43: de onde veio, para o filtro Origem */
   origem: { canal: CanalDoPedido; fonte: string | null; campanha: string | null };
+  /** RF45: um caso de inadimplência, que nasceu de uma venda e não tem cotação */
+  caso: boolean;
+  /** RF44 e RF45: a situação do Pix ou das mensalidades */
+  pagamento: SeloDoPagamento | null;
 }
 
 const SITUACOES = {
@@ -92,7 +98,7 @@ const FOLGA = 6;
  * ficam lado a lado em qualquer tela: no celular, o quadro desliza para o lado e cada coluna rola
  * para baixo, sem barra de rolagem à vista.
  */
-export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: {
+export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover, pix }: {
   etapas: EtapaDoQuadro[];
   pipeline: string;
   /** As pipelines ativas, na ordem do menu de escolha */
@@ -100,6 +106,7 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
   grupos: GrupoDeEtapas[];
   cartoes: CartaoDoFunil[];
   mover: AcaoDeMover;
+  pix: AcoesDoPix;
 }) {
   const [atuais, moverNaTela] = useOptimistic(cartoes, (lista, { id, para }: { id: string; para: string }) =>
     lista.map((c) => (c.id === id ? { ...c, etapa: para } : c)),
@@ -122,6 +129,7 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
   const [levando, setLevando] = useState<{ cartao: CartaoDoFunil; largura: number; translate: string } | null>(null);
   const [destino, setDestino] = useState<string | null>(null);
   const [perdendo, setPerdendo] = useState<{ cartao: CartaoDoFunil; para: string } | null>(null);
+  const [cobrando, setCobrando] = useState<{ cartao: CartaoDoFunil; para: { id: string; texto: string } } | null>(null);
   const fantasma = useRef<HTMLDivElement>(null);
   const quadro = useRef<HTMLDivElement>(null);
 
@@ -144,6 +152,8 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
     const alvo = para && cartao.etapa !== para ? destinoNosGrupos(grupos, para, pipeline) : null;
     if (!alvo) return;
     if (alvo.tipo === "perdida") return setPerdendo({ cartao, para: alvo.id });
+    // RF44: a etapa do Pix pergunta o plano antes de mover
+    if (alvo.pix) return setCobrando({ cartao, para: { id: alvo.id, texto: alvo.texto } });
     iniciar(async () => {
       moverNaTela({ id: cartao.id, para: alvo.id });
       await fazer(() => mover(cartao.id, alvo.id), `${cartao.cliente} foi para ${alvo.texto}.`);
@@ -348,7 +358,7 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
                     onPointerDown={(e) => pegar(e, c)}
                     className={`suave rounded-cartao border border-linha bg-papel hover:border-ceu lg:cursor-grab ${levando?.cartao.id === c.id ? "opacity-35" : ""}`}
                   >
-                    <Cartao cartao={c} mover={mover} pipeline={pipeline} grupos={grupos} encerrada={encerrada(c)} />
+                    <Cartao cartao={c} mover={mover} pix={pix} pipeline={pipeline} grupos={grupos} encerrada={encerrada(c)} />
                   </li>
                 ))}
                 {lista.length === 0 && !recebe && (
@@ -370,7 +380,7 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
           style={{ width: levando.largura, translate: levando.translate }}
           className="pointer-events-none fixed top-0 left-0 z-30 rotate-2 rounded-cartao border border-indigo bg-papel shadow-[0_18px_40px_rgb(61_73_173/0.3)]"
         >
-          <Cartao cartao={levando.cartao} mover={mover} pipeline={pipeline} grupos={grupos} encerrada={encerrada(levando.cartao)} />
+          <Cartao cartao={levando.cartao} mover={mover} pix={pix} pipeline={pipeline} grupos={grupos} encerrada={encerrada(levando.cartao)} />
         </div>
       )}
 
@@ -379,6 +389,15 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
         aberto={perdendo !== null}
         aoFechar={() => setPerdendo(null)}
         aoConfirmar={(motivo) => mover(perdendo?.cartao.id ?? "", perdendo?.para ?? "", motivo)}
+      />
+      <CobrarPeloPix
+        negociacao={cobrando?.cartao.id ?? ""}
+        cliente={cobrando?.cartao.cliente ?? ""}
+        etapa={cobrando?.para}
+        aberto={cobrando !== null}
+        aoFechar={() => setCobrando(null)}
+        aoMoverSemPix={() => mover(cobrando?.cartao.id ?? "", cobrando?.para.id ?? "")}
+        acoes={pix}
       />
     </>
   );
@@ -410,9 +429,10 @@ function Filtro({ rotulo, icone, destaque, ativo, className = "", children, ...s
   );
 }
 
-function Cartao({ cartao: c, mover, pipeline, grupos, encerrada }: {
+function Cartao({ cartao: c, mover, pix, pipeline, grupos, encerrada }: {
   cartao: CartaoDoFunil;
   mover: AcaoDeMover;
+  pix: AcoesDoPix;
   pipeline: string;
   grupos: GrupoDeEtapas[];
   encerrada: boolean;
@@ -432,10 +452,15 @@ function Cartao({ cartao: c, mover, pipeline, grupos, encerrada }: {
           {reais(c.mensalidade)} <span className="text-sm font-normal text-grafite">por mês</span>
         </p>
       )}
+      {c.pagamento?.tipo === "atrasado" && (
+        <p className={`dinheiro font-bold text-perigo ${c.caso ? "mt-2.5 text-lg" : "mt-1 text-sm"}`}>
+          {reais(c.pagamento.total_centavos)} <span className="font-normal">em atraso</span>
+        </p>
+      )}
       {c.plano && <p className="mt-0.5 text-sm text-grafite"><ComIcone nome="planos">Plano {c.plano}</ComIcone></p>}
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
-        <Validade cartao={c} encerrada={encerrada} />
-        <MoverEtapa compacto negociacao={c.id} cliente={c.cliente} etapa={c.etapa} pipeline={pipeline} grupos={grupos} mover={mover} />
+        {c.pagamento ? <SeloDoPix selo={c.pagamento} /> : !c.caso && <Validade cartao={c} encerrada={encerrada} />}
+        <MoverEtapa compacto negociacao={c.id} cliente={c.cliente} etapa={c.etapa} pipeline={pipeline} grupos={grupos} mover={mover} pix={pix} />
       </div>
       {c.vendedor && <p className="mt-2 border-t border-linha pt-2 text-sm text-grafite"><ComIcone nome="cliente">{c.vendedor}</ComIcone></p>}
     </div>
@@ -457,6 +482,28 @@ function Validade({ cartao, encerrada }: { cartao: CartaoDoFunil; encerrada: boo
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${encerrada ? "bg-nevoa text-grafite" : TOM[situacao]}`}>
       <Icone nome={ICONE_DA_SITUACAO[situacao]} className="size-3.5" />
+      {texto}
+    </span>
+  );
+}
+
+/** RF44 e RF45. No lugar da validade: depois do Pix, o que importa é o pagamento */
+function SeloDoPix({ selo }: { selo: SeloDoPagamento }) {
+  const [tom, icone, texto]: [string, NomeDoIcone, string] =
+    selo.tipo === "aguardando"
+      ? ["bg-ceu-claro text-indigo-fundo", "pix", `Pix até ${dataBr(selo.vencimento).slice(0, 5)}`]
+      : selo.tipo === "pago"
+        ? ["bg-sucesso-claro text-sucesso", "visto", `Pago ${dataBr(hojeEmSaoPaulo(new Date(selo.em))).slice(0, 5)}`]
+        : selo.tipo === "vencido"
+          ? ["bg-perigo-claro text-perigo", "pix", "Pix vencido"]
+          : [
+              "bg-perigo-claro text-perigo",
+              "alerta",
+              `${selo.quantas > 1 ? `${selo.quantas} atrasadas` : "Atrasada"} há ${selo.dias} ${plural(selo.dias, "dia", "dias")}`,
+            ];
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${tom}`}>
+      <Icone nome={icone} className="size-3.5" />
       {texto}
     </span>
   );
