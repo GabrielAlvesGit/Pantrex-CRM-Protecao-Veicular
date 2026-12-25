@@ -93,6 +93,8 @@ export interface LinhaDoFunil {
   pararam: number;
   /** Quantos passaram, sobre quantos abriram a conversa, em pontos inteiros */
   pct: number;
+  /** Quem saiu nesta pergunta já tinha deixado o celular: dá para chamar */
+  comCelular: boolean;
 }
 
 export interface Funil {
@@ -100,6 +102,11 @@ export interface Funil {
   linhas: LinhaDoFunil[];
   /** A linha onde mais gente saiu, ou -1 se ninguém saiu */
   maiorParada: number;
+  enviaram: number;
+  /** Saíram no meio depois de deixar o celular */
+  pararamComCelular: number;
+  /** Saíram antes de deixar o celular, sem contato para chamar */
+  pararamSemCelular: number;
 }
 
 /**
@@ -114,13 +121,32 @@ export function montarFunil(porEtapa: Partial<Record<EtapaDaConversa, number>>, 
   let chegaram = abriram;
   const linhas = [...perguntasDo(pedeVeiculo), "enviou" as const].map((etapa) => {
     const passaram = noMinimo(etapa);
-    const linha = { etapa, chegaram, passaram, pararam: chegaram - passaram, pct: abriram ? Math.round((passaram * 100) / abriram) : 0 };
+    const linha = {
+      etapa,
+      chegaram,
+      passaram,
+      pararam: chegaram - passaram,
+      pct: abriram ? Math.round((passaram * 100) / abriram) : 0,
+      comCelular: ordemDa(etapa) > ordemDa("celular"),
+    };
     chegaram = passaram;
     return linha;
   });
 
   const maiorParada = linhas.reduce((maior, l, i) => (l.pararam > 0 && (maior < 0 || l.pararam > linhas[maior]!.pararam) ? i : maior), -1);
-  return { abriram, linhas, maiorParada };
+  const enviaram = linhas.at(-1)?.passaram ?? 0;
+  const pararamComCelular = linhas.reduce((soma, l) => (l.comCelular ? soma + l.pararam : soma), 0);
+  return { abriram, linhas, maiorParada, enviaram, pararamComCelular, pararamSemCelular: abriram - enviaram - pararamComCelular };
+}
+
+/**
+ * Quantas perguntas a pessoa respondeu, de quantos passos (as perguntas mais a conferência).
+ * Conta pela ordem, e não pela posição na lista: vale também se o formulário mudou depois.
+ */
+export function progressoDa(ultima: EtapaDaConversa, pedeVeiculo: boolean): { respondidas: number; total: number } {
+  const perguntas = perguntasDo(pedeVeiculo);
+  const respondidas = perguntas.filter((p) => ordemDa(p) <= ordemDa(ultima)).length;
+  return { respondidas: ultima === "enviou" ? perguntas.length + 1 : respondidas, total: perguntas.length + 1 };
 }
 
 /**

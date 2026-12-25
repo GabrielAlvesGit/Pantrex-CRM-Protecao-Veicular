@@ -12,6 +12,8 @@
   --color-ceu-claro: #edeefc;
   --color-sol: #ff9f32;
   --color-sol-claro: #fac997;
+  /* O sol um passo mais fechado, só para marcas de gráfico: passa na faixa de luz e de daltonismo */
+  --color-sol-forte: #f28a1c;
   --color-aurora: #fbdec0;
   --color-papel: #fffefc;
   --color-areia: #f5f3ee;

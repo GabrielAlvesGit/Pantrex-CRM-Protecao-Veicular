@@ -5,7 +5,7 @@ import type { Negociacao } from "@/domain/negociacao";
 import { validar } from "@/lib/formulario";
 import { casosOficiais, dados, veiculos } from "./apoio";
 import {
-  ETAPAS_DA_CONVERSA, lerCelular, lerEmail, lerNome, limparTexto, montarFunil, ondeParou, perguntasDo, primeiroNome, proximaPergunta,
+  ETAPAS_DA_CONVERSA, lerCelular, lerEmail, lerNome, limparTexto, montarFunil, ondeParou, perguntasDo, primeiroNome, progressoDa, proximaPergunta,
 } from "@/domain/conversa";
 
 describe("a ordem das perguntas (RF41)", () => {
@@ -108,6 +108,37 @@ describe("onde as conversas param (RF42)", () => {
     expect(f.abriram).toBe(0);
     expect(f.maiorParada).toBe(-1);
     expect(f.linhas.every((l) => l.pct === 0 && l.pararam === 0)).toBe(true);
+    expect([f.enviaram, f.pararamComCelular, f.pararamSemCelular]).toEqual([0, 0, 0]);
+  });
+
+  it("separa quem saiu depois de deixar o celular, que dá para chamar, de quem saiu antes", () => {
+    // 10 abriram: 2 + 1 + 1 saíram antes do celular; 2 + 1 depois dele; 3 enviaram
+    const f = montarFunil({ abriu: 2, acordo: 1, nome: 1, celular: 2, email: 1, uf: 0, enviou: 3 }, false);
+    expect(f.linhas.map((l) => [l.etapa, l.comCelular])).toEqual([
+      ["acordo", false],
+      ["nome", false],
+      ["celular", false],
+      ["email", true],
+      ["uf", true],
+      ["enviou", true],
+    ]);
+    expect([f.enviaram, f.pararamComCelular, f.pararamSemCelular]).toEqual([3, 3, 4]);
+    expect(f.enviaram + f.pararamComCelular + f.pararamSemCelular).toBe(f.abriram);
+  });
+
+  it("com o veículo, quem sai nas perguntas dele também deixou o celular", () => {
+    const f = montarFunil({ nome: 1, marca: 4, enviou: 5 }, true);
+    expect([f.enviaram, f.pararamComCelular, f.pararamSemCelular]).toEqual([5, 4, 1]);
+  });
+
+  it("mede até onde cada pessoa foi, contando a conferência como o último passo", () => {
+    expect(progressoDa("abriu", true)).toEqual({ respondidas: 0, total: 10 });
+    expect(progressoDa("nome", true)).toEqual({ respondidas: 2, total: 10 });
+    expect(progressoDa("uf", true)).toEqual({ respondidas: 9, total: 10 });
+    expect(progressoDa("enviou", true)).toEqual({ respondidas: 10, total: 10 });
+    expect(progressoDa("email", false)).toEqual({ respondidas: 4, total: 6 });
+    // O formulário deixou de pedir o veículo depois que a pessoa respondeu a marca
+    expect(progressoDa("marca", false)).toEqual({ respondidas: 4, total: 6 });
   });
 
   it("diz em que pergunta a pessoa saiu", () => {
