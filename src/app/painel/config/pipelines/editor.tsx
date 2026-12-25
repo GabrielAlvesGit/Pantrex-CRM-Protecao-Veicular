@@ -30,6 +30,9 @@ export function EditorDaPipeline({ pipeline, modelo, contagem, formularios }: {
   const [destinos, setDestinos] = useState<Record<string, string>>({});
   const [aoCotar, setAoCotar] = useState(pipeline?.etapa_ao_cotar ?? "");
   const [aoEnviar, setAoEnviar] = useState(pipeline?.etapa_ao_enviar ?? "");
+  const [aoCobrar, setAoCobrar] = useState(pipeline?.etapa_ao_cobrar ?? "");
+  const [aoPagar, setAoPagar] = useState(pipeline?.etapa_ao_pagar ?? "");
+  const [aoVencer, setAoVencer] = useState(pipeline?.etapa_ao_vencer ?? "");
   const [arquivada, setArquivada] = useState(pipeline?.arquivada ?? false);
 
   const originais = pipeline?.etapas ?? [];
@@ -38,6 +41,8 @@ export function EditorDaPipeline({ pipeline, modelo, contagem, formularios }: {
   const comNome = etapas.filter((e) => e.nome.trim().length > 0);
   const naoPerdidas = comNome.filter((e) => e.tipo !== "perdida");
   const marco = (id: string) => (naoPerdidas.some((e) => e.id === id) ? id : "");
+  const abertas = comNome.filter((e) => e.tipo === "aberta");
+  const aberta = (id: string) => (abertas.some((e) => e.id === id) ? id : "");
   const destinoDe = (id: string) => (comNome.some((e) => e.id === destinos[id]) ? destinos[id]! : "");
 
   const json = JSON.stringify({
@@ -47,6 +52,10 @@ export function EditorDaPipeline({ pipeline, modelo, contagem, formularios }: {
     destinos: Object.fromEntries(removidas.flatMap((r) => (destinoDe(r.id) ? [[r.id, destinoDe(r.id)]] : []))),
     etapa_ao_cotar: marco(aoCotar),
     etapa_ao_enviar: marco(aoEnviar),
+    // Sempre os três: sem a chave, o banco mantém a marca que já havia
+    etapa_ao_cobrar: aberta(aoCobrar),
+    etapa_ao_pagar: marco(aoPagar),
+    etapa_ao_vencer: aberta(aoVencer),
   });
 
   const mudar = (i: number, parte: Partial<EtapaNoEditor>) => setEtapas(etapas.map((e, j) => (j === i ? { ...e, ...parte } : e)));
@@ -180,6 +189,48 @@ export function EditorDaPipeline({ pipeline, modelo, contagem, formularios }: {
               Com um dos dois marcado, a pipeline é de venda: a etapa ganha conta nas vendas do Início, e quem está sem cotação aparece no que fazer primeiro.
               Em pipelines que não cotam, como reunião, deixe Não mover.
             </p>
+          </fieldset>
+
+          <fieldset>
+            <legend className="text-xl font-bold">Pagamento pelo Pix</legend>
+            <p className="mt-1 text-grafite">
+              O Pix sai pelo Asaas, com a adesão e a 1ª mensalidade. Depois do pagamento, a mensalidade vence todo mês no mesmo dia.
+            </p>
+            <div className="mt-4 grid gap-5 sm:grid-cols-2">
+              <Selecao
+                rotulo="Ao gerar o Pix, levar para"
+                icone="pix"
+                value={aberta(aoCobrar)}
+                onChange={(e) => setAoCobrar(e.target.value)}
+                erro={erros.etapa_ao_cobrar}
+                ajuda="Mover o card para esta etapa pede o plano e gera o Pix."
+              >
+                <option value="">Não mover</option>
+                {abertas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+              </Selecao>
+              <Selecao
+                rotulo="Ao receber o pagamento, levar para"
+                icone="visto"
+                value={marco(aoPagar)}
+                onChange={(e) => setAoPagar(e.target.value)}
+                erro={erros.etapa_ao_pagar}
+                ajuda="Vale de qualquer etapa, menos de uma ganha."
+              >
+                <option value="">Não mover</option>
+                {naoPerdidas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+              </Selecao>
+              <Selecao
+                rotulo="Mensalidade vencida abre um caso em"
+                icone="alerta"
+                value={aberta(aoVencer)}
+                onChange={(e) => setAoVencer(e.target.value)}
+                erro={erros.etapa_ao_vencer}
+                ajuda="Só uma pipeline recebe os casos: marcar aqui tira a marca de onde estiver."
+              >
+                <option value="">Nesta pipeline, não</option>
+                {abertas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+              </Selecao>
+            </div>
           </fieldset>
 
           {pipeline && (

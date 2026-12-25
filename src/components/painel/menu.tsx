@@ -24,6 +24,7 @@ const DO_DIA_A_DIA: Item[] = [
 const DA_CONFIGURACAO: Item[] = [
   { href: "/painel/config/pipelines", nome: "Pipelines", icone: "pipelines" },
   { href: "/painel/config/formularios", nome: "Formulários", icone: "formularios" },
+  { href: "/painel/config/pagamentos", nome: "Pagamentos", icone: "pix" },
   { href: "/painel/config/tabelas", nome: "Tabelas de preços", icone: "tabelas" },
   { href: "/painel/config/planos", nome: "Planos", icone: "planos" },
   { href: "/painel/config/adicionais", nome: "Adicionais", icone: "adicionais" },
