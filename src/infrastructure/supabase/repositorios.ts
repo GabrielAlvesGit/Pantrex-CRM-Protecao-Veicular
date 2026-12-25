@@ -104,11 +104,12 @@ export async function moverPipeline(pipeline: string, paraCima: boolean) {
 // ------------------------------------------------------------- negociações
 export type NegociacaoNaLista = Negociacao & {
   vendedor: { nome: string } | null;
-  cotacoes: Pick<Cotacao, "id" | "numero" | "token" | "status" | "valida_ate" | "mensalidade_centavos">[];
+  /** plano_nome: o plano escolhido na cotação, calculado pelo banco a partir do retrato */
+  cotacoes: (Pick<Cotacao, "id" | "numero" | "token" | "status" | "valida_ate" | "mensalidade_centavos"> & { plano_nome: string | null })[];
 };
 
 const COM_RESUMO =
-  "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos)";
+  "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos, plano_nome)";
 
 /** As mais recentes das etapas pedidas (ids). Sem etapa, nenhuma. */
 export async function listarNegociacoes(etapas: string[], limite: number): Promise<NegociacaoNaLista[]> {

@@ -25,6 +25,8 @@ export interface CartaoDoFunil {
   veiculo: string;
   vendedor: string | null;
   mensalidade: number | null;
+  /** O plano escolhido na última cotação. A da conversa do site mostra todos e não escolhe */
+  plano: string | null;
   validaAte: string | null;
   situacao: Situacao;
   /** RF43: de onde veio, para o filtro Origem */
@@ -430,6 +432,7 @@ function Cartao({ cartao: c, mover, pipeline, grupos, encerrada }: {
           {reais(c.mensalidade)} <span className="text-sm font-normal text-grafite">por mês</span>
         </p>
       )}
+      {c.plano && <p className="mt-0.5 text-sm text-grafite"><ComIcone nome="planos">Plano {c.plano}</ComIcone></p>}
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
         <Validade cartao={c} encerrada={encerrada} />
         <MoverEtapa compacto negociacao={c.id} cliente={c.cliente} etapa={c.etapa} pipeline={pipeline} grupos={grupos} mover={mover} />

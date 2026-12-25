@@ -81,6 +81,7 @@ export default async function Funil({ searchParams }: PageProps<"/painel/funil">
             veiculo: nomeDoVeiculo(n),
             vendedor: perfil.papel === "admin" ? (n.vendedor?.nome ?? null) : null,
             mensalidade: ultima?.mensalidade_centavos ?? null,
+            plano: ultima?.plano_nome ?? null,
             validaAte: ultima?.valida_ate ?? null,
             situacao: situacaoDe(ultima, hoje),
             origem: { canal: canalDoPedido(n), fonte: n.origem?.fonte ?? null, campanha: n.origem?.campanha ?? null },
