@@ -1,23 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { COR, GraficoDoFunil } from "@/components/painel/grafico-das-conversas";
 import { Pagina } from "@/components/painel/pagina";
 import { Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone } from "@/components/ui/icone";
-import { type Funil, montarFunil, NOME_DA_ETAPA, ondeParou, primeiroNome, progressoDa } from "@/domain/conversa";
+import { type Funil, montarFunil, ondeParou, primeiroNome, progressoDa } from "@/domain/conversa";
 import { lerFunilDasConversas, listarFormularios } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
-import { celularBr, dataHoraBr, linkDoWhatsapp } from "@/lib/formato";
+import { celularBr, dataHoraBr, linkDoWhatsapp, plural } from "@/lib/formato";
 
 export const metadata: Metadata = { title: "Conversas do site" };
 
 const PERIODOS = [7, 30, 90] as const;
 const um = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 const pct = (parte: number, todo: number) => (todo ? Math.round((parte * 100) / todo) : 0);
-const plural = (n: number, singular: string, varios: string) => (n === 1 ? singular : varios);
-
-/** As três cores têm o mesmo sentido no resumo e no funil: seguiu, saiu sem deixar o celular, saiu depois dele */
-const COR = { seguiu: "bg-indigo-forte", semCelular: "bg-ceu", comCelular: "bg-sol-forte" } as const;
 
 /** RF42. Onde as pessoas param na conversa do site, e quem saiu no meio para o consultor chamar. Só o administrador. */
 export default async function Conversas({ searchParams }: PageProps<"/painel/conversas">) {
@@ -198,184 +195,6 @@ function Resumo({ funil, temQuemChamar }: { funil: Funil; temQuemChamar: boolean
         ))}
       </ul>
     </section>
-  );
-}
-
-interface Degrau {
-  chave: string;
-  numero: number | null;
-  nome: string;
-  chegaram: number;
-  passaram: number;
-  pararam: number;
-  comCelular: boolean;
-}
-
-/**
- * O funil em escada: cada barra é quem chegou na pergunta. A parte cheia seguiu adiante e a ponta é quem saiu ali,
- * por isso a barra seguinte termina onde a parte cheia desta termina.
- */
-function GraficoDoFunil({ funil, nota }: { funil: Funil; nota: string | null }) {
-  const maior = funil.linhas[funil.maiorParada];
-  const limiar = funil.linhas.find((l) => l.comCelular)?.etapa;
-  const degraus: Degrau[] = [
-    { chave: "abriu", numero: null, nome: "Abriram a conversa", chegaram: funil.abriram, passaram: funil.abriram, pararam: 0, comCelular: false },
-    ...funil.linhas.map((l, i) => ({ chave: l.etapa, numero: i + 1, nome: NOME_DA_ETAPA[l.etapa], ...l })),
-  ];
-
-  return (
-    <figure aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel px-3 py-6 md:px-6 md:py-8">
-      <figcaption className="px-2">
-        <h2 id="titulo-funil" className="text-xl font-bold">Pergunta a pergunta</h2>
-        <p className="mt-1 text-grafite">
-          {maior
-            ? `A maior parada é ${maior.etapa === "enviou" ? "na conferência, antes de enviar" : `na pergunta “${NOME_DA_ETAPA[maior.etapa]}”`}: ${maior.pararam} de ${maior.chegaram} ${plural(maior.pararam, "saiu", "saíram")} ali.`
-            : "Ninguém saiu no meio da conversa."}
-        </p>
-        <ul aria-label="Legenda" className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-grafite">
-          <ItemDaLegenda cor={COR.seguiu}>Responderam e seguiram</ItemDaLegenda>
-          <ItemDaLegenda cor={COR.semCelular}>Saíram antes de deixar o celular</ItemDaLegenda>
-          <ItemDaLegenda cor={COR.comCelular}>Saíram depois de deixar o celular</ItemDaLegenda>
-        </ul>
-      </figcaption>
-
-      <ol aria-label="Quantos chegaram a cada pergunta" className="mt-6">
-        {degraus.map((d, i) => (
-          <LinhaDoGrafico key={d.chave} degrau={d} abriram={funil.abriram} maior={d.chave === maior?.etapa} limiar={d.chave === limiar} primeira={i === 0} />
-        ))}
-      </ol>
-
-      {nota && <p className="mt-4 px-2 text-sm text-grafite">{nota}</p>}
-      <TabelaDoFunil funil={funil} />
-    </figure>
-  );
-}
-
-function ItemDaLegenda({ cor, children }: { cor: string; children: string }) {
-  return (
-    <li className="flex items-center gap-2">
-      <span aria-hidden="true" className={`size-3 shrink-0 rounded-[3px] ${cor}`} />
-      {children}
-    </li>
-  );
-}
-
-function LinhaDoGrafico({ degrau: d, abriram, maior, limiar, primeira }: { degrau: Degrau; abriram: number; maior: boolean; limiar: boolean; primeira: boolean }) {
-  const x = (n: number) => (n * 100) / abriram;
-  const fim = x(d.chegaram);
-  const cheia = x(d.passaram);
-  const seguiram = d.chave === "enviou" ? plural(d.passaram, "enviou", "enviaram") : plural(d.passaram, "seguiu", "seguiram");
-  const resumo =
-    d.chave === "abriu"
-      ? `${d.chegaram} ${plural(d.chegaram, "pessoa", "pessoas")}.`
-      : `${d.chegaram} ${plural(d.chegaram, "chegou", "chegaram")}, ${d.passaram} ${seguiram}, ${d.pararam} ${plural(d.pararam, "saiu", "saíram")}.${maior ? " Maior parada." : ""}`;
-
-  return (
-    <li tabIndex={0} className={`group/linha relative rounded-campo ${limiar ? "mt-2" : ""}`}>
-      {limiar && (
-        <p className="mb-2 flex items-center px-2 text-xs text-grafite md:pl-[calc(15rem+2rem)]">
-          <span aria-hidden="true" className="flex-1 border-t-[1.5px] border-dashed border-grafite/45" />
-          {/* Por cima da linha que liga os degraus, quando a barra vai até o fim */}
-          <span className="relative z-1 bg-papel pl-3">Daqui para baixo, quem saiu deixou o celular</span>
-        </p>
-      )}
-      <div className="grid gap-y-1.5 rounded-campo px-2 py-1.5 group-hover/linha:bg-nevoa group-focus-visible/linha:bg-nevoa md:grid-cols-[15rem_minmax(0,1fr)] md:items-center md:gap-x-6">
-        <p className="flex min-w-0 gap-2 text-sm font-semibold">
-          <span className="w-5 shrink-0 text-right font-normal text-grafite">{d.numero !== null && `${d.numero}.`}</span>
-          <span className="min-w-0">
-            {d.nome}
-            <span className="sr-only">: {resumo}</span>
-          </span>
-        </p>
-
-        <div aria-hidden="true" className="relative h-6 w-[calc(100%-6rem)] md:w-[calc(100%-7rem)]">
-          {!primeira && d.chegaram > 0 && (
-            <span className={`absolute bottom-full w-px bg-grafite/25 max-md:hidden ${limiar ? "h-11" : "h-3"}`} style={{ left: `calc(${fim}% - 1px)` }} />
-          )}
-          {d.passaram > 0 && (
-            <span
-              className={`@container absolute inset-y-0 left-0 ${COR.seguiu} ${d.pararam ? "" : "rounded-r-[4px]"}`}
-              style={{ width: `max(2px, ${cheia}%)` }}
-            >
-              <span
-                className={`absolute inset-y-0 right-1.5 flex items-center text-xs font-semibold text-white ${d.passaram > 99 ? "@max-[2.75rem]:hidden" : "@max-[2rem]:hidden"}`}
-              >
-                {d.passaram}
-              </span>
-            </span>
-          )}
-          {d.pararam > 0 && (
-            <span
-              className={`absolute inset-y-0 rounded-r-[4px] ${d.comCelular ? COR.comCelular : COR.semCelular}`}
-              style={d.passaram > 0 ? { left: `calc(${cheia}% + 2px)`, width: `max(2px, calc(${fim - cheia}% - 2px))` } : { left: 0, width: `${fim}%` }}
-            />
-          )}
-          {d.pararam > 0 && (
-            <span className="absolute inset-y-0 flex items-center pl-2" style={{ left: `${fim}%` }}>
-              <span className={`text-sm whitespace-nowrap ${maior ? "rounded-full px-2 py-0.5 ring-2 ring-sol" : "text-grafite"}`}>
-                <strong className="font-semibold text-noite">{d.pararam}</strong> {plural(d.pararam, "saiu", "saíram")}
-              </span>
-            </span>
-          )}
-          <Dica degrau={d} seguiram={seguiram} />
-        </div>
-      </div>
-    </li>
-  );
-}
-
-/** Os números da linha, no passar do mouse ou no foco do teclado. Os mesmos estão na tabela. */
-function Dica({ degrau: d, seguiram }: { degrau: Degrau; seguiram: string }) {
-  return (
-    <span className="pointer-events-none invisible absolute bottom-full left-0 z-10 mb-2 w-max rounded-campo bg-noite px-3 py-2 text-sm leading-relaxed text-white opacity-0 shadow-lg group-hover/linha:visible group-hover/linha:opacity-100 group-focus-visible/linha:visible group-focus-visible/linha:opacity-100">
-      {d.chave === "abriu" ? (
-        <span className="block"><strong>{d.chegaram}</strong> {plural(d.chegaram, "abriu", "abriram")} a conversa</span>
-      ) : (
-        <>
-          <span className="block"><strong>{d.chegaram}</strong> {plural(d.chegaram, "chegou", "chegaram")} a esta pergunta</span>
-          <span className="block"><strong>{d.passaram}</strong> {seguiram}</span>
-          <span className="block">
-            <strong>{d.pararam}</strong> {plural(d.pararam, "saiu", "saíram")} aqui{d.pararam > 0 && ` (${pct(d.pararam, d.chegaram)}%)`}
-          </span>
-        </>
-      )}
-    </span>
-  );
-}
-
-function TabelaDoFunil({ funil }: { funil: Funil }) {
-  const celula = "dinheiro py-2 pl-4 text-right";
-  return (
-    <details className="mt-6 border-t border-linha px-2 pt-2">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-indigo-forte underline-offset-4 hover:underline">
-        Ver os números em tabela
-      </summary>
-      <div className="overflow-x-auto pb-2">
-        <table className="w-full min-w-[32rem] text-sm">
-          <caption className="sr-only">Pergunta a pergunta, em números</caption>
-          <thead className="text-grafite">
-            <tr className="border-b border-linha">
-              <th scope="col" className="py-2 text-left font-medium">Pergunta</th>
-              <th scope="col" className="py-2 pl-4 text-right font-medium">Chegaram</th>
-              <th scope="col" className="py-2 pl-4 text-right font-medium">Seguiram</th>
-              <th scope="col" className="py-2 pl-4 text-right font-medium">Saíram</th>
-              <th scope="col" className="py-2 pl-4 text-right font-medium">De quem abriu</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-linha">
-            {funil.linhas.map((l, i) => (
-              <tr key={l.etapa}>
-                <th scope="row" className="py-2 text-left font-semibold">{`${i + 1}. ${NOME_DA_ETAPA[l.etapa]}`}</th>
-                <td className={celula}>{l.chegaram}</td>
-                <td className={celula}>{l.passaram}</td>
-                <td className={celula}>{l.pararam}</td>
-                <td className={celula}>{l.pct}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
   );
 }
 

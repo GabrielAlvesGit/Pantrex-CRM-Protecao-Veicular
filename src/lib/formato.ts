@@ -41,6 +41,9 @@ export const inicioDoMes = (hoje: string) => `${hoje.slice(0, 7)}-01T00:00:00-03
 
 export const numeroDaCotacao = (numero: number) => String(numero).padStart(6, "0");
 
+/** "1 saiu", "2 saíram": a palavra certa para a quantidade */
+export const plural = (n: number, singular: string, varios: string) => (n === 1 ? singular : varios);
+
 /** Só os números do celular, sem o 55 do país */
 export function limparCelular(texto: string): string {
   const n = texto.replace(/\D/g, "");
