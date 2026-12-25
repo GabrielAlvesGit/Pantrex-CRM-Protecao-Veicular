@@ -1,3 +1,4 @@
+import { somarDias } from "@/domain/motor/basico";
 import { limparCelular } from "@/lib/formato";
 
 /**
@@ -158,4 +159,25 @@ export function ondeParou(ultima: EtapaDaConversa, pedeVeiculo: boolean): string
   const perguntas = perguntasDo(pedeVeiculo);
   const seguinte = ultima === "abriu" ? perguntas[0] : perguntas[perguntas.indexOf(ultima as Pergunta) + 1];
   return seguinte ? NOME_DA_ETAPA[seguinte] : "Conferência, antes de enviar";
+}
+
+// ------------------------------------------------------------------ dia a dia (RF42)
+export interface ConversasDoDia {
+  /** "aaaa-mm-dd", no calendário de São Paulo */
+  dia: string;
+  abriram: number;
+  /** Das conversas abertas neste dia, quantas chegaram ao pedido */
+  enviaram: number;
+}
+
+/**
+ * Os `dias` do período, do mais antigo até `hoje`, um por dia. O banco manda só os dias com conversa:
+ * os outros entram com zero, e um dia fora do período fica de fora.
+ */
+export function montarDiaADia(porDia: readonly ConversasDoDia[], dias: number, hoje: string): ConversasDoDia[] {
+  const doBanco = new Map(porDia.map((d) => [d.dia, d]));
+  return Array.from({ length: dias }, (_, i) => {
+    const dia = somarDias(hoje, i - dias + 1);
+    return { dia, abriram: doBanco.get(dia)?.abriram ?? 0, enviaram: doBanco.get(dia)?.enviaram ?? 0 };
+  });
 }

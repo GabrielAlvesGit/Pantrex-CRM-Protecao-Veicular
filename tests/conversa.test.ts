@@ -5,7 +5,8 @@ import type { Negociacao } from "@/domain/negociacao";
 import { validar } from "@/lib/formulario";
 import { casosOficiais, dados, veiculos } from "./apoio";
 import {
-  ETAPAS_DA_CONVERSA, lerCelular, lerEmail, lerNome, limparTexto, montarFunil, ondeParou, perguntasDo, primeiroNome, progressoDa, proximaPergunta,
+  ETAPAS_DA_CONVERSA, lerCelular, lerEmail, lerNome, limparTexto, montarDiaADia, montarFunil, ondeParou, perguntasDo, primeiroNome, progressoDa,
+  proximaPergunta,
 } from "@/domain/conversa";
 
 describe("a ordem das perguntas (RF41)", () => {
@@ -147,6 +148,42 @@ describe("onde as conversas param (RF42)", () => {
     expect(ondeParou("email", true)).toBe("Tipo do veículo");
     expect(ondeParou("email", false)).toBe("Estado");
     expect(ondeParou("uf", true)).toBe("Conferência, antes de enviar");
+  });
+});
+
+describe("as conversas dia a dia (RF42)", () => {
+  it("um ponto por dia, do mais antigo até hoje, com zero onde ninguém abriu", () => {
+    const dias = montarDiaADia([{ dia: "2026-12-22", abriram: 5, enviaram: 2 }, { dia: "2026-12-24", abriram: 3, enviaram: 0 }], 4, "2026-12-24");
+    expect(dias).toEqual([
+      { dia: "2026-12-21", abriram: 0, enviaram: 0 },
+      { dia: "2026-12-22", abriram: 5, enviaram: 2 },
+      { dia: "2026-12-23", abriram: 0, enviaram: 0 },
+      { dia: "2026-12-24", abriram: 3, enviaram: 0 },
+    ]);
+  });
+
+  it("passa pela virada do mês e do ano", () => {
+    expect(montarDiaADia([], 5, "2027-01-02").map((d) => d.dia)).toEqual(["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
+    expect(montarDiaADia([], 3, "2028-03-01").map((d) => d.dia)).toEqual(["2028-02-28", "2028-02-29", "2028-03-01"]);
+  });
+
+  it("deixa de fora o dia que não é do período", () => {
+    const dias = montarDiaADia([{ dia: "2026-12-17", abriram: 9, enviaram: 9 }, { dia: "2026-12-25", abriram: 4, enviaram: 1 }], 7, "2026-12-24");
+    expect(dias).toHaveLength(7);
+    expect(dias[0]?.dia).toBe("2026-12-18");
+    expect(dias.reduce((soma, d) => soma + d.abriram + d.enviaram, 0)).toBe(0);
+  });
+
+  it("a soma dos dias é o total do período", () => {
+    const doBanco = [
+      { dia: "2026-11-26", abriram: 2, enviaram: 1 },
+      { dia: "2026-12-10", abriram: 7, enviaram: 3 },
+      { dia: "2026-12-24", abriram: 28, enviaram: 4 },
+    ];
+    const dias = montarDiaADia(doBanco, 30, "2026-12-24");
+    expect(dias).toHaveLength(30);
+    expect(dias.reduce((soma, d) => soma + d.abriram, 0)).toBe(37);
+    expect(dias.reduce((soma, d) => soma + d.enviaram, 0)).toBe(8);
   });
 });
 

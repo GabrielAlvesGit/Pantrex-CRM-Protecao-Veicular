@@ -32,7 +32,7 @@ interface Ponto {
 }
 
 /** O passo da grade: 1, 2 ou 5 vezes uma potência de 10, para três ou quatro linhas no máximo */
-function passoDaGrade(alvo: number) {
+export function passoDaGrade(alvo: number) {
   if (alvo <= 1) return 1;
   const base = 10 ** Math.floor(Math.log10(alvo));
   return [1, 2, 5, 10].map((m) => m * base).find((p) => p >= alvo) ?? 10 * base;

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { GraficoDiaADia } from "@/components/painel/grafico-dia-a-dia";
 import { COR, GraficoDoFunil } from "@/components/painel/grafico-das-conversas";
 import { Pagina } from "@/components/painel/pagina";
 import { Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone } from "@/components/ui/icone";
-import { type Funil, montarFunil, ondeParou, primeiroNome, progressoDa } from "@/domain/conversa";
+import { type Funil, montarDiaADia, montarFunil, ondeParou, primeiroNome, progressoDa } from "@/domain/conversa";
 import { lerFunilDasConversas, listarFormularios } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataHoraBr, linkDoWhatsapp, plural } from "@/lib/formato";
@@ -75,6 +76,7 @@ export default async function Conversas({ searchParams }: PageProps<"/painel/con
       ) : (
         <div className="space-y-12">
           <Resumo funil={funil} temQuemChamar={dados.pararam.some((c) => c.cliente_celular)} />
+          <GraficoDiaADia key={`${formulario.id}-${dias}`} dias={montarDiaADia(dados.por_dia, dias, dados.hoje)} />
           <GraficoDoFunil funil={funil} nota={semVeiculo} />
 
           <section aria-labelledby="titulo-pararam">

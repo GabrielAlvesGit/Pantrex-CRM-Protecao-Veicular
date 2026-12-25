@@ -3,7 +3,7 @@ import { cache } from "react";
 import type { FontesDePreco, GravadorDeCotacao } from "@/application/cotacao";
 import type { Resposta as RespostaDaConversa } from "@/application/conversa";
 import type { DadosDaNegociacao } from "@/application/negociacao";
-import type { EtapaDaConversa } from "@/domain/conversa";
+import type { ConversasDoDia, EtapaDaConversa } from "@/domain/conversa";
 import { normalizar } from "@/domain/motor/basico";
 import { ehDeVenda, etapasDoTipo, type Cotacao, type Negociacao, type Pipeline } from "@/domain/negociacao";
 import type { Configuracao, MarcaDaLista } from "@/domain/tipos";
@@ -378,7 +378,11 @@ export interface ConversaParada {
 }
 
 export interface FunilDasConversas {
+  /** Hoje no calendário de São Paulo, "aaaa-mm-dd": o último dia do período */
+  hoje: string;
   por_etapa: Partial<Record<EtapaDaConversa, number>>;
+  /** Só os dias com conversa, do mais antigo ao mais novo */
+  por_dia: ConversasDoDia[];
   sem_veiculo: number;
   pararam_total: number;
   /** As 50 mais recentes */

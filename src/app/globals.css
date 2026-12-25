@@ -20,6 +20,8 @@
   --color-nevoa: #f5f6fd;
   --color-grafite: #575964;
   --color-linha: #e2e2e2;
+  /* Cinza médio só para gráfico: a linha de contexto, como o total de quem abriu */
+  --color-prata: #8f919b;
   --color-sucesso: #1e7a4f;
   --color-sucesso-claro: #e3f4ea;
   --color-perigo: #b3372c;
