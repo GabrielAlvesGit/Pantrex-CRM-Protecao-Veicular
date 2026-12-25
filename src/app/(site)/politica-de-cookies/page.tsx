@@ -22,6 +22,12 @@ const CATEGORIAS = [
       "Ao aceitar o aviso, o navegador guarda essa resposta, e ele não aparece de novo. A informação fica no seu aparelho e não é enviada para ninguém.",
   },
   {
+    titulo: "De onde você chegou",
+    status: "Só nesta aba",
+    texto:
+      "Ao abrir o site, o navegador anota o link por onde você chegou (como a campanha de um anúncio), o site anterior e a primeira página. Some ao fechar a aba e só é enviado quando você abre uma conversa do site, para sabermos quais canais trazem pedidos.",
+  },
+  {
     titulo: "Tutorial já visto",
     status: "Só para quem entra no sistema",
     texto:
@@ -33,7 +39,7 @@ export default function PoliticaDeCookies() {
   return (
     <>
       <TituloDaPagina titulo="Política de cookies">
-        O que guardamos no seu navegador e para quê. Não usamos cookies de propaganda nem de medição.
+        O que guardamos no seu navegador e para quê. Não usamos cookies de propaganda, e nada segue você por outros sites.
       </TituloDaPagina>
 
       <section className="mx-auto max-w-6xl px-6 py-16 md:py-24">

@@ -4,6 +4,7 @@ import { Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { somarDias } from "@/domain/motor/basico";
 import { gruposParaMover, nomeDoVeiculo, pipelinesAtivas } from "@/domain/negociacao";
+import { canalDoPedido } from "@/domain/origem";
 import { lerPipelines, listarNegociacoes } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { hojeEmSaoPaulo } from "@/lib/formato";
@@ -82,6 +83,7 @@ export default async function Funil({ searchParams }: PageProps<"/painel/funil">
             mensalidade: ultima?.mensalidade_centavos ?? null,
             validaAte: ultima?.valida_ate ?? null,
             situacao: situacaoDe(ultima, hoje),
+            origem: { canal: canalDoPedido(n), fonte: n.origem?.fonte ?? null, campanha: n.origem?.campanha ?? null },
           };
         })}
       />

@@ -11,6 +11,7 @@ import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { fazer } from "@/components/ui/toast";
 import type { Etapa, GrupoDeEtapas, TipoDeEtapa } from "@/domain/negociacao";
 import { normalizar } from "@/domain/motor/basico";
+import { CANAIS_DO_PEDIDO, fonteECampanha, type CanalDoPedido } from "@/domain/origem";
 import type { TipoDeVeiculo } from "@/domain/tipos";
 import { dataBr, reais } from "@/lib/formato";
 
@@ -26,6 +27,8 @@ export interface CartaoDoFunil {
   mensalidade: number | null;
   validaAte: string | null;
   situacao: Situacao;
+  /** RF43: de onde veio, para o filtro Origem */
+  origem: { canal: CanalDoPedido; fonte: string | null; campanha: string | null };
 }
 
 const SITUACOES = {
@@ -52,6 +55,32 @@ const ICONE_DA_SITUACAO: Record<Situacao, NomeDoIcone> = {
   vencida: "calendario",
   fora: "alerta",
 };
+
+/** RF43. A fonte e a campanha dentro do canal; o JSON não confunde "a|b" com "a" e "b" */
+const chaveDaCampanha = (o: CartaoDoFunil["origem"]) => JSON.stringify([o.canal, o.fonte, o.campanha]);
+
+/** O filtro Origem: "" (todas), "canal:anuncio" ou "campanha:" com a chave acima */
+const daOrigem = (c: CartaoDoFunil, escolha: string) =>
+  !escolha || (escolha.startsWith("canal:") ? c.origem.canal === escolha.slice(6) : chaveDaCampanha(c.origem) === escolha.slice(9));
+
+/** Os canais na ordem de sempre, cada um com as campanhas, da que mais trouxe à que menos trouxe */
+function origensDos(cartoes: CartaoDoFunil[]) {
+  const porCanal = new Map<CanalDoPedido, Map<string, { nome: string; quantos: number }>>();
+  for (const { origem } of cartoes) {
+    const campanhas = porCanal.get(origem.canal) ?? new Map<string, { nome: string; quantos: number }>();
+    porCanal.set(origem.canal, campanhas);
+    const nome = fonteECampanha(origem);
+    if (!nome) continue;
+    const chave = chaveDaCampanha(origem);
+    campanhas.set(chave, { nome, quantos: (campanhas.get(chave)?.quantos ?? 0) + 1 });
+  }
+  return (Object.keys(CANAIS_DO_PEDIDO) as CanalDoPedido[]).flatMap((canal) => {
+    const campanhas = porCanal.get(canal);
+    if (!campanhas) return [];
+    const ordem = [...campanhas].sort(([, a], [, b]) => b.quantos - a.quantos || a.nome.localeCompare(b.nome));
+    return [{ canal, campanhas: ordem.map(([chave, { nome }]) => ({ chave, nome })) }];
+  });
+}
 
 /** Quanto o mouse anda, com o botão apertado, até deixar de ser um clique */
 const FOLGA = 6;
@@ -81,10 +110,11 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
   const [busca, setBusca] = useState("");
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [vendedor, setVendedor] = useState("");
+  const [origem, setOrigem] = useState("");
   const router = useRouter();
   const [trocando, trocar] = useTransition();
   const [escolhida, setEscolhida] = useState(pipeline);
-  // No celular, a cotação e o vendedor ficam atrás do botão Filtros; a busca fica sempre à vista
+  // No celular, a cotação, o vendedor e a origem ficam atrás do botão Filtros; a busca fica sempre à vista
   const [verFiltros, setVerFiltros] = useState(false);
   const idDosFiltros = useId();
   const [levando, setLevando] = useState<{ cartao: CartaoDoFunil; largura: number; translate: string } | null>(null);
@@ -95,12 +125,17 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
 
   const termo = normalizar(busca);
   const vendedores = [...new Set(cartoes.flatMap((c) => c.vendedor ?? []))].sort((a, b) => a.localeCompare(b));
-  const achados = atuais.filter(
-    (c) => (!termo || [c.cliente, c.placa, c.veiculo].some((t) => normalizar(t).includes(termo))) && (!vendedor || c.vendedor === vendedor),
-  );
+  const origens = origensDos(cartoes);
+  const variasOrigens = origens.length > 1 || origens.some((o) => o.campanhas.length > 0);
+  const daBusca = (c: CartaoDoFunil) => !termo || [c.cliente, c.placa, c.veiculo].some((t) => normalizar(t).includes(termo));
+  const doVendedor = (c: CartaoDoFunil) => !vendedor || c.vendedor === vendedor;
+  const achados = atuais.filter((c) => daBusca(c) && doVendedor(c) && daOrigem(c, origem));
   const visiveis = situacao ? achados.filter((c) => esta(c, situacao)) : achados;
-  const filtrando = Boolean(termo || situacao || vendedor);
-  const escondidosEmUso = Number(situacao !== null) + Number(vendedor !== "");
+  // A contagem de cada origem vale com os outros filtros, como a da cotação
+  const paraOrigem = atuais.filter((c) => daBusca(c) && doVendedor(c) && (!situacao || esta(c, situacao)));
+  const naOrigem = (escolha: string) => paraOrigem.filter((c) => daOrigem(c, escolha)).length;
+  const filtrando = Boolean(termo || situacao || vendedor || origem);
+  const escondidosEmUso = Number(situacao !== null) + Number(vendedor !== "") + Number(origem !== "");
   const daEtapa = (e: string) => visiveis.filter((c) => c.etapa === e);
 
   const soltar = (cartao: CartaoDoFunil, para: string | null) => {
@@ -226,6 +261,23 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
                 {vendedores.map((v) => <option key={v}>{v}</option>)}
               </Filtro>
             )}
+            {variasOrigens && (
+              <Filtro rotulo="Origem" icone="externo" ativo={origem !== ""} value={origem} onChange={(e) => setOrigem(e.target.value)} className="sm:w-56">
+                <option value="">Todas as origens</option>
+                {/* Canal sem campanha é uma linha só; canal com campanha vira grupo, com o total e cada campanha */}
+                {origens.map(({ canal, campanhas }) => {
+                  const todo = <option key={canal} value={`canal:${canal}`}>{`${CANAIS_DO_PEDIDO[canal]} (${naOrigem(`canal:${canal}`)})`}</option>;
+                  return campanhas.length === 0 ? todo : (
+                    <optgroup key={canal} label={CANAIS_DO_PEDIDO[canal]}>
+                      {todo}
+                      {campanhas.map((k) => (
+                        <option key={k.chave} value={`campanha:${k.chave}`}>{`${k.nome} (${naOrigem(`campanha:${k.chave}`)})`}</option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </Filtro>
+            )}
           </div>
           {filtrando && (
             <Botao
@@ -235,6 +287,7 @@ export function Quadro({ etapas, pipeline, pipelines, grupos, cartoes, mover }: 
                 setBusca("");
                 setSituacao(null);
                 setVendedor("");
+                setOrigem("");
               }}
             >
               Limpar filtros

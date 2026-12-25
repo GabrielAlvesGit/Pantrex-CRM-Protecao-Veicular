@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { GraficoDiaADia } from "@/components/painel/grafico-dia-a-dia";
 import { COR, GraficoDoFunil } from "@/components/painel/grafico-das-conversas";
+import { GraficoDasOrigens } from "@/components/painel/grafico-das-origens";
 import { Pagina } from "@/components/painel/pagina";
 import { Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
@@ -17,7 +18,7 @@ const PERIODOS = [7, 30, 90] as const;
 const um = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 const pct = (parte: number, todo: number) => (todo ? Math.round((parte * 100) / todo) : 0);
 
-/** RF42. Onde as pessoas param na conversa do site, e quem saiu no meio para o consultor chamar. Só o administrador. */
+/** RF42 e RF43. Onde as pessoas param na conversa do site, de onde vieram, e quem saiu no meio para o consultor chamar. Só o administrador. */
 export default async function Conversas({ searchParams }: PageProps<"/painel/conversas">) {
   await exigirSessao("admin");
   const parametros = await searchParams;
@@ -77,6 +78,11 @@ export default async function Conversas({ searchParams }: PageProps<"/painel/con
         <div className="space-y-12">
           <Resumo funil={funil} temQuemChamar={dados.pararam.some((c) => c.cliente_celular)} />
           <GraficoDiaADia key={`${formulario.id}-${dias}`} dias={montarDiaADia(dados.por_dia, dias, dados.hoje)} />
+          <GraficoDasOrigens
+            canais={dados.por_canal}
+            campanhas={dados.por_campanha}
+            exemplo={`/f/${formulario.endereco}?utm_source=instagram&utm_medium=social&utm_campaign=natal`}
+          />
           <GraficoDoFunil funil={funil} nota={semVeiculo} />
 
           <section aria-labelledby="titulo-pararam">

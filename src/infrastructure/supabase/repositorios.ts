@@ -6,6 +6,7 @@ import type { DadosDaNegociacao } from "@/application/negociacao";
 import type { ConversasDoDia, EtapaDaConversa } from "@/domain/conversa";
 import { normalizar } from "@/domain/motor/basico";
 import { ehDeVenda, etapasDoTipo, type Cotacao, type Negociacao, type Pipeline } from "@/domain/negociacao";
+import type { ConversasDaCampanha, ConversasDoCanal, Origem } from "@/domain/origem";
 import type { Configuracao, MarcaDaLista } from "@/domain/tipos";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 
@@ -358,9 +359,9 @@ export async function receberFormulario(p: Record<string, unknown>): Promise<Ped
 }
 
 // ------------------------------------------------------------ conversa do site (RF41 e RF42)
-/** P0002: o formulário não está recebendo pedidos */
-export async function iniciarConversa(endereco: string): Promise<string> {
-  return dados<string>(await clienteSecreto().rpc("iniciar_conversa", { p_endereco: endereco }));
+/** P0002: o formulário não está recebendo pedidos. A origem (RF43) já vem lida e classificada pelo domínio */
+export async function iniciarConversa(endereco: string, origem: Origem | null): Promise<string> {
+  return dados<string>(await clienteSecreto().rpc("iniciar_conversa", { p_endereco: endereco, p_origem: origem }));
 }
 
 /** P0003: a conversa acabou. 22023: resposta fora da ordem das perguntas. */
@@ -383,6 +384,10 @@ export interface FunilDasConversas {
   por_etapa: Partial<Record<EtapaDaConversa, number>>;
   /** Só os dias com conversa, do mais antigo ao mais novo */
   por_dia: ConversasDoDia[];
+  /** RF43: todos os canais do período, do que mais trouxe conversas ao que menos trouxe */
+  por_canal: ConversasDoCanal[];
+  /** RF43: as 50 fontes e campanhas que mais trouxeram conversas */
+  por_campanha: ConversasDaCampanha[];
   sem_veiculo: number;
   pararam_total: number;
   /** As 50 mais recentes */

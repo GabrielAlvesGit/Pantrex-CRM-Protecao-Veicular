@@ -5,6 +5,7 @@ import type {
   ResultadoOk,
   TipoDeVeiculo,
 } from "./tipos";
+import type { OrigemDoPedido } from "./origem";
 
 // ------------------------------------------------------------------ pipelines
 /** RF30. Aberta: a conversa segue. Ganha e perdida encerram; a perdida guarda o motivo. */
@@ -91,6 +92,8 @@ export interface Negociacao {
   motivo_perda: string | null;
   /** Por qual formulário o cliente chegou, se chegou por um */
   formulario_id: string | null;
+  /** RF43: de onde veio, copiado da conversa do site. Nulo no cadastro pelo painel */
+  origem: OrigemDoPedido | null;
   cliente_nome: string;
   cliente_celular: string;
   cliente_email: string | null;

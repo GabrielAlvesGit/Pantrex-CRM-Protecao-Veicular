@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useListaDaFipe } from "@/app/painel/negociacoes/use-fipe";
+import { origemAnotada } from "@/components/site/anotar-origem";
 import { Botao, BotaoLink } from "@/components/ui/botao";
 import { Busca } from "@/components/ui/busca";
 import { Selecao } from "@/components/ui/campo";
@@ -62,7 +63,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo }: { endereco: string;
   useEffect(() => {
     if (feita.current === tentativa) return; // O modo estrito do React roda duas vezes
     feita.current = tentativa;
-    iniciar(endereco).then(
+    iniciar(endereco, origemAnotada()).then(
       (r) => setInicio("conversa" in r ? { estado: "pronta", conversa: r.conversa } : { estado: "erro", erro: r.erro }),
       () => setInicio({ estado: "erro", erro: SEM_INTERNET }),
     );

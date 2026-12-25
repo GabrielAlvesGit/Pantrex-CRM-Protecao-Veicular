@@ -51,6 +51,7 @@ const DO_VENDEDOR: Tela[] = [
     em: /^\/painel\/negociacoes\/[^/]+$/,
     passos: [
       { alvo: "cotacao", titulo: "A cotação atual", texto: "Daqui você envia a proposta pelo WhatsApp ou copia o link. Para mudar algo, faça uma nova cotação." },
+      { alvo: "origem", titulo: "De onde o cliente veio", texto: "O canal, a campanha do link e quanto tempo ele levou na conversa do site. Ajuda a puxar o assunto certo no primeiro contato." },
       { alvo: "historico", titulo: "O que já aconteceu", texto: "Mostra cada passo da negociação, inclusive quando o cliente abriu a proposta." },
     ],
   },

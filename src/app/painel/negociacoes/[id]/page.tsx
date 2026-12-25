@@ -11,6 +11,7 @@ import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataBr, dataHoraBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { mover } from "../acoes";
 import { CartaoDaCotacao } from "./cartao-da-cotacao";
+import { DeOndeVeio } from "./de-onde-veio";
 
 export const metadata: Metadata = { title: "Negociação" };
 
@@ -130,6 +131,12 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
               ))}
             </dl>
           </section>
+
+          <DeOndeVeio
+            negociacao={negociacao}
+            // O nome do formulário como era quando o pedido chegou, guardado no evento: renomear depois não muda a origem
+            formulario={negociacao.formulario_id ? (eventos.find((e) => e.tipo === "criada")?.detalhe ?? null) : null}
+          />
 
           <section data-tutorial="historico" aria-labelledby="titulo-historico" className="rounded-cartao border border-linha bg-papel p-5">
             <h2 id="titulo-historico" className="mb-3 text-xl font-bold">Histórico</h2>

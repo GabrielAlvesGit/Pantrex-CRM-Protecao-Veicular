@@ -6,6 +6,7 @@ import { cotarPeloSite } from "@/application/cotacao";
 import { regraDaResposta, regraDoEnvio } from "@/application/conversa";
 import { regraDoVeiculoDaFipe } from "@/application/pipelines";
 import { primeiroNome } from "@/domain/conversa";
+import { lerOrigem, type Origem, type OrigemAnotada } from "@/domain/origem";
 import { caminhoFipeValido, consultarFipe } from "@/infrastructure/fipe";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
 import {
@@ -25,17 +26,30 @@ const codigo = (e: unknown) => (e instanceof ErroDoBanco ? e.codigo : "");
 
 export type Inicio = { conversa: string } | { erro: string };
 
-/** RF41. Cada página aberta começa uma conversa: é o topo do funil do RF42. */
-export async function iniciar(endereco: unknown): Promise<Inicio> {
+/**
+ * RF41. Cada página aberta começa uma conversa: é o topo do funil do RF42. Junto vem o que o
+ * navegador anotou de onde a pessoa chegou (RF43), lido de novo aqui: a tela pode mandar qualquer coisa.
+ */
+export async function iniciar(endereco: unknown, anotada?: unknown): Promise<Inicio> {
   if (typeof endereco !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(endereco) || endereco.length > 40) return { erro: FORA_DO_AR };
-  const espera = await contarAcesso("conversas", await ip());
+  const cabecalhos = await headers();
+  const espera = await contarAcesso("conversas", ipDe(cabecalhos));
   if (espera > 0) return { erro: espere(espera) };
+  const origem =
+    typeof anotada === "object" && anotada !== null
+      ? lerOrigem(anotada as OrigemAnotada, { hostDoSite: cabecalhos.get("host") ?? "", agente: cabecalhos.get("user-agent") })
+      : null;
+  return comecar(endereco, origem);
+}
+
+async function comecar(endereco: string, origem: Origem | null): Promise<Inicio> {
   try {
-    return { conversa: await iniciarConversa(endereco) };
+    return { conversa: await iniciarConversa(endereco, origem) };
   } catch (e) {
     if (codigo(e) === "P0002") return { erro: FORA_DO_AR };
     console.error(e);
-    return { erro: SEM_INTERNET };
+    // A origem é um extra: se o banco recusou algo nela, a conversa começa sem ela
+    return origem ? comecar(endereco, null) : { erro: SEM_INTERNET };
   }
 }
 
