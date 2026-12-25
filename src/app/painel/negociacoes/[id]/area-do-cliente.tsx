@@ -9,12 +9,15 @@ import type { LinkDeNovaSenha } from "../conta";
 
 /**
  * RF47. O pedido está numa conta de cliente. Se o cliente esquecer a senha, o consultor gera o link
- * de uma nova e manda pelo WhatsApp: sem servidor de e-mail, é o caminho que chega.
+ * de uma nova e manda pelo WhatsApp: sem servidor de e-mail, é o caminho que chega. Se a conta tem
+ * pedido de outro consultor, o link sai só pelo administrador (soPeloAdministrador); a ação confere
+ * de novo no servidor.
  */
-export function AreaDoCliente({ negociacao, cliente, celular, gerar }: {
+export function AreaDoCliente({ negociacao, cliente, celular, soPeloAdministrador, gerar }: {
   negociacao: string;
   cliente: string;
   celular: string;
+  soPeloAdministrador: boolean;
   gerar: (negociacao: string) => Promise<LinkDeNovaSenha>;
 }) {
   const [link, setLink] = useState<string | null>(null);
@@ -60,6 +63,10 @@ export function AreaDoCliente({ negociacao, cliente, celular, gerar }: {
             <Botao estilo="secundario" icone="copiar" onClick={copiar}>Copiar link</Botao>
           </div>
         </div>
+      ) : soPeloAdministrador ? (
+        <p className="mt-3 text-grafite">
+          Se {primeiro} esquecer a senha, peça o link de uma nova ao administrador: a conta também tem pedido com outro consultor.
+        </p>
       ) : (
         <>
           <p className="mt-3 text-grafite">Se {primeiro} esquecer a senha, gere aqui um link para criar outra.</p>

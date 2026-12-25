@@ -76,11 +76,13 @@ describe("a conta na conversa (RF47)", () => {
     expect(await contaNaConversa(contas, { ...DADOS, modo: "entrar" })).toEqual({ situacao: "erro", motivo: "senha_errada" });
   });
 
-  it("e-mail da equipe: recusa sem nem tentar a senha, para não derrubar a sessão do painel", async () => {
+  it("e-mail da equipe: responde igual à conta de cliente com a senha errada, sem nem tentar a senha", async () => {
     for (const tipo of ["equipe", "outra"] as const) {
       const { contas, chamadas } = contasFalsas(tipo);
-      expect(await contaNaConversa(contas, { ...DADOS, modo: "criar" })).toEqual({ situacao: "erro", motivo: "outra_conta" });
-      expect(await contaNaConversa(contas, { ...DADOS, modo: "entrar" })).toEqual({ situacao: "erro", motivo: "outra_conta" });
+      // A mesma resposta do teste de cima: a conversa não conta quem é da equipe
+      expect(await contaNaConversa(contas, { ...DADOS, modo: "criar" })).toEqual({ situacao: "pede_senha" });
+      expect(await contaNaConversa(contas, { ...DADOS, modo: "entrar" })).toEqual({ situacao: "erro", motivo: "senha_errada" });
+      // Entrar criaria uma sessão nova e derrubaria a do painel
       expect(chamadas.every((c) => c.startsWith("tipo "))).toBe(true);
     }
   });

@@ -93,12 +93,28 @@ export async function codigoDeNovaSenha(contaId: string): Promise<string | null>
   return link.data.properties.hashed_token;
 }
 
+/**
+ * RF47. Se a conta tem pedido de outro consultor. O link de nova senha abre a conta inteira, e por
+ * ela o consultor veria o pedido do colega; com um assim, quem gera o link é o administrador. Lido
+ * com a chave do servidor, porque o consultor não enxerga os pedidos dos outros.
+ */
+export async function temPedidoDeOutroConsultor(contaId: string, consultor: string): Promise<boolean> {
+  const { count, error } = await clienteSecreto()
+    .from("negociacoes")
+    .select("id", { count: "exact", head: true })
+    .eq("conta_id", contaId)
+    .neq("vendedor_id", consultor);
+  if (error || count === null) throw new Error(`pedidos da conta: ${error?.message ?? "sem contagem"}`);
+  return count > 0;
+}
+
 export type TrocaDeSenha = "trocada" | "mesma" | "vencido" | "recusada" | "muitas_tentativas";
 
 /**
  * RF47. Troca a senha pelo código do link: o código abre a sessão da conta e, com ela, a senha nova
  * é gravada. Se a troca falhar depois, a sessão é desfeita: ninguém fica dentro da conta sem saber
- * a senha. "mesma": digitou a senha que já tinha, então sabe qual é, e fica dentro.
+ * a senha. "mesma": digitou a senha que já tinha, então sabe qual é, e fica dentro. Depois da troca,
+ * as outras sessões da conta são fechadas: quem entrou com a senha de antes sai.
  */
 export async function trocarSenhaPeloLink(codigo: string, senha: string): Promise<TrocaDeSenha> {
   const banco = await clienteDaConta();
@@ -113,8 +129,13 @@ export async function trocarSenhaPeloLink(codigo: string, senha: string): Promis
     return "vencido";
   }
   const troca = await banco.auth.updateUser({ password: senha });
-  if (!troca.error) return "trocada";
-  if (troca.error.code === "same_password") return "mesma";
+  if (!troca.error || troca.error.code === "same_password") {
+    // O link pode ter sido pedido porque outra pessoa entrou na conta. A troca já valeu; se fechar
+    // as outras sessões falhar, o cliente segue dentro e o motivo fica no log
+    const saida = await banco.auth.signOut({ scope: "others" });
+    if (saida.error) console.error("Fechar as outras sessões da conta:", saida.error.code ?? saida.error.status, saida.error.message);
+    return troca.error ? "mesma" : "trocada";
+  }
   await banco.auth.signOut({ scope: "local" });
   if (troca.error.code === "weak_password") return "recusada";
   throw new Error(`gravar a senha nova: ${troca.error.code ?? troca.error.status} ${troca.error.message}`);

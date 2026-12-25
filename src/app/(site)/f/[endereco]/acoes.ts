@@ -82,7 +82,6 @@ export type PedidoDeConta = { ok: true; criada: boolean } | { ok: false; erro: s
 
 /** O cliente lê isto na conversa: o que aconteceu e o que fazer */
 const NA_CONTA: Record<Extract<ContaNaConversa, { situacao: "erro" }>["motivo"], string> = {
-  outra_conta: "Este e-mail não pode ser usado na conta. Corrija o e-mail ou toque em Agora não.",
   senha_errada: "A senha não confere. Confira e tente de novo, ou toque em Agora não.",
   senha_fraca: "Essa senha é fácil de adivinhar. Misture letras e números.",
   muitas_tentativas: "Muitas tentativas seguidas. Espere alguns minutos ou toque em Agora não.",

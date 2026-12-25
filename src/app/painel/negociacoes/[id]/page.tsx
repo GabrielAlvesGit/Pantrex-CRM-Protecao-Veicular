@@ -8,8 +8,9 @@ import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { contarPagamento, lerPagamentoDoHistorico } from "@/domain/cobranca";
 import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
 import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerNumeroDaVenda } from "@/infrastructure/supabase/cobrancas";
+import { temPedidoDeOutroConsultor } from "@/infrastructure/supabase/conta";
 import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, lerPipelines, type Evento } from "@/infrastructure/supabase/repositorios";
-import { exigirSessao } from "@/infrastructure/supabase/sessao";
+import { exigirSessao, type Perfil } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataBr, dataHoraBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { mover } from "../acoes";
 import { linkDeNovaSenha } from "../conta";
@@ -28,7 +29,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
   if (!negociacao) notFound();
   // RF45: o caso de inadimplência nasce de uma venda e não tem cotação
   const caso = negociacao.venda_id;
-  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, numeroDaVenda] = await Promise.all([
+  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, numeroDaVenda, soPeloAdministrador] = await Promise.all([
     caso ? [] : lerCotacoesDaNegociacao(id),
     lerEventos(id),
     lerPipelines(),
@@ -37,6 +38,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
     caso ? null : lerAssinatura(id),
     caso ? [] : lerCasosDaVenda(id),
     caso ? lerNumeroDaVenda(caso) : null,
+    negociacao.conta_id && !caso ? linkSoPeloAdministrador(perfil, negociacao.conta_id) : false,
   ]);
 
   const nova = cotacoes.find((c) => String(c.numero) === gerada);
@@ -163,7 +165,13 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
           </section>
 
           {negociacao.conta_id && !caso && (
-            <AreaDoCliente negociacao={negociacao.id} cliente={negociacao.cliente_nome} celular={negociacao.cliente_celular} gerar={linkDeNovaSenha} />
+            <AreaDoCliente
+              negociacao={negociacao.id}
+              cliente={negociacao.cliente_nome}
+              celular={negociacao.cliente_celular}
+              soPeloAdministrador={soPeloAdministrador}
+              gerar={linkDeNovaSenha}
+            />
           )}
 
           <DeOndeVeio
@@ -191,6 +199,20 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
       </div>
     </Pagina>
   );
+}
+
+/**
+ * RF47. Se o link de nova senha desta conta sai só pelo administrador (a conta tem pedido de outro
+ * consultor). Se a leitura falhar, a tela mostra o botão: a ação confere de novo e é ela que barra.
+ */
+async function linkSoPeloAdministrador(perfil: Perfil, conta: string): Promise<boolean> {
+  if (perfil.papel === "admin") return false;
+  try {
+    return await temPedidoDeOutroConsultor(conta, perfil.id);
+  } catch (e) {
+    console.error("Pedidos da conta:", e instanceof Error ? e.message : e);
+    return false;
+  }
 }
 
 const ICONE_DO_EVENTO: Record<Evento["tipo"], NomeDoIcone> = {

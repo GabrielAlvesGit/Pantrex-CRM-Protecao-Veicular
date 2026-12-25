@@ -54,21 +54,22 @@ export interface Contas {
 
 export type ContaNaConversa =
   | { situacao: "entrou"; criada: boolean }
-  /** O e-mail já tem conta de cliente, e a senha digitada não é a dela: a conversa pede a senha */
+  /** O e-mail já tem conta, e a senha digitada não é a dela: a conversa pede a senha */
   | { situacao: "pede_senha" }
-  | { situacao: "erro"; motivo: "outra_conta" | "senha_errada" | "senha_fraca" | "muitas_tentativas" };
+  | { situacao: "erro"; motivo: "senha_errada" | "senha_fraca" | "muitas_tentativas" };
 
 /**
  * RF47. Na conversa, depois do e-mail: cria a conta e entra, ou entra na que já existe. Nunca cria
- * duas para o mesmo e-mail, e conta da equipe nunca vira conta de cliente. Para a conta da equipe,
- * o caso de uso nem tenta a senha: entrar criaria uma sessão nova e derrubaria a do painel.
+ * duas para o mesmo e-mail, e conta da equipe nunca vira conta de cliente. A conta da equipe recebe
+ * a mesma resposta da conta de cliente com a senha errada, para a conversa não contar quem é da
+ * equipe, e a senha dela nem é tentada: entrar criaria uma sessão nova e derrubaria a do painel.
  */
 export async function contaNaConversa(
   contas: Contas,
   dados: { email: string; senha: string; nome: string; celular: string; modo: "criar" | "entrar" },
 ): Promise<ContaNaConversa> {
   const tipo = await contas.tipoDaConta(dados.email);
-  if (tipo === "equipe" || tipo === "outra") return { situacao: "erro", motivo: "outra_conta" };
+  if (tipo === "equipe" || tipo === "outra") return senhaQueNaoConfere(dados.modo);
 
   if (tipo === null && dados.modo === "criar") {
     const r = await contas.criar(dados);
@@ -80,8 +81,12 @@ export async function contaNaConversa(
   const entrada = await contas.entrar(dados.email, dados.senha);
   if (entrada === "ok") return { situacao: "entrou", criada: false };
   if (entrada === "muitas_tentativas") return { situacao: "erro", motivo: "muitas_tentativas" };
-  return dados.modo === "criar" ? { situacao: "pede_senha" } : { situacao: "erro", motivo: "senha_errada" };
+  return senhaQueNaoConfere(dados.modo);
 }
+
+/** Quem criava ouve que o e-mail já tem conta e que falta a senha dela; quem entrava, que a senha não confere */
+const senhaQueNaoConfere = (modo: "criar" | "entrar"): ContaNaConversa =>
+  modo === "criar" ? { situacao: "pede_senha" } : { situacao: "erro", motivo: "senha_errada" };
 
 async function entrarDepois(contas: Contas, dados: { email: string; senha: string }, criada: boolean): Promise<ContaNaConversa> {
   const entrada = await contas.entrar(dados.email, dados.senha);
