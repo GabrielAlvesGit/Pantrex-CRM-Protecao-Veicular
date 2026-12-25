@@ -54,12 +54,20 @@ export interface VendaParaProgramar {
   pago: { plano_nome: string; mensalidade_centavos: number; paga_em: string } | null;
 }
 
+/**
+ * Por que o banco não gravou o Pix, conferido com a negociação travada. repetido: outro pedido gravou
+ * um Pix pendente no mesmo instante. ja_pago: a venda foi paga. antiga: chegou uma cotação mais nova.
+ */
+export type PixRecusado = "repetido" | "ja_pago" | "antiga";
+
 /** O que o sistema grava. A implementação chama as funções do banco com a chave do servidor. */
 export interface BancoDeCobrancas {
   /** Os Pix da venda (as primeiras cobranças), do mais novo para o mais antigo */
   pixDaNegociacao(negociacao: string): Promise<Cobranca[]>;
-  /** "repetido": outro pedido gravou um Pix pendente nesta negociação no mesmo instante */
-  registrarPix(p: PixParaGravar): Promise<string | "repetido">;
+  /** A cotação mais recente da negociação, a única que gera Pix */
+  ultimaCotacao(negociacao: string): Promise<string | null>;
+  /** O id do Pix gravado, ou por que o banco recusou */
+  registrarPix(p: PixParaGravar): Promise<{ id: string } | { recusa: PixRecusado }>;
   cancelarNoBanco(asaasId: string, autor: string | null): Promise<void>;
   vendaParaProgramar(negociacao: string): Promise<VendaParaProgramar | null>;
   /** false: a mensalidade já estava programada */
@@ -182,32 +190,36 @@ export async function gerarPix(
     autor,
     avancar: pedido.avancar,
   };
-  let gravado: string;
+  let gravado: Awaited<ReturnType<BancoDeCobrancas["registrarPix"]>>;
   try {
     gravado = await banco.registrarPix(pix);
   } catch (e) {
     await desfazer();
     throw e;
   }
-  if (gravado === "repetido") {
-    // Outro pedido chegou antes: fica o dele, e o deste sai do Asaas
-    await desfazer();
-    const outro = (await banco.pixDaNegociacao(negociacao.id)).find((c) => c.status === "pendente");
-    if (!outro) throw new Error("banco: o Pix pendente sumiu entre duas leituras");
-    return { situacao: "gerado", pix: outro, novo: false };
-  }
-  return { situacao: "gerado", pix: { id: gravado, ...pix }, novo: true };
+  if ("id" in gravado) return { situacao: "gerado", pix: { id: gravado.id, ...pix }, novo: true };
+
+  // O banco não gravou: a cobrança deste pedido sai do Asaas
+  await desfazer();
+  // Entre a leitura e a gravação, a venda foi paga ou chegou uma cotação mais nova
+  if (gravado.recusa !== "repetido") return erro(gravado.recusa);
+  // Outro pedido chegou antes: fica o Pix dele
+  const outro = (await banco.pixDaNegociacao(negociacao.id)).find((c) => c.status === "pendente");
+  if (!outro) throw new Error("banco: o Pix pendente sumiu entre duas leituras");
+  return { situacao: "gerado", pix: outro, novo: false };
 }
 
 /**
- * RF44. Uma cotação nova tira o valor da anterior: o Pix dela sai do Asaas, para o cliente não pagar
- * o preço velho. O Pix da cotação nova, se já houver, fica. Devolve quantos saíram.
+ * RF44. Uma cotação nova tira o valor das anteriores: o Pix delas sai do Asaas, para o cliente não
+ * pagar o preço velho. A cotação mais recente vem do banco, depois de gravada a nova; o Pix dela, se
+ * já houver, fica. Devolve quantos saíram.
  */
 export async function cancelarPixDeOutraCotacao(
   deps: { asaas: Asaas; banco: BancoDeCobrancas },
-  pedido: { negociacao: string; cotacao: string; autor: string | null },
+  pedido: { negociacao: string; autor: string | null },
 ): Promise<number> {
-  const velhos = (await deps.banco.pixDaNegociacao(pedido.negociacao)).filter((c) => emAberto(c) && c.cotacao_id !== pedido.cotacao);
+  const [ultima, pixes] = await Promise.all([deps.banco.ultimaCotacao(pedido.negociacao), deps.banco.pixDaNegociacao(pedido.negociacao)]);
+  const velhos = pixes.filter((c) => emAberto(c) && c.cotacao_id !== ultima);
   await cancelarTodos(deps, velhos, pedido.autor);
   return velhos.length;
 }

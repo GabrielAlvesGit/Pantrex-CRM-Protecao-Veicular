@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
-import { pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
+import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
@@ -48,9 +48,12 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
     lerNegociacaoDaProposta(proposta.negociacao_id),
   ]);
   const paga = pixQueFechou(cobrancas);
+  // Pago por um Pix que já não valia: o vendedor confere antes de confirmar o plano
+  const aConferir = paga ? undefined : pagosAConferir(cobrancas)[0];
+  const recebido = paga ?? aConferir;
   const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
   // Sem o Asaas ligado, o botão só daria erro: a proposta fica como era, com o WhatsApp
-  const podePagar = !paga && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
+  const podePagar = !recebido && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
   const areaDoPix = (p: PlanoCotado, principal: boolean) => {
     if (!podePagar) return null;
     if (pendente?.plano === p.plano) return <PagueComPix pix={pendente} />;
@@ -62,7 +65,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
 
   const conversa = linkDoWhatsapp(
     vendedor.whatsapp,
-    paga
+    recebido
       ? `Olá, ${primeiroNome}! Paguei o Pix da proposta ${numero} da Pantrex.`
       : vencida
         ? `Olá, ${primeiroNome}! A minha proposta ${numero} da Pantrex venceu. Pode fazer uma nova?`
@@ -88,6 +91,13 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
                 <Icone nome="visto" /> Pagamento recebido{paga.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}`}
               </p>
               <p>Plano {paga.plano_nome} contratado. O {primeiroNome} vai falar com você sobre os próximos passos.</p>
+            </div>
+          ) : aConferir ? (
+            <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
+              <p className="flex items-center gap-2 font-semibold">
+                <Icone nome="visto" /> Pagamento recebido{aConferir.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(aConferir.paga_em)))}`}
+              </p>
+              <p>O {primeiroNome} vai confirmar o seu plano e falar com você.</p>
             </div>
           ) : vencida ? (
             <div role="status" className="rounded-cartao bg-perigo-claro px-5 py-4 text-perigo">

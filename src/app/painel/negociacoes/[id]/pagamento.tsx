@@ -1,13 +1,21 @@
 import Link from "next/link";
 import { AtualizarSozinho, BotaoDeAcao, BotaoDeCobrar, BotaoDeCopiarPix } from "@/components/painel/pagamento";
 import { Icone } from "@/components/ui/icone";
-import { diasDeAtraso, pixQueFechou, type Assinatura, type Cobranca, type SituacaoDaCobranca } from "@/domain/cobranca";
+import {
+  diasDeAtraso,
+  pagosAConferir,
+  pixQueFechou,
+  type Assinatura,
+  type Cobranca,
+  type MotivoParaConferir,
+  type SituacaoDaCobranca,
+} from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import { linkDaProposta } from "@/infrastructure/site";
 import type { Perfil } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/formato";
-import { cobrar, prepararPix, programar, simular } from "../pix";
+import { aceitar, cobrar, prepararPix, programar, simular } from "../pix";
 
 const acoesDoPix = { preparar: prepararPix, cobrar };
 
@@ -19,14 +27,59 @@ const SITUACAO: Record<SituacaoDaCobranca, [texto: string, tom: string]> = {
   estornada: ["Devolvida", "bg-aurora text-noite"],
 };
 
+const A_CONFERIR: [texto: string, tom: string] = ["A conferir", "bg-aurora text-noite"];
+
+/** Por que o pagamento não fechou a venda sozinho, nas palavras de quem decide */
+const POR_QUE: Record<MotivoParaConferir, string> = {
+  dobro: "Chegou depois de outro pagamento desta venda.",
+  cancelado: "O Pix tinha sido cancelado.",
+  antigo: "O Pix era de uma proposta antiga, e o cliente já tem uma mais nova.",
+  fora_da_validade: "Foi pago depois da validade da proposta, quando o preço já não valia.",
+};
+
 const dataDoPagamento = (c: Cobranca) => (c.paga_em ? dataBr(hojeEmSaoPaulo(new Date(c.paga_em))) : "");
 
 const Selo = ({ c, hoje }: { c: Cobranca; hoje: string }) => {
   // O aviso de vencida do Asaas chega um pouco depois do dia: a tela não espera por ele
   const venceu = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje);
-  const [texto, tom] = venceu ? SITUACAO.vencida : SITUACAO[c.status];
+  const [texto, tom] = c.status === "paga" && c.conferir ? A_CONFERIR : venceu ? SITUACAO.vencida : SITUACAO[c.status];
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap ${tom}`}>{texto}</span>;
 };
+
+/** RF44. O dinheiro chegou por um Pix que já não valia: quem cuida da negociação aceita ou devolve */
+function PagamentosAConferir({ negociacao, lista, hoje }: { negociacao: string; lista: Cobranca[]; hoje: string }) {
+  return (
+    <div className="space-y-4">
+      <div role="alert" className="rounded-campo bg-aurora px-4 py-3 text-noite">
+        <p className="font-semibold">
+          {lista.length > 1 ? "Chegaram pagamentos" : "Chegou um pagamento"} pelo Pix, e a venda não fechou sozinha.
+        </p>
+        <p className="mt-1">
+          Se a venda vale com esse valor, aceite: a negociação vai para a venda e a mensalidade passa a ser cobrada pelo Asaas. Se não vale,
+          devolva pelo Asaas.
+        </p>
+      </div>
+      <ul className="divide-y divide-linha border-y border-linha">
+        {lista.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
+            <span>
+              <span className="flex flex-wrap items-center gap-3">
+                <Selo c={c} hoje={hoje} />
+                <strong className="dinheiro">
+                  {reais(c.valor_centavos)}, plano {c.plano_nome}
+                </strong>
+              </span>
+              <span className="dinheiro mt-1 block text-sm text-grafite">
+                Pago em {dataDoPagamento(c)}. {c.conferir ? POR_QUE[c.conferir] : ""}
+              </span>
+            </span>
+            <BotaoDeAcao estilo="principal" icone="visto" rotulo="Aceitar o pagamento" acao={aceitar.bind(null, negociacao, c.id)} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** A mensagem da mensalidade em aberto, com o link do Asaas, que mostra o Pix */
 function cobrancaPeloWhatsapp(n: Negociacao, c: Cobranca, vendedor: string) {
@@ -114,7 +167,9 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
   const mensalidades = daVenda.filter((c) => c.tipo === "mensalidade").sort((a, b) => b.vencimento.localeCompare(a.vencimento));
   const paga = pixQueFechou(pixes);
   // Pago com a venda já paga: veio a mais, e o banco não mexeu na negociação por causa dele
-  const aMais = pixes.filter((c) => c.status === "paga" && c !== paga);
+  const aMais = paga ? pixes.filter((c) => c.status === "paga" && c !== paga) : [];
+  // Pago por um Pix que já não valia, sem outro que tenha fechado a venda: espera quem cuida dela
+  const aConferir = paga ? [] : pagosAConferir(pixes);
   const pendente = pixes.find((c) => c.status === "pendente");
   const ultimo = pixes[0];
   const esperando = (pendente && pendente.vencimento >= hoje) || mensalidades.some((c) => c.status === "pendente");
@@ -155,6 +210,8 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
               </p>
             )}
           </div>
+        ) : aConferir.length ? (
+          <PagamentosAConferir negociacao={negociacao.id} lista={aConferir} hoje={hoje} />
         ) : pendente && pendente.vencimento >= hoje ? (
           <div className="space-y-4">
             <div>

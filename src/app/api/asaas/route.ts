@@ -51,7 +51,8 @@ export async function POST(pedido: Request) {
     );
   }
   // O Pix que venceu, ou os outros da venda paga, saem do Asaas: ninguém paga duas vezes nem o preço
-  // de uma proposta vencida. Se um não sair, um segundo pagamento fica gravado "em dobro"
+  // de uma proposta vencida. Se um não sair e for pago, o banco grava o pagamento "a conferir", sem
+  // fechar a venda, e o vendedor aceita ou devolve
   const apagar = feito.apagar ?? [];
   if (apagar.length) {
     after(() =>

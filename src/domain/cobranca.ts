@@ -7,6 +7,13 @@ export type TipoDeCobranca = "primeira" | "mensalidade";
 
 export type SituacaoDaCobranca = "pendente" | "paga" | "vencida" | "cancelada" | "estornada";
 
+/**
+ * Por que um pagamento do Pix da venda não fechou a venda sozinho. dobro: outro Pix já tinha
+ * fechado. cancelado: o Pix tinha saído do Asaas. antigo: havia uma proposta mais nova.
+ * fora_da_validade: pago depois da validade da proposta. O vendedor aceita ou devolve.
+ */
+export type MotivoParaConferir = "dobro" | "cancelado" | "antigo" | "fora_da_validade";
+
 export interface Cobranca {
   id: string;
   negociacao_id: string;
@@ -22,6 +29,8 @@ export interface Cobranca {
   valor_centavos: number;
   vencimento: string;
   status: SituacaoDaCobranca;
+  /** Pago, mas a venda não fechou sozinha: o vendedor confere. Null: nada a conferir. */
+  conferir: MotivoParaConferir | null;
   pix_copia_e_cola: string | null;
   /** O QR Code em PNG, em base64, como o Asaas manda */
   pix_imagem: string | null;
@@ -134,19 +143,28 @@ export const diasDeAtraso = (vencimento: string, hoje: string) =>
 export type SeloDoPagamento =
   | { tipo: "aguardando"; vencimento: string }
   | { tipo: "pago"; em: string }
+  | { tipo: "conferir" }
   | { tipo: "vencido" }
   | { tipo: "atrasado"; dias: number; total_centavos: number; quantas: number };
 
-export type CobrancaNoCard = Pick<Cobranca, "tipo" | "status" | "vencimento" | "valor_centavos" | "paga_em" | "criada_em">;
+export type CobrancaNoCard = Pick<Cobranca, "tipo" | "status" | "conferir" | "vencimento" | "valor_centavos" | "paga_em" | "criada_em">;
+
+type PixPago = Pick<Cobranca, "tipo" | "status" | "conferir" | "paga_em">;
+
+const pagoPeloPix = (c: PixPago) => c.tipo === "primeira" && c.status === "paga" && c.paga_em !== null;
+const peloPagamento = (a: PixPago, b: PixPago) => (a.paga_em ?? "").localeCompare(b.paga_em ?? "");
 
 /**
- * O Pix que fechou a venda: o primeiro pago. Outro pago depois dele veio a mais, e o banco grava
- * esse "em dobro". Vale mesmo que um Pix mais novo tenha saído do Asaas depois.
+ * O Pix que fechou a venda: o primeiro pago sem nada a conferir. Um pago depois dele veio a mais.
+ * Vale mesmo que um Pix mais novo tenha saído do Asaas depois.
  */
-export function pixQueFechou<T extends Pick<Cobranca, "tipo" | "status" | "paga_em">>(cobrancas: T[]): T | undefined {
-  return cobrancas
-    .filter((c) => c.tipo === "primeira" && c.status === "paga" && c.paga_em)
-    .sort((a, b) => (a.paga_em ?? "").localeCompare(b.paga_em ?? ""))[0];
+export function pixQueFechou<T extends PixPago>(cobrancas: T[]): T | undefined {
+  return cobrancas.filter((c) => pagoPeloPix(c) && !c.conferir).sort(peloPagamento)[0];
+}
+
+/** Os pagamentos do Pix que não fecharam a venda sozinhos, do mais antigo para o mais novo */
+export function pagosAConferir<T extends PixPago>(cobrancas: T[]): T[] {
+  return cobrancas.filter((c) => pagoPeloPix(c) && c.conferir).sort(peloPagamento);
 }
 
 /**
@@ -166,6 +184,8 @@ export function seloDoPagamento(cobrancas: CobrancaNoCard[], hoje: string): Selo
   }
   const fechou = pixQueFechou(cobrancas);
   if (fechou?.paga_em) return { tipo: "pago", em: fechou.paga_em };
+  // O dinheiro chegou, mas a venda espera o vendedor: aceitar ou devolver
+  if (pagosAConferir(cobrancas).length) return { tipo: "conferir" };
   const pix = cobrancas.filter((c) => c.tipo === "primeira").sort((a, b) => b.criada_em.localeCompare(a.criada_em))[0];
   if (!pix) return null;
   // O aviso de vencido do Asaas chega um pouco depois da data: o card não espera por ele
@@ -175,7 +195,7 @@ export function seloDoPagamento(cobrancas: CobrancaNoCard[], hoje: string): Selo
 }
 
 // ------------------------------------------------------------------ o histórico
-export const ACOES_DO_PAGAMENTO = ["gerado", "pago", "vencido", "cancelado", "estornado", "programada", "aberto", "regularizado"] as const;
+export const ACOES_DO_PAGAMENTO = ["gerado", "pago", "aceito", "vencido", "cancelado", "estornado", "programada", "aberto", "regularizado"] as const;
 
 export type AcaoDoPagamento = (typeof ACOES_DO_PAGAMENTO)[number];
 
@@ -188,9 +208,17 @@ export interface PagamentoNoHistorico {
   vencimento?: string;
   /** No caso de inadimplência: o número do pedido da venda */
   venda?: number;
-  /** Pago quando a venda já estava paga: o vendedor devolve pelo Asaas */
-  dobro?: boolean;
+  /** Pago, mas a venda não fechou sozinha */
+  conferir?: MotivoParaConferir;
 }
+
+/** O pagamento que chegou e não fechou a venda, como o histórico conta */
+const CHEGOU_A_CONFERIR: Record<MotivoParaConferir, (valor: string) => string> = {
+  dobro: (valor) => `Chegou outro pagamento de ${valor} pelo Pix, com a venda já paga`,
+  cancelado: (valor) => `Chegou um pagamento de ${valor} por um Pix cancelado. A venda não fechou sozinha`,
+  antigo: (valor) => `Chegou um pagamento de ${valor} pelo Pix de uma proposta antiga. A venda não fechou sozinha`,
+  fora_da_validade: (valor) => `Chegou um pagamento de ${valor} pelo Pix depois da validade da proposta. A venda não fechou sozinha`,
+};
 
 export function lerPagamentoDoHistorico(detalhe: string | null): PagamentoNoHistorico | null {
   if (!detalhe) return null;
@@ -222,8 +250,10 @@ export function contarPagamento(
         p.vencimento ? `. Vence em ${emData(p.vencimento)}` : ""
       }`;
     case "pago":
-      if (p.dobro) return `Chegou outro pagamento de ${valor} pelo Pix, com a venda já paga. Devolva pelo Asaas`;
+      if (p.conferir && Object.hasOwn(CHEGOU_A_CONFERIR, p.conferir)) return CHEGOU_A_CONFERIR[p.conferir](valor);
       return mensalidade ? `Mensalidade de ${valor} paga` : `Pagamento de ${valor} recebido pelo Pix`;
+    case "aceito":
+      return `Pagamento de ${valor} aceito como a venda`;
     case "vencido":
       return mensalidade
         ? `Mensalidade de ${valor} venceu${p.vencimento ? ` em ${emData(p.vencimento)}` : ""} sem pagamento`

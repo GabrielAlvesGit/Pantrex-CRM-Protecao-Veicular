@@ -5,6 +5,7 @@ import {
   lerCpf,
   lerPagamentoDoHistorico,
   mesQueVem,
+  pagosAConferir,
   pixQueFechou,
   primeiraCobranca,
   reaisParaOAsaas,
@@ -118,10 +119,15 @@ describe("o valor que vai para o Asaas", () => {
 
 describe("o selo do card do funil (RF44 e RF45)", () => {
   const HOJE = "2026-12-26";
-  const pix = (status: "pendente" | "paga" | "vencida" | "cancelada", vencimento = "2026-12-27", criada_em = "2026-12-25T10:00:00Z") =>
-    ({ tipo: "primeira", status, vencimento, valor_centavos: 54_805, paga_em: status === "paga" ? "2026-12-25T14:03:00Z" : null, criada_em }) as const;
+  const pix = (
+    status: "pendente" | "paga" | "vencida" | "cancelada",
+    vencimento = "2026-12-27",
+    criada_em = "2026-12-25T10:00:00Z",
+    conferir: "antigo" | null = null,
+  ) =>
+    ({ tipo: "primeira", status, conferir, vencimento, valor_centavos: 54_805, paga_em: status === "paga" ? "2026-12-25T14:03:00Z" : null, criada_em }) as const;
   const mes = (status: "pendente" | "paga" | "vencida", vencimento: string, valor = 24_805) =>
-    ({ tipo: "mensalidade", status, vencimento, valor_centavos: valor, paga_em: null, criada_em: `${vencimento}T00:00:00Z` }) as const;
+    ({ tipo: "mensalidade", status, conferir: null, vencimento, valor_centavos: valor, paga_em: null, criada_em: `${vencimento}T00:00:00Z` }) as const;
 
   it("sem cobrança, nada", () => {
     expect(seloDoPagamento([], HOJE)).toBeNull();
@@ -162,10 +168,19 @@ describe("o selo do card do funil (RF44 e RF45)", () => {
       em: "2026-12-25T14:03:00Z",
     });
   });
+
+  it("o pagamento a conferir pede o vendedor no card, até que um pagamento feche a venda", () => {
+    const aConferir = pix("paga", "2026-12-27", "2026-12-25T09:00:00Z", "antigo");
+    expect(seloDoPagamento([aConferir], HOJE)).toEqual({ tipo: "conferir" });
+    // Um Pix pendente mais novo não esconde o dinheiro que já chegou
+    expect(seloDoPagamento([pix("pendente"), aConferir], HOJE)).toEqual({ tipo: "conferir" });
+    expect(seloDoPagamento([pix("paga"), aConferir], HOJE)).toEqual({ tipo: "pago", em: "2026-12-25T14:03:00Z" });
+  });
 });
 
 describe("o Pix que fechou a venda (RF44)", () => {
-  const pago = (id: string, paga_em: string) => ({ id, tipo: "primeira", status: "paga", paga_em }) as const;
+  const pago = (id: string, paga_em: string, conferir: "dobro" | "antigo" | "fora_da_validade" | null = null) =>
+    ({ id, tipo: "primeira", status: "paga", conferir, paga_em }) as const;
 
   it("é o primeiro pago: outro pago depois veio a mais", () => {
     const lista = [pago("segundo", "2026-12-26T09:00:00Z"), pago("primeiro", "2026-12-25T14:03:00Z")];
@@ -175,10 +190,19 @@ describe("o Pix que fechou a venda (RF44)", () => {
   it("mensalidade paga e Pix cancelado não fecham venda", () => {
     expect(
       pixQueFechou([
-        { tipo: "mensalidade", status: "paga", paga_em: "2026-12-25T14:03:00Z" },
-        { tipo: "primeira", status: "cancelada", paga_em: null },
+        { tipo: "mensalidade", status: "paga", conferir: null, paga_em: "2026-12-25T14:03:00Z" },
+        { tipo: "primeira", status: "cancelada", conferir: null, paga_em: null },
       ]),
     ).toBeUndefined();
+  });
+
+  it("pagamento a conferir não fecha a venda: espera o vendedor, do mais antigo ao mais novo", () => {
+    const lista = [pago("vencida", "2026-12-28T10:00:00Z", "fora_da_validade"), pago("antiga", "2026-12-25T14:03:00Z", "antigo")];
+    expect(pixQueFechou(lista)).toBeUndefined();
+    expect(pagosAConferir(lista).map((c) => c.id)).toEqual(["antiga", "vencida"]);
+    // Aceito, ele fecha a venda; o que chegar depois dele veio a mais
+    const aceito = pago("aceito", "2026-12-25T14:03:00Z");
+    expect(pixQueFechou([pago("dobro", "2026-12-26T09:00:00Z", "dobro"), aceito])?.id).toBe("aceito");
   });
 });
 
@@ -204,9 +228,21 @@ describe("o pagamento no histórico", () => {
     );
     expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805}')).toBe("Pagamento de R$ 548,05 recebido pelo Pix");
     expect(conta('{"acao": "pago", "tipo": "mensalidade", "valor": 24805}')).toBe("Mensalidade de R$ 248,05 paga");
-    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 61990, "dobro": true}')).toBe(
-      "Chegou outro pagamento de R$ 619,90 pelo Pix, com a venda já paga. Devolva pelo Asaas",
+    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 61990, "conferir": "dobro"}')).toBe(
+      "Chegou outro pagamento de R$ 619,90 pelo Pix, com a venda já paga",
     );
+    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805, "conferir": "antigo"}')).toBe(
+      "Chegou um pagamento de R$ 548,05 pelo Pix de uma proposta antiga. A venda não fechou sozinha",
+    );
+    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805, "conferir": "fora_da_validade"}')).toBe(
+      "Chegou um pagamento de R$ 548,05 pelo Pix depois da validade da proposta. A venda não fechou sozinha",
+    );
+    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805, "conferir": "cancelado"}')).toBe(
+      "Chegou um pagamento de R$ 548,05 por um Pix cancelado. A venda não fechou sozinha",
+    );
+    // Um motivo que o sistema não conhece conta como o pagamento comum
+    expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805, "conferir": "toString"}')).toBe("Pagamento de R$ 548,05 recebido pelo Pix");
+    expect(conta('{"acao": "aceito", "tipo": "primeira", "valor": 54805}', true)).toBe("Pagamento de R$ 548,05 aceito como a venda");
     expect(conta('{"acao": "vencido", "tipo": "mensalidade", "valor": 24805, "vencimento": "2027-01-25"}')).toBe(
       "Mensalidade de R$ 248,05 venceu em 25/01/2027 sem pagamento",
     );

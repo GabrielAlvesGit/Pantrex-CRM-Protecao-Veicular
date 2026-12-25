@@ -494,13 +494,15 @@ function SeloDoPix({ selo }: { selo: SeloDoPagamento }) {
       ? ["bg-ceu-claro text-indigo-fundo", "pix", `Pix até ${dataBr(selo.vencimento).slice(0, 5)}`]
       : selo.tipo === "pago"
         ? ["bg-sucesso-claro text-sucesso", "visto", `Pago ${dataBr(hojeEmSaoPaulo(new Date(selo.em))).slice(0, 5)}`]
-        : selo.tipo === "vencido"
-          ? ["bg-perigo-claro text-perigo", "pix", "Pix vencido"]
-          : [
-              "bg-perigo-claro text-perigo",
-              "alerta",
-              `${selo.quantas > 1 ? `${selo.quantas} atrasadas` : "Atrasada"} há ${selo.dias} ${plural(selo.dias, "dia", "dias")}`,
-            ];
+        : selo.tipo === "conferir"
+          ? ["bg-aurora text-noite", "alerta", "Conferir pagamento"]
+          : selo.tipo === "vencido"
+            ? ["bg-perigo-claro text-perigo", "pix", "Pix vencido"]
+            : [
+                "bg-perigo-claro text-perigo",
+                "alerta",
+                `${selo.quantas > 1 ? `${selo.quantas} atrasadas` : "Atrasada"} há ${selo.dias} ${plural(selo.dias, "dia", "dias")}`,
+              ];
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${tom}`}>
       <Icone nome={icone} className="size-3.5" />

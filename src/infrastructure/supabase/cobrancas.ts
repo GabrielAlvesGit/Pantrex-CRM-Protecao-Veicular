@@ -1,10 +1,18 @@
 import "server-only";
-import type { BancoDeCobrancas } from "@/application/cobranca";
+import type { BancoDeCobrancas, PixRecusado } from "@/application/cobranca";
 import type { Assinatura, Cobranca } from "@/domain/cobranca";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Os códigos que registrar_pix devolve quando confere a negociação travada */
+const RECUSA_DO_PIX = new Map<string, PixRecusado>([
+  // O índice de um Pix pendente por negociação: outro pedido gravou primeiro
+  ["23505", "repetido"],
+  ["PX001", "ja_pago"],
+  ["PX002", "antiga"],
+]);
 
 /** RF44 e RF45. Quem grava é o servidor, com a chave secreta, depois de falar com o Asaas. */
 export const bancoDeCobrancas: BancoDeCobrancas = {
@@ -21,12 +29,25 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
     );
   },
 
+  async ultimaCotacao(negociacao) {
+    const ultima = dados(
+      await clienteSecreto()
+        .from("cotacoes")
+        .select("id")
+        .eq("negociacao_id", negociacao)
+        .order("numero", { ascending: false })
+        .limit(1)
+        .maybeSingle<{ id: string }>(),
+    );
+    return ultima?.id ?? null;
+  },
+
   async registrarPix(p) {
     const { data, error } = await clienteSecreto().rpc("registrar_pix", { p });
-    // O índice de um Pix pendente por negociação: outro pedido gravou primeiro
-    if (error?.code === "23505") return "repetido";
+    const recusa = RECUSA_DO_PIX.get(error?.code ?? "");
+    if (recusa) return { recusa };
     if (error) throw new ErroDoBanco(error.code ?? "", error.message);
-    return data as string;
+    return { id: data as string };
   },
 
   async cancelarNoBanco(asaasId, autor) {
@@ -43,6 +64,8 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
         .eq("negociacao_id", negociacao)
         .eq("tipo", "primeira")
         .eq("status", "paga")
+        // O pagamento a conferir só programa a mensalidade depois que o vendedor aceita
+        .is("conferir", null)
         // A venda é o primeiro pagamento: um segundo veio a mais e não muda a mensalidade
         .order("paga_em", { ascending: true })
         .limit(1)
@@ -74,18 +97,22 @@ export async function receberAviso(aviso: unknown): Promise<AvisoRecebido> {
   return dados(await clienteSecreto().rpc("receber_aviso_do_asaas", { p: aviso }));
 }
 
+/**
+ * RF44. O pagamento a conferir passa a valer como a venda. Devolve os Pix em aberto, que o servidor
+ * tira do Asaas. ja_fechada: outro Pix fechou a venda. nada_a_conferir: alguém já conferiu.
+ * Quem chama confere antes, com a sessão, que a negociação é de quem pede.
+ */
+export async function aceitarNoBanco(cobranca: string, autor: string): Promise<{ apagar: string[] } | "ja_fechada" | "nada_a_conferir"> {
+  const { data, error } = await clienteSecreto().rpc("aceitar_pagamento", { p_cobranca: cobranca, p_autor: autor });
+  if (error?.code === "PX001") return "ja_fechada";
+  if (error?.code === "PX003") return "nada_a_conferir";
+  if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+  return { apagar: (data as { apagar: string[] | null }).apagar ?? [] };
+}
+
 /** A proposta pública: só a cotação mais recente da negociação gera Pix */
 export async function ehACotacaoMaisRecente(negociacao: string, cotacao: string): Promise<boolean> {
-  const ultima = dados(
-    await clienteSecreto()
-      .from("cotacoes")
-      .select("id")
-      .eq("negociacao_id", negociacao)
-      .order("numero", { ascending: false })
-      .limit(1)
-      .maybeSingle<{ id: string }>(),
-  );
-  return ultima?.id === cotacao;
+  return (await bancoDeCobrancas.ultimaCotacao(negociacao)) === cotacao;
 }
 
 /** A negociação da proposta pública, só com o que o Pix precisa. Nunca vai inteira para a tela. */

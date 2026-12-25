@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { cancelarPixDeOutraCotacao, gerarPix, programarMensalidade, type Asaas, type BancoDeCobrancas, type PixParaGravar } from "@/application/cobranca";
+import {
+  cancelarPixDeOutraCotacao,
+  gerarPix,
+  programarMensalidade,
+  type Asaas,
+  type BancoDeCobrancas,
+  type PixParaGravar,
+  type PixRecusado,
+} from "@/application/cobranca";
 import type { Cobranca } from "@/domain/cobranca";
 import type { Cotacao } from "@/domain/negociacao";
 import type { PlanoCotado, ResultadoOk } from "@/domain/tipos";
@@ -56,6 +64,7 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
     valor_centavos: 54_805,
     vencimento: "2026-12-27",
     status: "pendente",
+    conferir: null,
     pix_copia_e_cola: "000201velho",
     pix_imagem: "iVBORvelho",
     link: null,
@@ -67,7 +76,15 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
 
 /** Um Asaas e um banco de mentira, que anotam cada chamada na ordem */
 function montar(
-  opcoes: { existentes?: Cobranca[]; clienteDaNegociacao?: { id: string; cpf: string | null } | null; qrFalha?: boolean; repetido?: boolean } = {},
+  opcoes: {
+    existentes?: Cobranca[];
+    clienteDaNegociacao?: { id: string; cpf: string | null } | null;
+    qrFalha?: boolean;
+    /** O que o banco responde ao gravar, conferido com a negociação travada */
+    recusa?: PixRecusado;
+    /** A cotação mais recente da negociação no banco */
+    ultima?: string;
+  } = {},
 ) {
   const chamadas: string[] = [];
   const gravados: PixParaGravar[] = [];
@@ -89,13 +106,12 @@ function montar(
   };
   const banco: BancoDeCobrancas = {
     pixDaNegociacao: async () => existentes,
+    ultimaCotacao: async () => opcoes.ultima ?? "cot-1",
     registrarPix: async (p) => {
-      if (opcoes.repetido) {
-        existentes = [cobranca({ id: "cob-outro", asaas_id: "pay_outro" })];
-        return "repetido";
-      }
+      if (opcoes.recusa === "repetido") existentes = [cobranca({ id: "cob-outro", asaas_id: "pay_outro" })];
+      if (opcoes.recusa) return { recusa: opcoes.recusa };
       gravados.push(p);
-      return "cob-nova";
+      return { id: "cob-nova" };
     },
     cancelarNoBanco: async (id, autor) => void chamadas.push(`cancelar no banco ${id} por ${autor ?? "cliente"}`),
     vendaParaProgramar: async () => null,
@@ -225,18 +241,30 @@ describe("gerar o Pix (RF44)", () => {
   });
 
   it("dois pedidos ao mesmo tempo: fica o Pix que gravou primeiro, e o outro sai do Asaas", async () => {
-    const { asaas, banco, chamadas } = montar({ repetido: true });
+    const { asaas, banco, chamadas } = montar({ recusa: "repetido" });
     const r = await gerarPix({ asaas, banco }, pedido());
     expect(r).toMatchObject({ situacao: "gerado", novo: false, pix: { asaas_id: "pay_outro" } });
     expect(chamadas.at(-1)).toBe("cancelar pay_novo");
+  });
+
+  it("a venda paga ou uma cotação nova entre a leitura e a gravação: o banco recusa, e o Pix criado sai do Asaas", async () => {
+    for (const recusa of ["ja_pago", "antiga"] as const) {
+      const { asaas, banco, chamadas, gravados } = montar({ recusa });
+      expect(await gerarPix({ asaas, banco }, pedido())).toEqual({ situacao: "erro", motivo: recusa });
+      expect(chamadas.at(-1)).toBe("cancelar pay_novo");
+      expect(gravados).toEqual([]);
+    }
   });
 });
 
 describe("cotação nova (RF44)", () => {
   it("tira do Asaas o Pix em aberto das cotações anteriores, o vencido também", async () => {
     const vencido = cobranca({ id: "cob-vencida", asaas_id: "pay_vencido", status: "vencida", vencimento: "2026-12-20" });
-    const { asaas, banco, chamadas } = montar({ existentes: [cobranca({}), vencido, cobranca({ id: "cob-c", asaas_id: "pay_c", status: "cancelada" })] });
-    expect(await cancelarPixDeOutraCotacao({ asaas, banco }, { negociacao: "neg-1", cotacao: "cot-2", autor: "vendedora-1" })).toBe(2);
+    const { asaas, banco, chamadas } = montar({
+      existentes: [cobranca({}), vencido, cobranca({ id: "cob-c", asaas_id: "pay_c", status: "cancelada" })],
+      ultima: "cot-2",
+    });
+    expect(await cancelarPixDeOutraCotacao({ asaas, banco }, { negociacao: "neg-1", autor: "vendedora-1" })).toBe(2);
     expect(chamadas).toEqual([
       "cancelar pay_velho",
       "cancelar no banco pay_velho por vendedora-1",
@@ -245,10 +273,10 @@ describe("cotação nova (RF44)", () => {
     ]);
   });
 
-  it("o Pix da própria cotação nova fica, e sem Pix em aberto ninguém fala com o Asaas", async () => {
+  it("o Pix da cotação mais recente no banco fica, e sem Pix em aberto ninguém fala com o Asaas", async () => {
     const daNova = cobranca({ id: "cob-nova", asaas_id: "pay_danova", cotacao_id: "cot-2" });
-    const { asaas, banco, chamadas } = montar({ existentes: [daNova, cobranca({ status: "cancelada" })] });
-    expect(await cancelarPixDeOutraCotacao({ asaas, banco }, { negociacao: "neg-1", cotacao: "cot-2", autor: null })).toBe(0);
+    const { asaas, banco, chamadas } = montar({ existentes: [daNova, cobranca({ status: "cancelada" })], ultima: "cot-2" });
+    expect(await cancelarPixDeOutraCotacao({ asaas, banco }, { negociacao: "neg-1", autor: null })).toBe(0);
     expect(chamadas).toEqual([]);
   });
 });

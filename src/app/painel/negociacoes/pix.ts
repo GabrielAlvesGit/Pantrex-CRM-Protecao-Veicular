@@ -1,14 +1,15 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { gerarPix, programarMensalidade, type SemPix } from "@/application/cobranca";
-import { lerCpf, pixQueFechou, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
+import { lerCpf, pagosAConferir, pixQueFechou, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
 import { acharEtapa } from "@/domain/negociacao";
 import { asaas, ErroDoAsaas, simularAtraso, simularPagamento, situacaoDaChave } from "@/infrastructure/asaas";
 import { linkDaProposta } from "@/infrastructure/site";
-import { bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
+import { aceitarNoBanco, bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
 import { ErroDoBanco, lerCotacoesDaNegociacao, lerNegociacao, lerPipelines, moverNegociacao } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, reais } from "@/lib/formato";
@@ -53,8 +54,12 @@ export async function prepararPix(negociacao: string): Promise<Retorno & { prepa
     const [[ultima], cobrancas] = await Promise.all([lerCotacoesDaNegociacao(negociacao), lerCobrancas(negociacao)]);
     const hoje = hojeEmSaoPaulo();
 
-    const paga = pixQueFechou(cobrancas.filter((c) => c.negociacao_id === negociacao));
+    const daVenda = cobrancas.filter((c) => c.negociacao_id === negociacao);
+    const paga = pixQueFechou(daVenda);
     if (paga) return nao(`O pagamento desta negociação já foi recebido${paga.paga_em ? ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}` : ""}.`);
+    if (pagosAConferir(daVenda).length) {
+      return nao("Chegou um pagamento a conferir nesta negociação. Abra a negociação para aceitar ou devolver antes de gerar outro Pix.");
+    }
     if (!ultima) return nao("Esta negociação ainda não tem cotação. Gere uma para cobrar pelo Pix.");
     const resultado = ultima.retrato.resultado;
     if (ultima.status !== "ok" || resultado.status !== "ok") return nao("A última cotação ficou sem planos. Gere uma nova para cobrar pelo Pix.");
@@ -173,6 +178,50 @@ export async function programar(negociacao: string): Promise<Retorno> {
     console.error("Mensalidade não programada:", e instanceof Error ? e.message : e);
     return explicarFalha(e);
   }
+}
+
+/**
+ * RF44. O pagamento que chegou por um Pix que já não valia passa a valer como a venda: quem cuida da
+ * negociação aceita, e segue tudo como num pagamento que fecha a venda sozinho. Quem não aceita
+ * devolve pelo Asaas.
+ */
+export async function aceitar(negociacao: string, cobranca: string): Promise<Retorno> {
+  const perfil = await exigirSessao();
+  if (!id.safeParse(negociacao).success || !id.safeParse(cobranca).success) return { erro: "Pagamento inválido." };
+  let apagar: string[];
+  try {
+    // Com a sessão: o pagamento da negociação de outro vendedor não volta
+    const alvo = (await lerCobrancas(negociacao)).find((c) => c.id === cobranca && c.negociacao_id === negociacao);
+    if (!alvo) return { erro: "Esse pagamento não é desta negociação. Atualize a página." };
+    const r = await aceitarNoBanco(cobranca, perfil.id);
+    if (r === "ja_fechada") return { erro: "Outro Pix já fechou esta venda. Devolva este pagamento pelo Asaas." };
+    if (r === "nada_a_conferir") return { erro: "Este pagamento já foi conferido. Atualize a página." };
+    apagar = r.apagar;
+  } catch (e) {
+    console.error("Pagamento não aceito:", e instanceof Error ? e.message : e);
+    return { erro: "O pagamento não foi aceito agora. Tente de novo." };
+  }
+
+  // Como depois do pagamento que fecha a venda: os outros Pix saem do Asaas e a mensalidade é programada
+  if (apagar.length) {
+    after(() =>
+      Promise.all(
+        apagar.map((pix) => asaas.cancelar(pix).catch((e) => console.error("Pix não saiu do Asaas:", pix, e instanceof Error ? e.message : e))),
+      ),
+    );
+  }
+  let programada = false;
+  try {
+    programada = (await programarMensalidade({ asaas, banco: bancoDeCobrancas }, negociacao)) !== "sem_pagamento";
+  } catch (e) {
+    console.error("Mensalidade não programada:", e instanceof Error ? e.message : e);
+  }
+  refresh();
+  return {
+    ok: programada
+      ? "Pagamento aceito. A venda está paga, e a mensalidade, programada no Asaas."
+      : "Pagamento aceito: a venda está paga. A mensalidade não foi programada agora; toque em Programar a mensalidade.",
+  };
 }
 
 /**

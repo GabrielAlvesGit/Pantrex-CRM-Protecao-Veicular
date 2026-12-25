@@ -115,7 +115,7 @@ export type NegociacaoNaLista = Negociacao & {
   atrasadas: CobrancaNoCard[];
 };
 
-const NO_CARD = "tipo, status, vencimento, valor_centavos, paga_em, criada_em";
+const NO_CARD = "tipo, status, conferir, vencimento, valor_centavos, paga_em, criada_em";
 const COM_RESUMO =
   "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos, plano_nome), " +
   `pix:cobrancas!cobrancas_negociacao_id_fkey(${NO_CARD}), atrasadas:cobrancas!cobrancas_caso_id_fkey(${NO_CARD})`;

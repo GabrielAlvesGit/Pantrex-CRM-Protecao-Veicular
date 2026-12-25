@@ -108,7 +108,6 @@ export async function gerar(negociacaoId: string, recebido: Ajustes, chave: stri
   if (!ajustes || !z.uuid().safeParse(chave).success) return { erro: MENSAGEM_DE_ERRO.entrada_invalida };
 
   let numero: number;
-  let geradaId: string;
   try {
     // Com o cliente da sessão: se a negociação for de outro vendedor, não volta nada
     const negociacao = await lerNegociacao(negociacaoId);
@@ -125,15 +124,15 @@ export async function gerar(negociacaoId: string, recebido: Ajustes, chave: stri
         novo: { resultado: r.resultado, resumo: resumoDosPrecos(r.resultado) },
       };
     numero = r.numero;
-    geradaId = r.id;
   } catch (e) {
     console.error(e);
     return { erro: "A cotação não foi gravada. Seus ajustes continuam aqui: tente de novo." };
   }
-  // RF44: o Pix da cotação anterior perde o valor e sai do Asaas, para o cliente não pagar o preço
-  // velho. A cotação nova já está gravada: se o Asaas falhar agora, fica o registro no log
+  // RF44: o Pix das cotações anteriores perde o valor e sai do Asaas, para o cliente não pagar o
+  // preço velho. A mais recente vem do banco. Se o Asaas falhar agora, fica o registro no log, e um
+  // pagamento desse Pix chega "a conferir", sem fechar a venda
   try {
-    await cancelarPixDeOutraCotacao({ asaas, banco: bancoDeCobrancas }, { negociacao: negociacaoId, cotacao: geradaId, autor: perfil.id });
+    await cancelarPixDeOutraCotacao({ asaas, banco: bancoDeCobrancas }, { negociacao: negociacaoId, autor: perfil.id });
   } catch (e) {
     console.error("Pix da cotação anterior não saiu do Asaas:", e instanceof Error ? e.message : e);
   }
