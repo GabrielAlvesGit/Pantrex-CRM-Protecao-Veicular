@@ -1,10 +1,11 @@
 import { AoRolar } from "./ao-rolar";
 
-const TERMOS = [
+/** Os três valores de uma proposta. Os mesmos textos no início e em Como funciona. */
+export const TERMOS = [
   { nome: "Mensalidade", quando: "Todo mês", texto: "Muda com o plano, o valor FIPE do veículo e o estado onde ele circula." },
   { nome: "Adesão", quando: "Uma vez", texto: "Você paga na entrada, quando passa a fazer parte." },
   { nome: "Participação", quando: "Só se precisar", texto: "É a sua parte no custo se acontecer um evento, como batida ou roubo." },
-];
+] as const;
 
 export function Glossario() {
   return (

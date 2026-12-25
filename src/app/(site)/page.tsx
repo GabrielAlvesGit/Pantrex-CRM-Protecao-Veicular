@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Capa } from "@/components/site/capa";
 import { CoberturasInclusas } from "@/components/site/coberturas-inclusas";
 import { Degrau } from "@/components/site/degrau";
-import { Glossario } from "@/components/site/glossario";
 import { ListaDePlanos } from "@/components/site/lista-de-planos";
 import { SecaoAnimada } from "@/components/site/secao-animada";
+import { TresValores } from "@/components/site/tres-valores";
 import { listarPlanos, listarRegionais } from "@/infrastructure/supabase/catalogo";
 
 /** O formulário do site: o pedido cai direto no funil de vendas, com a origem registrada */
@@ -114,14 +114,8 @@ export default async function Inicio() {
 
       <CoberturasInclusas />
 
-      <SecaoAnimada className="bg-areia/50 border-y border-linha/50">
-        <div className="mx-auto max-w-6xl px-6 py-20 md:py-28">
-          <h2 className="max-w-xl text-4xl font-bold text-balance">Três valores, sem letra miúda</h2>
-          <p className="mt-4 mb-12 max-w-lg text-lg text-grafite">
-            É tudo o que você precisa entender para comparar uma proposta.
-          </p>
-          <Glossario />
-        </div>
+      <SecaoAnimada className="py-20 md:py-28">
+        <TresValores cotacao={FORMULARIO_DO_SITE} />
       </SecaoAnimada>
 
       <SecaoAnimada className="mx-auto max-w-6xl px-6 py-20 md:py-28">

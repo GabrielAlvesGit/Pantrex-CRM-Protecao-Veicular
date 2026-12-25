@@ -173,6 +173,23 @@
   }
 }
 
+/*
+ * O cartão da vitrine dos três valores: o canto de cima, à direita, recortado em volta de um círculo
+ * de 52px, com um anel de 6px e as duas junções suaves. O recorte é um quadrado de 6rem no canto; o
+ * resto do cartão fica inteiro. Vai numa camada de fundo, para não cortar o círculo nem o foco.
+ */
+@utility cartao-recortado {
+  --canto-recortado: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Cpath d='M0 0H31.17A10 10 0 0 1 40.41 13.81A32 32 0 0 0 82.19 55.59A10 10 0 0 1 96 64.83V96H0Z'/%3E%3C/svg%3E");
+  -webkit-mask:
+    var(--canto-recortado) top right / 6rem 6rem no-repeat,
+    linear-gradient(#000 0 0) left top / calc(100% - 6rem) 100% no-repeat,
+    linear-gradient(#000 0 0) left bottom / 100% calc(100% - 6rem) no-repeat;
+  mask:
+    var(--canto-recortado) top right / 6rem 6rem no-repeat,
+    linear-gradient(#000 0 0) left top / calc(100% - 6rem) 100% no-repeat,
+    linear-gradient(#000 0 0) left bottom / 100% calc(100% - 6rem) no-repeat;
+}
+
 /* O sol como estrada, o mesmo do amanhecer: nasce embaixo, ao centro no celular e à direita no computador */
 @utility horizonte {
   position: absolute;
