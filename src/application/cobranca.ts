@@ -1,0 +1,228 @@
+import { mesQueVem, primeiraCobranca, vencimentoDoPix, type Cobranca } from "@/domain/cobranca";
+import type { Cotacao, Negociacao } from "@/domain/negociacao";
+import { hojeEmSaoPaulo } from "@/lib/formato";
+
+/** O que o sistema usa do Asaas. A implementação fala com o sandbox (infrastructure/asaas.ts). */
+export interface Asaas {
+  /** O cliente que já existe no Asaas com esse CPF, para não criar outro */
+  acharCliente(cpf: string): Promise<string | null>;
+  criarCliente(c: { nome: string; cpf: string; referencia: string }): Promise<string>;
+  criarPix(p: { cliente: string; valor_centavos: number; vencimento: string; descricao: string; referencia: string }): Promise<{ id: string; link: string | null }>;
+  lerQrCode(pagamento: string): Promise<{ copia_e_cola: string; imagem: string }>;
+  cancelar(pagamento: string): Promise<void>;
+  criarAssinatura(a: { cliente: string; valor_centavos: number; primeiro_vencimento: string; descricao: string; referencia: string }): Promise<string>;
+  pagamentosDaAssinatura(assinatura: string): Promise<PagamentoDoAsaas[]>;
+  apagarAssinatura(assinatura: string): Promise<void>;
+}
+
+/** Uma cobrança como o Asaas descreve: o valor vem em reais, e quem converte é o banco */
+export interface PagamentoDoAsaas {
+  id: string;
+  value: number;
+  dueDate: string;
+  status: string;
+  invoiceUrl: string | null;
+}
+
+export interface PixParaGravar {
+  negociacao_id: string;
+  cotacao_id: string;
+  plano: string;
+  plano_nome: string;
+  mensalidade_centavos: number;
+  asaas_id: string;
+  asaas_cliente: string;
+  valor_centavos: number;
+  vencimento: string;
+  pix_copia_e_cola: string;
+  pix_imagem: string;
+  link: string | null;
+  autor: string | null;
+  avancar: boolean;
+}
+
+export interface VendaParaProgramar {
+  numero: number;
+  asaas_cliente: string | null;
+  programada: boolean;
+  /** O Pix pago da venda, se houver */
+  pago: { plano_nome: string; mensalidade_centavos: number; paga_em: string } | null;
+}
+
+/** O que o sistema grava. A implementação chama as funções do banco com a chave do servidor. */
+export interface BancoDeCobrancas {
+  /** Os Pix da venda (as primeiras cobranças), do mais novo para o mais antigo */
+  pixDaNegociacao(negociacao: string): Promise<Cobranca[]>;
+  /** "repetido": outro pedido gravou um Pix pendente nesta negociação no mesmo instante */
+  registrarPix(p: PixParaGravar): Promise<string | "repetido">;
+  cancelarNoBanco(asaasId: string, autor: string | null): Promise<void>;
+  vendaParaProgramar(negociacao: string): Promise<VendaParaProgramar | null>;
+  /** false: a mensalidade já estava programada */
+  registrarAssinatura(p: {
+    negociacao_id: string;
+    asaas_id: string;
+    plano_nome: string;
+    valor_centavos: number;
+    primeiro_vencimento: string;
+    pagamentos: PagamentoDoAsaas[];
+  }): Promise<boolean>;
+}
+
+export type PixPronto = Pick<
+  Cobranca,
+  "id" | "plano" | "plano_nome" | "valor_centavos" | "mensalidade_centavos" | "vencimento" | "pix_copia_e_cola" | "pix_imagem" | "link"
+>;
+
+/** Por que o Pix não saiu. Cada tela explica com as palavras de quem está lá. */
+export type SemPix = "sem_plano" | "antiga" | "vencida" | "ja_pago" | "precisa_cpf" | "sem_qr";
+
+export type ResultadoDoPix = { situacao: "gerado"; pix: PixPronto; novo: boolean } | { situacao: "erro"; motivo: SemPix };
+
+/**
+ * RF44. A primeira cobrança: a adesão e a 1ª mensalidade do plano escolhido, tiradas do retrato da
+ * cotação aqui no servidor. Quem pede manda só o plano e, sem cliente no Asaas ainda, o CPF.
+ * O Pix pendente do mesmo plano é reaproveitado; o de outro plano é cancelado antes do novo.
+ */
+export async function gerarPix(
+  deps: { asaas: Asaas; banco: BancoDeCobrancas },
+  pedido: {
+    negociacao: Pick<Negociacao, "id" | "numero" | "cliente_nome"> & { asaas_cliente: string | null };
+    cotacao: Pick<Cotacao, "id" | "status" | "retrato">;
+    /** Só a cotação mais recente da negociação gera Pix: uma antiga pode ter outro preço */
+    ultima: boolean;
+    plano: string;
+    /** Só os números, já conferidos */
+    cpf: string | null;
+    hoje: string;
+    /** Quem gerou no painel. Null: o cliente, pela proposta */
+    autor: string | null;
+    /** Levar a negociação para a etapa do Pix da pipeline dela */
+    avancar: boolean;
+  },
+): Promise<ResultadoDoPix> {
+  const { asaas, banco } = deps;
+  const { negociacao, cotacao, plano, cpf, hoje, autor } = pedido;
+  const resultado = cotacao.retrato.resultado;
+  const erro = (motivo: SemPix): ResultadoDoPix => ({ situacao: "erro", motivo });
+
+  if (cotacao.status !== "ok" || resultado.status !== "ok") return erro("sem_plano");
+  if (!pedido.ultima) return erro("antiga");
+  if (resultado.valida_ate < hoje) return erro("vencida");
+  const conta = primeiraCobranca(resultado, plano);
+  if (!conta) return erro("sem_plano");
+
+  const existentes = await banco.pixDaNegociacao(negociacao.id);
+  if (existentes.some((c) => c.status === "paga")) return erro("ja_pago");
+  const pendente = existentes.find((c) => c.status === "pendente");
+  if (pendente) {
+    if (pendente.plano === plano && pendente.cotacao_id === cotacao.id && pendente.vencimento >= hoje) {
+      return { situacao: "gerado", pix: pendente, novo: false };
+    }
+    // Outro plano, outra cotação ou o prazo passou: o anterior sai antes de o novo nascer
+    await asaas.cancelar(pendente.asaas_id);
+    await banco.cancelarNoBanco(pendente.asaas_id, autor);
+  }
+
+  let cliente = negociacao.asaas_cliente;
+  if (!cliente && cpf) {
+    cliente = (await asaas.acharCliente(cpf)) ?? (await asaas.criarCliente({ nome: negociacao.cliente_nome, cpf, referencia: negociacao.id }));
+  }
+  if (!cliente) return erro("precisa_cpf");
+
+  const vencimento = vencimentoDoPix(hoje, resultado.valida_ate);
+  const criado = await asaas.criarPix({
+    cliente,
+    valor_centavos: conta.total_centavos,
+    vencimento,
+    descricao: `Pantrex, plano ${conta.plano_nome}: adesão e 1ª mensalidade (pedido ${negociacao.numero})`,
+    referencia: negociacao.id,
+  });
+
+  // Daqui em diante, se algo falhar, a cobrança criada no Asaas é desfeita
+  const desfazer = () => asaas.cancelar(criado.id).catch(() => {});
+  let qr: { copia_e_cola: string; imagem: string };
+  try {
+    qr = await asaas.lerQrCode(criado.id);
+  } catch {
+    await desfazer();
+    return erro("sem_qr");
+  }
+
+  const pix: PixParaGravar = {
+    negociacao_id: negociacao.id,
+    cotacao_id: cotacao.id,
+    plano: conta.plano,
+    plano_nome: conta.plano_nome,
+    mensalidade_centavos: conta.mensalidade_centavos,
+    asaas_id: criado.id,
+    asaas_cliente: cliente,
+    valor_centavos: conta.total_centavos,
+    vencimento,
+    pix_copia_e_cola: qr.copia_e_cola,
+    pix_imagem: qr.imagem,
+    link: criado.link,
+    autor,
+    avancar: pedido.avancar,
+  };
+  let gravado: string;
+  try {
+    gravado = await banco.registrarPix(pix);
+  } catch (e) {
+    await desfazer();
+    throw e;
+  }
+  if (gravado === "repetido") {
+    // Outro pedido chegou antes: fica o dele, e o deste sai do Asaas
+    await desfazer();
+    const outro = (await banco.pixDaNegociacao(negociacao.id)).find((c) => c.status === "pendente");
+    if (!outro) throw new Error("banco: o Pix pendente sumiu entre duas leituras");
+    return { situacao: "gerado", pix: outro, novo: false };
+  }
+  return { situacao: "gerado", pix: { id: gravado, ...pix }, novo: true };
+}
+
+export type Programacao = "programada" | "ja_estava" | "sem_pagamento";
+
+/**
+ * RF44. Depois do primeiro pagamento, a mensalidade passa a ser cobrada pelo Asaas: Pix todo mês,
+ * no mesmo dia do pagamento. Roda depois do aviso de pago e pelo botão da negociação, se o Asaas
+ * estava fora do ar na hora; duas chamadas juntas deixam uma assinatura só.
+ */
+export async function programarMensalidade(deps: { asaas: Asaas; banco: BancoDeCobrancas }, negociacao: string): Promise<Programacao> {
+  const { asaas, banco } = deps;
+  const venda = await banco.vendaParaProgramar(negociacao);
+  if (!venda?.pago || !venda.asaas_cliente) return "sem_pagamento";
+  if (venda.programada) return "ja_estava";
+
+  const { plano_nome, mensalidade_centavos, paga_em } = venda.pago;
+  const primeiro = mesQueVem(hojeEmSaoPaulo(new Date(paga_em)));
+  const assinatura = await asaas.criarAssinatura({
+    cliente: venda.asaas_cliente,
+    valor_centavos: mensalidade_centavos,
+    primeiro_vencimento: primeiro,
+    descricao: `Pantrex, mensalidade do plano ${plano_nome} (pedido ${venda.numero})`,
+    referencia: negociacao,
+  });
+  // As cobranças que o Asaas já criou entram agora; as próximas chegam pelos avisos
+  const pagamentos = await asaas.pagamentosDaAssinatura(assinatura).catch(() => []);
+
+  let gravada: boolean;
+  try {
+    gravada = await banco.registrarAssinatura({
+      negociacao_id: negociacao,
+      asaas_id: assinatura,
+      plano_nome,
+      valor_centavos: mensalidade_centavos,
+      primeiro_vencimento: primeiro,
+      pagamentos,
+    });
+  } catch (e) {
+    await asaas.apagarAssinatura(assinatura).catch(() => {});
+    throw e;
+  }
+  if (!gravada) {
+    await asaas.apagarAssinatura(assinatura).catch(() => {});
+    return "ja_estava";
+  }
+  return "programada";
+}

@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { FontesDePreco, GravadorDeCotacao } from "@/application/cotacao";
 import type { Resposta as RespostaDaConversa } from "@/application/conversa";
 import type { DadosDaNegociacao } from "@/application/negociacao";
+import type { CobrancaNoCard } from "@/domain/cobranca";
 import type { ConversasDoDia, EtapaDaConversa } from "@/domain/conversa";
 import { normalizar } from "@/domain/motor/basico";
 import { ehDeVenda, etapasDoTipo, type Cotacao, type Negociacao, type Pipeline } from "@/domain/negociacao";
@@ -27,7 +28,7 @@ export class ErroDoBanco extends Error {
   }
 }
 
-function dados<T>({ data, error }: Resposta<T>): T {
+export function dados<T>({ data, error }: Resposta<T>): T {
   if (error) throw new ErroDoBanco(error.code ?? "", error.message);
   return data as T;
 }
@@ -82,8 +83,10 @@ export const lerPipelines = cache(async (): Promise<Pipeline[]> => {
   return dados(
     await banco
       .from("pipelines")
-      // Há três ligações entre as tabelas (as etapas e as duas marcas automáticas): esta é a das etapas
-      .select("id, nome, ordem, arquivada, etapa_ao_cotar, etapa_ao_enviar, etapas!etapas_pipeline_id_fkey(id, pipeline_id, nome, tipo, ordem)")
+      // Há várias ligações entre as tabelas (as etapas e as marcas automáticas): esta é a das etapas
+      .select(
+        "id, nome, ordem, arquivada, etapa_ao_cotar, etapa_ao_enviar, etapa_ao_cobrar, etapa_ao_pagar, etapa_ao_vencer, etapas!etapas_pipeline_id_fkey(id, pipeline_id, nome, tipo, ordem)",
+      )
       .order("ordem")
       .order("criada_em")
       .order("ordem", { referencedTable: "etapas" })
@@ -106,10 +109,16 @@ export type NegociacaoNaLista = Negociacao & {
   vendedor: { nome: string } | null;
   /** plano_nome: o plano escolhido na cotação, calculado pelo banco a partir do retrato */
   cotacoes: (Pick<Cotacao, "id" | "numero" | "token" | "status" | "valida_ate" | "mensalidade_centavos"> & { plano_nome: string | null })[];
+  /** RF44: os Pix da venda e as mensalidades dela que venceram */
+  pix: CobrancaNoCard[];
+  /** RF45: num caso de inadimplência, as mensalidades vencidas que entraram nele */
+  atrasadas: CobrancaNoCard[];
 };
 
+const NO_CARD = "tipo, status, vencimento, valor_centavos, paga_em, criada_em";
 const COM_RESUMO =
-  "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos, plano_nome)";
+  "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos, plano_nome), " +
+  `pix:cobrancas!cobrancas_negociacao_id_fkey(${NO_CARD}), atrasadas:cobrancas!cobrancas_caso_id_fkey(${NO_CARD})`;
 
 /** As mais recentes das etapas pedidas (ids). Sem etapa, nenhuma. */
 export async function listarNegociacoes(etapas: string[], limite: number): Promise<NegociacaoNaLista[]> {
@@ -122,6 +131,12 @@ export async function listarNegociacoes(etapas: string[], limite: number): Promi
       .in("etapa_id", etapas)
       .order("atualizado_em", { ascending: false })
       .order("numero", { referencedTable: "cotacoes", ascending: false })
+      // A venda pode ter anos de mensalidades: no card, só o Pix e as vencidas contam
+      .or("tipo.eq.primeira,status.eq.vencida", { referencedTable: "pix" })
+      .order("criada_em", { referencedTable: "pix", ascending: false })
+      .limit(20, { referencedTable: "pix" })
+      .eq("atrasadas.status", "vencida")
+      .limit(20, { referencedTable: "atrasadas" })
       .limit(limite)
       .returns<NegociacaoNaLista[]>(),
   );
@@ -158,8 +173,10 @@ export async function registrarEnvio(cotacao: string, meio: "whatsapp" | "link")
 
 export interface Evento {
   id: number;
-  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao";
+  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao" | "pagamento";
   detalhe: string | null;
+  /** Null: foi o sistema, o cliente pela proposta ou o aviso do Asaas */
+  autor_id: string | null;
   criado_em: string;
   cotacao: { numero: number } | null;
 }
@@ -169,7 +186,7 @@ export async function lerEventos(negociacao: string): Promise<Evento[]> {
   return dados(
     await banco
       .from("negociacao_eventos")
-      .select("id, tipo, detalhe, criado_em, cotacao:cotacoes(numero)")
+      .select("id, tipo, detalhe, autor_id, criado_em, cotacao:cotacoes(numero)")
       .eq("negociacao_id", negociacao)
       .order("id", { ascending: false })
       .limit(50)

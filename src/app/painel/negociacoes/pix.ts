@@ -1,0 +1,198 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { gerarPix, programarMensalidade, type SemPix } from "@/application/cobranca";
+import { lerCpf, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
+import { primeiroNome } from "@/domain/conversa";
+import { acharEtapa } from "@/domain/negociacao";
+import { asaas, ErroDoAsaas, simularAtraso, simularPagamento, situacaoDaChave } from "@/infrastructure/asaas";
+import { linkDaProposta } from "@/infrastructure/site";
+import { bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
+import { ErroDoBanco, lerCotacoesDaNegociacao, lerNegociacao, lerPipelines, moverNegociacao } from "@/infrastructure/supabase/repositorios";
+import { exigirSessao } from "@/infrastructure/supabase/sessao";
+import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, reais } from "@/lib/formato";
+import type { Retorno } from "@/lib/formulario";
+
+const SEM_ASAAS = "O Asaas ainda não está ligado. O administrador liga em Pagamentos, no menu Configuração.";
+const SUMIU = "Esta negociação não existe mais.";
+const id = z.uuid();
+
+const MOTIVO: Record<SemPix, string> = {
+  sem_plano: "Esse plano não está na última cotação. Atualize a página.",
+  antiga: "Só a última cotação gera Pix. Atualize a página.",
+  vencida: "A última cotação venceu. Gere uma nova com a data de hoje para cobrar pelo Pix.",
+  ja_pago: "O pagamento desta negociação já foi recebido.",
+  precisa_cpf: "Informe o CPF de quem vai pagar.",
+  sem_qr: "O Asaas não mandou o QR Code do Pix. Tente de novo em alguns minutos. Se continuar, confira a chave Pix em Pagamentos, no menu Configuração.",
+};
+
+function explicarFalha(e: unknown): Retorno {
+  if (e instanceof ErroDoAsaas) {
+    if (e.codigo === "sem_chave") return { erro: SEM_ASAAS };
+    if (e.status === 400 && /cpf/i.test(`${e.codigo ?? ""} ${e.descricao}`)) return { erros: { cpf: "O Asaas não aceitou este CPF. Confira os números." } };
+    // Quem lê é alguém do time: a explicação do Asaas ajuda a resolver
+    if (e.status === 400) return { erro: `O Asaas recusou: ${e.descricao}` };
+    return { erro: "O Asaas não respondeu agora. Tente de novo em alguns minutos." };
+  }
+  if (e instanceof ErroDoBanco && e.explicacao) return { erro: e.explicacao };
+  return { erro: "Não deu para gerar o Pix agora. Tente de novo." };
+}
+
+/**
+ * RF44. Antes de abrir a janela "Cobrar pelo Pix": os planos da última cotação, com o total que o
+ * Pix cobra, e o que impede de cobrar. A negociação é lida com a sessão: a de outro vendedor não volta.
+ */
+export async function prepararPix(negociacao: string): Promise<Retorno & { preparo?: PreparoDoPix }> {
+  await exigirSessao();
+  if (!id.safeParse(negociacao).success) return { erro: SUMIU };
+  const nao = (motivo: string) => ({ preparo: { pronto: false as const, motivo } });
+  try {
+    const n = await lerNegociacao(negociacao);
+    if (!n) return { erro: SUMIU };
+    const [[ultima], cobrancas] = await Promise.all([lerCotacoesDaNegociacao(negociacao), lerCobrancas(negociacao)]);
+    const hoje = hojeEmSaoPaulo();
+
+    const paga = cobrancas.find((c) => c.tipo === "primeira" && c.status === "paga" && c.negociacao_id === negociacao);
+    if (paga) return nao(`O pagamento desta negociação já foi recebido${paga.paga_em ? ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}` : ""}.`);
+    if (!ultima) return nao("Esta negociação ainda não tem cotação. Gere uma para cobrar pelo Pix.");
+    const resultado = ultima.retrato.resultado;
+    if (ultima.status !== "ok" || resultado.status !== "ok") return nao("A última cotação ficou sem planos. Gere uma nova para cobrar pelo Pix.");
+    if (resultado.valida_ate < hoje) return nao(`A última cotação venceu em ${dataBr(resultado.valida_ate)}. Gere uma nova com a data de hoje para cobrar pelo Pix.`);
+    if (situacaoDaChave() !== "ok") return nao(SEM_ASAAS);
+
+    const pendente = cobrancas.find(
+      (c) => c.tipo === "primeira" && c.status === "pendente" && c.cotacao_id === ultima.id && c.vencimento >= hoje,
+    );
+    return {
+      preparo: {
+        pronto: true,
+        planos: resultado.planos.flatMap((p) => {
+          const conta = primeiraCobranca(resultado, p.plano);
+          return conta ? [{ ...conta, escolhido: p.selecionado }] : [];
+        }),
+        pedeCpf: !n.asaas_cliente,
+        pendente: pendente
+          ? { plano: pendente.plano ?? "", plano_nome: pendente.plano_nome ?? "", valor_centavos: pendente.valor_centavos, vencimento: pendente.vencimento }
+          : null,
+      },
+    };
+  } catch (e) {
+    console.error(e);
+    return { erro: "Não deu para abrir a cobrança agora. Tente de novo." };
+  }
+}
+
+const regraDaCobranca = z.object({
+  negociacao: id,
+  plano: z.string().min(1, "Escolha o plano.").max(80),
+  cpf: z.string().max(20).optional(),
+  etapa: id.optional(),
+});
+
+/**
+ * RF44. O vendedor gera o Pix pelo painel, e a negociação vai para a etapa do Pix. "etapa" é a que
+ * ele escolheu ao mover; sem ela, a negociação anda sozinha para a etapa do Pix da pipeline dela.
+ */
+export async function cobrar(negociacao: string, plano: string, cpf: string, etapa?: string): Promise<Retorno & { feito?: PixFeito }> {
+  const perfil = await exigirSessao();
+  const r = regraDaCobranca.safeParse({ negociacao, plano, cpf: cpf || undefined, etapa });
+  if (!r.success) return { erro: r.error.issues[0]?.message ?? MOTIVO.sem_plano };
+  const numeros = r.data.cpf ? lerCpf(r.data.cpf) : null;
+  if (r.data.cpf && !numeros) return { erros: { cpf: "Confira o CPF: os números não batem." } };
+
+  let feito: PixFeito;
+  try {
+    const n = await lerNegociacao(r.data.negociacao);
+    if (!n) return { erro: SUMIU };
+    if (r.data.etapa) {
+      const destino = acharEtapa(await lerPipelines(), r.data.etapa);
+      if (!destino || destino.pipeline.arquivada) return { erro: "Essa etapa não existe mais. Atualize a página." };
+      if (destino.etapa.tipo === "perdida") return { erro: "Uma negociação perdida não recebe Pix." };
+    }
+    const [ultima] = await lerCotacoesDaNegociacao(n.id);
+    if (!ultima) return { erro: "Esta negociação ainda não tem cotação. Gere uma para cobrar pelo Pix." };
+
+    const g = await gerarPix(
+      { asaas, banco: bancoDeCobrancas },
+      {
+        negociacao: n,
+        cotacao: ultima,
+        ultima: true,
+        plano: r.data.plano,
+        cpf: numeros,
+        hoje: hojeEmSaoPaulo(),
+        autor: perfil.id,
+        avancar: !r.data.etapa,
+      },
+    );
+    if (g.situacao === "erro") return g.motivo === "precisa_cpf" ? { erros: { cpf: MOTIVO.precisa_cpf } } : { erro: MOTIVO[g.motivo] };
+
+    const mensagem = [
+      `Olá, ${primeiroNome(n.cliente_nome)}! Aqui é ${perfil.nome}, da Pantrex.`,
+      `O Pix do plano ${g.pix.plano_nome} está pronto: ${reais(g.pix.valor_centavos)}, com a adesão e a 1ª mensalidade. Dá para pagar pela sua proposta, com o QR Code ou o copia e cola:`,
+      linkDaProposta(ultima.token),
+      `Vence em ${dataBr(g.pix.vencimento)}.`,
+    ].join("\n\n");
+    feito = {
+      plano_nome: g.pix.plano_nome ?? "",
+      valor_centavos: g.pix.valor_centavos,
+      vencimento: g.pix.vencimento,
+      copia_e_cola: g.pix.pix_copia_e_cola,
+      whatsapp: linkDoWhatsapp(n.cliente_celular, mensagem),
+      novo: g.novo,
+    };
+  } catch (e) {
+    console.error("Pix do painel não saiu:", e instanceof Error ? e.message : e);
+    return explicarFalha(e);
+  }
+
+  if (r.data.etapa) {
+    try {
+      await moverNegociacao(r.data.negociacao, r.data.etapa);
+    } catch (e) {
+      console.error(e);
+      feito.aviso = "O Pix saiu, mas a negociação não mudou de etapa. Mova de novo.";
+    }
+  }
+  refresh();
+  return { feito };
+}
+
+/** RF44. Se a mensalidade não foi programada logo depois do pagamento (o Asaas estava fora do ar), por aqui */
+export async function programar(negociacao: string): Promise<Retorno> {
+  await exigirSessao();
+  if (!id.safeParse(negociacao).success) return { erro: SUMIU };
+  try {
+    if (!(await lerNegociacao(negociacao))) return { erro: SUMIU };
+    const r = await programarMensalidade({ asaas, banco: bancoDeCobrancas }, negociacao);
+    if (r === "sem_pagamento") return { erro: "A mensalidade é programada depois que o primeiro Pix é pago." };
+    refresh();
+    return { ok: r === "programada" ? "Mensalidade programada no Asaas." : "A mensalidade já estava programada." };
+  } catch (e) {
+    console.error("Mensalidade não programada:", e instanceof Error ? e.message : e);
+    return explicarFalha(e);
+  }
+}
+
+/**
+ * Só no sandbox e só para o administrador: o Asaas finge o pagamento ou o vencimento e manda o
+ * aviso, como faria de verdade. É assim que se testa o caminho inteiro sem dinheiro.
+ */
+export async function simular(negociacao: string, cobranca: string, oque: "pagamento" | "atraso"): Promise<Retorno> {
+  await exigirSessao("admin");
+  if (!id.safeParse(negociacao).success || !id.safeParse(cobranca).success || !["pagamento", "atraso"].includes(oque)) {
+    return { erro: "Cobrança inválida." };
+  }
+  try {
+    const alvo = (await lerCobrancas(negociacao)).find((c) => c.id === cobranca);
+    if (!alvo) return { erro: "Essa cobrança não é desta negociação. Atualize a página." };
+    if (oque === "pagamento" && !["pendente", "vencida"].includes(alvo.status)) return { erro: "Só uma cobrança em aberto pode ser paga." };
+    if (oque === "atraso" && alvo.status !== "pendente") return { erro: "Só uma cobrança que espera pagamento pode vencer." };
+    await (oque === "pagamento" ? simularPagamento : simularAtraso)(alvo.asaas_id);
+  } catch (e) {
+    console.error("Simulação no Asaas:", e instanceof Error ? e.message : e);
+    return explicarFalha(e);
+  }
+  return { ok: oque === "pagamento" ? "Pagamento simulado. O aviso do Asaas chega em alguns segundos." : "Vencimento simulado. O aviso do Asaas chega em alguns segundos." };
+}

@@ -10,10 +10,12 @@ const etapa = (n: number, pipeline: string, nome: string, tipo: "aberta" | "ganh
 
 const VENDAS: Pipeline = {
   id: id(1), nome: "Vendas", ordem: 0, arquivada: false, etapa_ao_cotar: id(12), etapa_ao_enviar: id(13),
+  etapa_ao_cobrar: null, etapa_ao_pagar: id(14), etapa_ao_vencer: null,
   etapas: [etapa(11, id(1), "Novo lead", "aberta", 0), etapa(12, id(1), "Cotação", "aberta", 1), etapa(13, id(1), "Em negociação", "aberta", 2), etapa(14, id(1), "Venda", "ganha", 3), etapa(15, id(1), "Perdida", "perdida", 4)],
 };
 const REUNIAO: Pipeline = {
   id: id(2), nome: "Reunião", ordem: 1, arquivada: false, etapa_ao_cotar: null, etapa_ao_enviar: null,
+  etapa_ao_cobrar: null, etapa_ao_pagar: null, etapa_ao_vencer: null,
   etapas: [etapa(21, id(2), "Agendada", "aberta", 0), etapa(22, id(2), "Realizada", "ganha", 1), etapa(23, id(2), "Não compareceu", "perdida", 2)],
 };
 const ANTIGA: Pipeline = { ...REUNIAO, id: id(3), nome: "Antiga", arquivada: true, etapas: [etapa(31, id(3), "Aberta", "aberta", 0)] };
@@ -38,6 +40,13 @@ describe("pipelines (RF30 a RF33)", () => {
 
   it("o Mover mostra primeiro a pipeline da negociação e nunca uma arquivada", () => {
     expect(gruposParaMover(TODAS, id(2)).map((g) => g.nome)).toEqual(["Reunião", "Vendas"]);
+  });
+
+  it("o Mover marca a etapa que gera o Pix (RF44), e só ela", () => {
+    const comPix = { ...VENDAS, etapa_ao_cobrar: id(13) };
+    const [vendas] = gruposParaMover([comPix, REUNIAO], id(1));
+    expect(vendas!.etapas.filter((e) => e.pix).map((e) => e.nome)).toEqual(["Em negociação"]);
+    expect(gruposParaMover(TODAS, id(1)).flatMap((g) => g.etapas).some((e) => e.pix)).toBe(false);
   });
 
   it("pipeline de venda é a que cota ou envia proposta", () => {
@@ -89,6 +98,20 @@ describe("regra da pipeline", () => {
     const erros = validar(regraDaPipeline, perdida).erros;
     expect(erros?.etapa_ao_enviar).toMatch(/perdida/);
     expect(erros?.etapa_ao_cotar).toMatch(/não está mais na lista/);
+  });
+  it("o Pix e a mensalidade vencida levam só para etapa aberta; o pagamento, também para a ganha (RF44 e RF45)", () => {
+    const comPix = { ...pipeline, etapa_ao_cobrar: id(41), etapa_ao_pagar: id(42), etapa_ao_vencer: id(41) };
+    expect(validar(regraDaPipeline, comPix).dados).toMatchObject({ etapa_ao_cobrar: id(41), etapa_ao_pagar: id(42), etapa_ao_vencer: id(41) });
+
+    const naGanha = validar(regraDaPipeline, { ...pipeline, etapa_ao_cobrar: id(42), etapa_ao_vencer: id(42) }).erros;
+    expect(naGanha?.etapa_ao_cobrar).toMatch(/etapa aberta/);
+    expect(naGanha?.etapa_ao_vencer).toMatch(/etapa aberta/);
+
+    const perdida = { ...pipeline, etapas: [...pipeline.etapas, { id: id(44), nome: "Cancelou", tipo: "perdida" }], etapa_ao_pagar: id(44) };
+    expect(validar(regraDaPipeline, perdida).erros?.etapa_ao_pagar).toMatch(/perdida/);
+  });
+  it("sem as marcas do Pix, elas vão vazias: o editor sempre manda as três", () => {
+    expect(validar(regraDaPipeline, pipeline).dados).toMatchObject({ etapa_ao_cobrar: null, etapa_ao_pagar: null, etapa_ao_vencer: null });
   });
 });
 

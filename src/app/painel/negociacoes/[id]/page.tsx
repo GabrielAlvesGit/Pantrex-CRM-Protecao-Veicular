@@ -5,13 +5,17 @@ import { Pagina } from "@/components/painel/pagina";
 import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
+import { contarPagamento, lerPagamentoDoHistorico } from "@/domain/cobranca";
 import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
+import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerNumeroDaVenda } from "@/infrastructure/supabase/cobrancas";
 import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, lerPipelines, type Evento } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataBr, dataHoraBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { mover } from "../acoes";
+import { cobrar, prepararPix } from "../pix";
 import { CartaoDaCotacao } from "./cartao-da-cotacao";
 import { DeOndeVeio } from "./de-onde-veio";
+import { MensalidadesDoCaso, PagamentoDaVenda } from "./pagamento";
 
 export const metadata: Metadata = { title: "Negociação" };
 
@@ -20,13 +24,27 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
   const { id } = await params;
   const negociacao = await lerNegociacao(id);
   if (!negociacao) notFound();
-  const [cotacoes, eventos, pipelines, { gerada }] = await Promise.all([lerCotacoesDaNegociacao(id), lerEventos(id), lerPipelines(), searchParams]);
+  // RF45: o caso de inadimplência nasce de uma venda e não tem cotação
+  const caso = negociacao.venda_id;
+  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, numeroDaVenda] = await Promise.all([
+    caso ? [] : lerCotacoesDaNegociacao(id),
+    lerEventos(id),
+    lerPipelines(),
+    searchParams,
+    lerCobrancas(id),
+    caso ? null : lerAssinatura(id),
+    caso ? [] : lerCasosDaVenda(id),
+    caso ? lerNumeroDaVenda(caso) : null,
+  ]);
 
   const nova = cotacoes.find((c) => String(c.numero) === gerada);
   const [ultima, ...anteriores] = cotacoes;
   const onde = acharEtapa(pipelines, negociacao.etapa_id);
   const cotavel = podeCotar(negociacao);
   const editar = `/painel/negociacoes/${id}/editar`;
+  const pagamento = (
+    <PagamentoDaVenda negociacao={negociacao} cobrancas={cobrancas} assinatura={assinatura} casos={casos} cotacoes={cotacoes} perfil={perfil} />
+  );
   const dadosDoVeiculo = [
     ...(cotavel
       ? ([
@@ -66,6 +84,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
           pipeline={negociacao.pipeline_id}
           grupos={gruposParaMover(pipelines, negociacao.pipeline_id)}
           mover={mover}
+          pix={{ preparar: prepararPix, cobrar }}
         />
       }
     >
@@ -85,25 +104,34 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
 
       <div className="grid items-start gap-12 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-12">
-          <section data-tutorial="cotacao" aria-labelledby="titulo-cotacao">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="titulo-cotacao" className="text-2xl font-bold">Cotação atual</h2>
-              {ultima && cotavel && <BotaoLink estilo="secundario" icone="mais" href={`/painel/negociacoes/${id}/cotar`}>Nova cotação</BotaoLink>}
-            </div>
-            {ultima ? (
-              <CartaoDaCotacao cotacao={ultima} negociacao={negociacao} atual />
-            ) : !cotavel ? (
-              <Vazio titulo="Falta o veículo para cotar">
-                <p>O contato já está salvo. Com o veículo e o estado, os preços aparecem na hora.</p>
-                <BotaoLink estilo="destaque" icone="editar" href={editar}>Completar o veículo</BotaoLink>
-              </Vazio>
-            ) : (
-              <Vazio titulo="Ainda sem cotação">
-                <p>O contato já está salvo. Falta mostrar os preços para o cliente.</p>
-                <BotaoLink estilo="destaque" icone="valor" href={`/painel/negociacoes/${id}/cotar`}>Ver os preços</BotaoLink>
-              </Vazio>
-            )}
-          </section>
+          {caso ? (
+            <MensalidadesDoCaso caso={negociacao} cobrancas={cobrancas} venda={{ id: caso, numero: numeroDaVenda }} perfil={perfil} />
+          ) : (
+            <>
+              {/* O pagamento vem antes da cotação quando já existe; sem ele, depois dela, para gerar o primeiro Pix */}
+              {cobrancas.length > 0 && pagamento}
+              <section data-tutorial="cotacao" aria-labelledby="titulo-cotacao">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="titulo-cotacao" className="text-2xl font-bold">Cotação atual</h2>
+                  {ultima && cotavel && <BotaoLink estilo="secundario" icone="mais" href={`/painel/negociacoes/${id}/cotar`}>Nova cotação</BotaoLink>}
+                </div>
+                {ultima ? (
+                  <CartaoDaCotacao cotacao={ultima} negociacao={negociacao} atual />
+                ) : !cotavel ? (
+                  <Vazio titulo="Falta o veículo para cotar">
+                    <p>O contato já está salvo. Com o veículo e o estado, os preços aparecem na hora.</p>
+                    <BotaoLink estilo="destaque" icone="editar" href={editar}>Completar o veículo</BotaoLink>
+                  </Vazio>
+                ) : (
+                  <Vazio titulo="Ainda sem cotação">
+                    <p>O contato já está salvo. Falta mostrar os preços para o cliente.</p>
+                    <BotaoLink estilo="destaque" icone="valor" href={`/painel/negociacoes/${id}/cotar`}>Ver os preços</BotaoLink>
+                  </Vazio>
+                )}
+              </section>
+              {cobrancas.length === 0 && ultima?.status === "ok" && pagamento}
+            </>
+          )}
 
           {anteriores.length > 0 && (
             <section aria-labelledby="titulo-anteriores">
@@ -134,6 +162,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
 
           <DeOndeVeio
             negociacao={negociacao}
+            venda={caso ? { id: caso, numero: numeroDaVenda } : null}
             // O nome do formulário como era quando o pedido chegou, guardado no evento: renomear depois não muda a origem
             formulario={negociacao.formulario_id ? (eventos.find((e) => e.tipo === "criada")?.detalhe ?? null) : null}
           />
@@ -166,6 +195,7 @@ const ICONE_DO_EVENTO: Record<Evento["tipo"], NomeDoIcone> = {
   visualizacao: "ver",
   etapa: "funil",
   pipeline: "mover",
+  pagamento: "pix",
 };
 
 function contar(e: Evento): string {
@@ -191,6 +221,11 @@ function contar(e: Evento): string {
       // "Reunião: No-show: Tentando remarcar", com o motivo no fim se a etapa for perdida
       const [de = "", para = "", etapa = "", ...motivo] = (e.detalhe ?? "").split(": ");
       return `Levada de ${de} para ${para}, ${etapa}${motivo.length ? `. Motivo: ${motivo.join(": ")}` : ""}`;
+    }
+    case "pagamento": {
+      // RF44 e RF45: um JSON pequeno, gravado pelo banco. Sem autor, quem gerou o Pix foi o cliente
+      const p = lerPagamentoDoHistorico(e.detalhe);
+      return p ? contarPagamento(p, e.autor_id !== null, reais, dataBr) : "Pagamento atualizado";
     }
   }
 }

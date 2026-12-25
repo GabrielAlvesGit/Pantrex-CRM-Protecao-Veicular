@@ -29,6 +29,12 @@ export interface Pipeline {
   /** RF32: para onde a negociação vai sozinha ao gerar a cotação e ao enviar a proposta */
   etapa_ao_cotar: string | null;
   etapa_ao_enviar: string | null;
+  /** RF44: gerar o Pix leva para esta etapa, e levar o card para ela gera o Pix */
+  etapa_ao_cobrar: string | null;
+  /** RF44 e RF45: para onde vai quando o pagamento chega */
+  etapa_ao_pagar: string | null;
+  /** RF45: onde nasce o caso quando uma mensalidade vence. Só uma pipeline tem */
+  etapa_ao_vencer: string | null;
   /** Na ordem do funil */
   etapas: Etapa[];
 }
@@ -58,15 +64,16 @@ export const etapasDeEntrada = (pipelines: Pipeline[]) =>
 export interface GrupoDeEtapas {
   id: string;
   nome: string;
-  etapas: Pick<Etapa, "id" | "nome" | "tipo">[];
+  /** pix: levar o card para esta etapa gera o Pix (RF44) */
+  etapas: (Pick<Etapa, "id" | "nome" | "tipo"> & { pix?: true })[];
 }
 
 export function gruposParaMover(pipelines: Pipeline[], atual: string): GrupoDeEtapas[] {
   const ativas = pipelinesAtivas(pipelines);
-  return [...ativas.filter((p) => p.id === atual), ...ativas.filter((p) => p.id !== atual)].map(({ id, nome, etapas }) => ({
+  return [...ativas.filter((p) => p.id === atual), ...ativas.filter((p) => p.id !== atual)].map(({ id, nome, etapas, etapa_ao_cobrar }) => ({
     id,
     nome,
-    etapas: etapas.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
+    etapas: etapas.map(({ id, nome, tipo }) => ({ id, nome, tipo, ...(id === etapa_ao_cobrar ? { pix: true as const } : {}) })),
   }));
 }
 
@@ -94,6 +101,10 @@ export interface Negociacao {
   formulario_id: string | null;
   /** RF43: de onde veio, copiado da conversa do site. Nulo no cadastro pelo painel */
   origem: OrigemDoPedido | null;
+  /** RF44: o cliente no Asaas, onde fica o CPF. O CRM não guarda o CPF */
+  asaas_cliente: string | null;
+  /** RF45: num caso de inadimplência, a venda de onde ele veio */
+  venda_id: string | null;
   cliente_nome: string;
   cliente_celular: string;
   cliente_email: string | null;

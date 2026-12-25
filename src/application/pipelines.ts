@@ -26,6 +26,10 @@ export const regraDaPipeline = z
     destinos: z.record(z.uuid(), z.uuid()),
     etapa_ao_cotar: uuidOuNulo,
     etapa_ao_enviar: uuidOuNulo,
+    // RF44 e RF45: o Pix gerado, o pagamento recebido e a mensalidade vencida
+    etapa_ao_cobrar: uuidOuNulo,
+    etapa_ao_pagar: uuidOuNulo,
+    etapa_ao_vencer: uuidOuNulo,
   })
   .superRefine((p, ctx) => {
     const problema = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
@@ -36,12 +40,14 @@ export const regraDaPipeline = z
       if (vistos.has(chave)) problema(["etapas", i, "nome"], "Já existe uma etapa com esse nome.");
       vistos.set(chave, i);
     });
-    for (const marco of ["etapa_ao_cotar", "etapa_ao_enviar"] as const) {
+    for (const marco of ["etapa_ao_cotar", "etapa_ao_enviar", "etapa_ao_cobrar", "etapa_ao_pagar", "etapa_ao_vencer"] as const) {
       const alvo = p[marco];
       if (alvo === null) continue;
       const etapa = p.etapas.find((e) => e.id === alvo);
       if (!etapa) problema([marco], "Essa etapa não está mais na lista.");
       else if (etapa.tipo === "perdida") problema([marco], "O movimento automático não leva para uma etapa perdida.");
+      // Esperar o pagamento e cobrar a mensalidade são conversas em andamento
+      else if ((marco === "etapa_ao_cobrar" || marco === "etapa_ao_vencer") && etapa.tipo !== "aberta") problema([marco], "Escolha uma etapa aberta.");
     }
   });
 

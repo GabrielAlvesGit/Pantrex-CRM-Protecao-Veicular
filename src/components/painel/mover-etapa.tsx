@@ -8,6 +8,7 @@ import { Icone } from "@/components/ui/icone";
 import { fazer, tentar } from "@/components/ui/toast";
 import type { GrupoDeEtapas } from "@/domain/negociacao";
 import type { Retorno } from "@/lib/formulario";
+import { CobrarPeloPix, type AcoesDoPix } from "./cobrar-pelo-pix";
 
 /** "para" é a etapa de destino, que pode ser de outra pipeline */
 export type AcaoDeMover = (negociacao: string, para: string, motivo?: string) => Promise<Retorno>;
@@ -58,18 +59,21 @@ export function MotivoDaPerda({ cliente, aberto, aoFechar, aoConfirmar }: {
 
 /**
  * Troca de etapa sem arrastar: serve no celular e no teclado. A primeira lista é a pipeline da
- * negociação; as outras levam a negociação para outra pipeline (RF31).
+ * negociação; as outras levam a negociação para outra pipeline (RF31). A etapa do Pix abre a
+ * janela de cobrança antes de mover (RF44).
  */
-export function MoverEtapa({ negociacao, cliente, etapa, pipeline, grupos, mover, compacto }: {
+export function MoverEtapa({ negociacao, cliente, etapa, pipeline, grupos, mover, pix, compacto }: {
   negociacao: string;
   cliente: string;
   etapa: string;
   pipeline: string;
   grupos: GrupoDeEtapas[];
   mover: AcaoDeMover;
+  pix?: AcoesDoPix;
   compacto?: boolean;
 }) {
   const [perdendo, setPerdendo] = useState<string | null>(null);
+  const [cobrando, setCobrando] = useState<{ id: string; texto: string } | null>(null);
   const [movendo, iniciar] = useTransition();
   // Pipeline arquivada: a etapa atual não está nas listas, mas continua aparecendo como escolhida
   const naLista = grupos.some((g) => g.etapas.some((e) => e.id === etapa));
@@ -102,6 +106,7 @@ export function MoverEtapa({ negociacao, cliente, etapa, pipeline, grupos, mover
             const destino = destinoNosGrupos(grupos, e.target.value, pipeline);
             if (!destino) return;
             if (destino.tipo === "perdida") return setPerdendo(destino.id);
+            if (destino.pix && pix) return setCobrando({ id: destino.id, texto: destino.texto });
             iniciar(async () => void (await fazer(() => mover(negociacao, destino.id), `${cliente} foi para ${destino.texto}.`)));
           }}
           className={
@@ -126,6 +131,17 @@ export function MoverEtapa({ negociacao, cliente, etapa, pipeline, grupos, mover
         aoFechar={() => setPerdendo(null)}
         aoConfirmar={(motivo) => mover(negociacao, perdendo ?? "", motivo)}
       />
+      {pix && (
+        <CobrarPeloPix
+          negociacao={negociacao}
+          cliente={cliente}
+          etapa={cobrando ?? undefined}
+          aberto={cobrando !== null}
+          aoFechar={() => setCobrando(null)}
+          aoMoverSemPix={() => mover(negociacao, cobrando?.id ?? "")}
+          acoes={pix}
+        />
+      )}
     </>
   );
 }

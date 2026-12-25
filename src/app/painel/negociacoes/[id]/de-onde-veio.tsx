@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Icone } from "@/components/ui/icone";
 import type { Negociacao } from "@/domain/negociacao";
 import { APARELHOS, CANAIS_DO_PEDIDO, CLIQUES, canalDoPedido, duracao, fonteECampanha, type CanalDoPedido } from "@/domain/origem";
@@ -14,7 +15,26 @@ const EXPLICACAO: Partial<Record<CanalDoPedido, string>> = {
 type Linha = [rotulo: string, valor: string | null | undefined, dica?: string];
 
 /** RF43. De onde o cliente veio: o canal, as marcações do link (UTM) e o caminho até o pedido */
-export function DeOndeVeio({ negociacao: n, formulario }: { negociacao: Negociacao; formulario: string | null }) {
+export function DeOndeVeio({ negociacao: n, formulario, venda }: {
+  negociacao: Negociacao;
+  formulario: string | null;
+  /** RF45: o caso de inadimplência veio de uma venda, não de um canal */
+  venda?: { id: string; numero: number | null } | null;
+}) {
+  if (venda) {
+    return (
+      <section aria-labelledby="titulo-origem" className="rounded-cartao border border-linha bg-papel p-5">
+        <h2 id="titulo-origem" className="text-xl font-bold">De onde veio</h2>
+        <p className="mt-3 text-grafite">
+          Aberto sozinho quando uma mensalidade da venda do{" "}
+          <Link href={`/painel/negociacoes/${venda.id}`} className="font-semibold text-indigo-forte underline underline-offset-4">
+            pedido {venda.numero ?? ""}
+          </Link>{" "}
+          venceu sem pagamento.
+        </p>
+      </section>
+    );
+  }
   const canal = canalDoPedido(n);
   const o = n.origem ?? {};
   const resumo = fonteECampanha(o);
