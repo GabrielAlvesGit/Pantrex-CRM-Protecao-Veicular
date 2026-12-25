@@ -27,25 +27,40 @@
       appearance: base-select;
     }
 
+    /*
+     * O texto escolhido fica numa coluna que pode encolher, e a seta na outra. Texto longo, como o
+     * nome de uma campanha, passa por baixo da seta e some aos poucos: a seta nunca sai da caixa.
+     * O esmaecido ocupa só o vão entre as colunas, então o texto que cabe fica inteiro e nítido.
+     */
     select {
+      --esmaece: 0.75rem;
+      display: inline-grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--esmaece);
       align-items: center;
-      justify-content: space-between;
       white-space: nowrap;
       overflow: hidden;
       cursor: pointer;
     }
 
+    /* A caixa da seta se estende para os dois lados, com o fundo do campo: à esquerda cobre o vão
+       e esmaece o texto que passar dele, à direita cobre até a borda (o campo corta o resto). */
     select::picker-icon {
       content: "";
-      flex: none;
+      box-sizing: content-box;
       width: 1.25rem;
       height: 1.25rem;
-      background: var(--seta) center / contain no-repeat;
-      transition: rotate var(--duracao) var(--curva);
+      margin-inline: calc(-1 * var(--esmaece)) -2rem;
+      padding-inline: var(--esmaece) 2rem;
+      background: var(--seta) left var(--esmaece) center / 1.25rem no-repeat;
+      background-color: inherit;
+      mask-image: linear-gradient(to right, transparent, #000 var(--esmaece));
+      transition: scale var(--duracao) var(--curva);
     }
 
+    /* Espelhar na vertical, e não girar: girar tiraria a seta do lugar, porque a caixa não é simétrica */
     select:open::picker-icon {
-      rotate: 180deg;
+      scale: 1 -1;
     }
 
     ::picker(select) {
