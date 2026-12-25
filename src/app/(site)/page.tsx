@@ -114,9 +114,7 @@ export default async function Inicio() {
 
       <CoberturasInclusas />
 
-      <SecaoAnimada className="py-20 md:py-28">
-        <TresValores cotacao={FORMULARIO_DO_SITE} />
-      </SecaoAnimada>
+      <TresValores cotacao={FORMULARIO_DO_SITE} />
 
       <SecaoAnimada className="mx-auto max-w-6xl px-6 py-20 md:py-28">
         <h2 className="text-4xl font-bold">Escolha pelo seu dia a dia</h2>

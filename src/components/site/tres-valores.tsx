@@ -1,17 +1,19 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { AoRolar } from "./ao-rolar";
 import { TERMOS } from "./glossario";
 
 /**
  * A vitrine dos três valores no início: um cartão por valor, com o canto recortado em volta do círculo,
  * e o quarto cartão leva à cotação. Todo cartão é um link para a conversa do site: quem quer saber
  * quanto fica a sua mensalidade, a sua adesão ou a sua participação descobre lá.
- * No computador, os cartões descem e sobem em onda; no celular, deslizam para o lado.
+ * No computador, os cartões descem e sobem em onda e entram um depois do outro ao rolar a página;
+ * no celular, deslizam para o lado e entram sem espera.
  */
 export function TresValores({ cotacao }: { cotacao: string }) {
   return (
-    <>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-end justify-between gap-x-12 gap-y-6 px-6">
+    <section className="py-20 md:py-28">
+      <AoRolar className="mx-auto flex max-w-6xl flex-wrap items-end justify-between gap-x-12 gap-y-6 px-6">
         <h2 className="text-[2.5rem] leading-[1.02] font-bold md:text-6xl">
           <span className="block">Três valores,</span>{" "}
           <span className="block">sem letra miúda</span>
@@ -22,46 +24,63 @@ export function TresValores({ cotacao }: { cotacao: string }) {
             <path strokeLinecap="round" strokeLinejoin="round" d="M10 10 38 38M38 16v22H16" />
           </svg>
         </div>
-      </div>
+      </AoRolar>
 
       <ul className="mx-auto mt-14 flex max-w-7xl snap-x snap-mandatory scroll-px-6 gap-4 overflow-x-auto px-6 pb-4 [scrollbar-width:none] md:grid md:grid-cols-2 md:gap-6 md:overflow-visible md:pb-16 xl:grid-cols-4 xl:gap-5 xl:pb-32">
         {TERMOS.map((termo, i) => (
           <li key={termo.nome} className={`w-[82%] max-w-80 shrink-0 snap-start md:w-auto md:max-w-none ${ONDA[i]}`}>
-            <Cartao fundo="bg-areia" circulo="border border-linha bg-papel text-noite group-hover:border-sol group-hover:bg-sol">
-              <span className="self-start rounded-full bg-noite px-3 py-1.5 text-xs font-semibold text-papel">{termo.quando}</span>
-              <div className="flex flex-1 items-center justify-center py-4">{ILUSTRACAO[termo.nome]}</div>
-              <h3 className="font-titulo text-2xl font-bold">
-                <Ligacao href={cotacao}>
-                  {termo.nome}
-                  <span className="sr-only">: ver quanto fica a sua na cotação</span>
-                </Ligacao>
-              </h3>
-              <p className="mt-2 text-grafite">{termo.texto}</p>
-            </Cartao>
+            <Entrada ordem={i}>
+              <Cartao fundo="bg-areia" circulo="border border-linha bg-papel text-noite group-hover:border-sol group-hover:bg-sol">
+                <span className="self-start rounded-full bg-noite px-3 py-1.5 text-xs font-semibold text-papel">{termo.quando}</span>
+                <div className="flex flex-1 items-center justify-center py-4">{ILUSTRACAO[termo.nome]}</div>
+                <h3 className="font-titulo text-2xl font-bold">
+                  <Ligacao href={cotacao}>
+                    {termo.nome}
+                    <span className="sr-only">: ver quanto fica a sua na cotação</span>
+                  </Ligacao>
+                </h3>
+                <p className="mt-2 text-grafite">{termo.texto}</p>
+              </Cartao>
+            </Entrada>
           </li>
         ))}
         <li className={`w-[82%] max-w-80 shrink-0 snap-start md:w-auto md:max-w-none ${ONDA[3]}`}>
-          <Cartao fundo="bg-indigo-forte" circulo="bg-sol text-noite group-hover:bg-papel">
-            <div className="flex flex-1 items-center justify-center pt-8 pb-4">
-              <IlustracaoDoConvite />
-            </div>
-            <h3 className="font-titulo text-2xl font-bold text-balance text-white">E os três valores do seu veículo?</h3>
-            <p className="mt-2 text-ceu-claro">Responda umas perguntas rápidas e veja a mensalidade, a adesão e a participação dele.</p>
-            <Ligacao
-              href={cotacao}
-              className="mt-5 inline-flex min-h-12 items-center self-start rounded-full bg-papel px-5 font-semibold text-noite group-hover:bg-ceu-claro"
-            >
-              Pedir minha cotação
-            </Ligacao>
-          </Cartao>
+          <Entrada ordem={3}>
+            <Cartao fundo="bg-indigo-forte" circulo="bg-sol text-noite group-hover:bg-papel">
+              <div className="flex flex-1 items-center justify-center pt-8 pb-4">
+                <IlustracaoDoConvite />
+              </div>
+              <h3 className="font-titulo text-2xl font-bold text-balance text-white">E os três valores do seu veículo?</h3>
+              <p className="mt-2 text-ceu-claro">Responda umas perguntas rápidas e veja a mensalidade, a adesão e a participação dele.</p>
+              <Ligacao
+                href={cotacao}
+                className="mt-5 inline-flex min-h-12 items-center self-start rounded-full bg-papel px-5 font-semibold text-noite group-hover:bg-ceu-claro"
+              >
+                Pedir minha cotação
+              </Ligacao>
+            </Cartao>
+          </Entrada>
         </li>
       </ul>
-    </>
+    </section>
   );
 }
 
 /** Onde cada cartão fica na onda: o segundo e o quarto descem no tablet; no computador, alto, meio, baixo e meio */
 const ONDA = ["", "md:translate-y-16 xl:translate-y-20", "xl:translate-y-32", "md:translate-y-16 xl:translate-y-12"];
+
+/**
+ * O cartão sobe e aparece quando entra na tela, como as coberturas acima. A espera entre um e outro vale só
+ * do tablet em diante: no celular, quem desliza para o lado não espera. A onda fica no li, e a entrada
+ * aqui dentro, para uma não desfazer a outra.
+ */
+function Entrada({ ordem, children }: { ordem: number; children: ReactNode }) {
+  return (
+    <AoRolar className="h-full md:delay-(--atraso)" style={{ "--atraso": `${ordem * 120}ms` } as CSSProperties}>
+      {children}
+    </AoRolar>
+  );
+}
 
 function Cartao({ fundo, circulo, children }: { fundo: string; circulo: string; children: ReactNode }) {
   return (
