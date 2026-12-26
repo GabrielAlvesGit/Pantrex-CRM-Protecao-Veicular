@@ -9,9 +9,11 @@ import { entrarNaArea, regraDaNovaSenha, regraDeEntrar, type Entrada } from "@/a
 import { cotarPeloSite } from "@/application/cotacao";
 import { regraDoVeiculoDaFipe } from "@/application/pipelines";
 import { cancelarProtecao, desfazerTroca, trocarPlano, type Desistencia, type SemTroca } from "@/application/protecao";
+import { avisoDoCancelamento } from "@/domain/atendimento";
 import { DETALHE_DO_CANCELAMENTO, motivosDoCancelamento, type MotivoDoCancelamento } from "@/domain/cobranca";
 import { asaas } from "@/infrastructure/asaas";
 import { veiculoPelosCodigos } from "@/infrastructure/fipe";
+import { avisarCancelamento } from "@/infrastructure/supabase/atendimentos";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
 import { bancoDaProtecao } from "@/infrastructure/supabase/cobrancas";
 import {
@@ -123,6 +125,12 @@ export async function cancelarMinhaProtecao(numero: number, motivo: string, deta
       const semTexto: never = c.motivo;
       return semTexto;
     }
+    // RF53: o consultor fica sabendo por um atendimento de Cancelamento. Se o aviso falhar, o cancelamento já valeu
+    await avisarCancelamento(
+      conta.id,
+      r.data.numero,
+      avisoDoCancelamento({ motivo: r.data.motivo, detalhe: r.data.detalhe, vale_ate: c.vale_ate, reembolso: c.reembolso }),
+    ).catch((e: unknown) => console.error("Aviso do cancelamento ao consultor:", e instanceof Error ? e.message : e));
     refresh();
     if (c.reembolso) {
       return {
