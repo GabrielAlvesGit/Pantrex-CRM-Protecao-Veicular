@@ -3,9 +3,42 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { useAberturaFeita } from "./capa";
 import { PAGINAS } from "./paginas";
+
+// A área do cliente fica no Entrar, junto com o painel da equipe; o rodapé continua com todas as páginas
+const MENU = PAGINAS.filter(({ href }) => href !== "/conta");
+
+/** As duas portas de entrada: o cliente acompanha o pedido, e a equipe trabalha no painel */
+const ENTRADAS: { href: string; nome: string; icone: NomeDoIcone }[] = [
+  { href: "/conta", nome: "Área do cliente", icone: "cliente" },
+  { href: "/painel", nome: "Painel da equipe", icone: "usuarios" },
+];
+
+/** `grande`: no menu do celular, do tamanho dos outros itens para o dedo */
+function OpcoesDeEntrar({ aoEscolher, grande = false }: { aoEscolher: () => void; grande?: boolean }) {
+  return (
+    <ul className="space-y-0.5">
+      {ENTRADAS.map(({ href, nome, icone }) => (
+        <li key={href}>
+          <Link
+            href={href}
+            prefetch={false}
+            onClick={aoEscolher}
+            className={`suave flex items-center gap-2.5 rounded-lg px-2.5 font-semibold text-noite hover:bg-ceu-claro focus-visible:bg-ceu-claro ${grande ? "min-h-12 text-base" : "min-h-11 text-sm"}`}
+          >
+            <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-nevoa text-indigo-forte ${grande ? "size-9" : "size-8"}`}>
+              <Icone nome={icone} className={grande ? "size-5" : "size-4"} />
+            </span>
+            {nome}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function ouvirRolagem(avisar: () => void) {
   window.addEventListener("scroll", avisar, { passive: true });
@@ -44,6 +77,29 @@ export function Cabecalho() {
   const solido = aberto || (rolou && !naCapa);
   useAberturaFeita();
 
+  // Entrar: abre ao passar o mouse e fecha ao sair dele; com clique, toque ou teclado, fica aberto até
+  // escolher, clicar fora, sair com o Tab ou apertar Esc
+  const [entrar, setEntrar] = useState<"mouse" | "fixo" | null>(null);
+  const caixa = useRef<HTMLDivElement>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  const saida = useRef<number | undefined>(undefined);
+  const fecharEntrar = () => {
+    window.clearTimeout(saida.current);
+    setEntrar(null);
+  };
+  useEffect(() => {
+    if (!entrar) return;
+    const fora = (e: PointerEvent) => {
+      if (!caixa.current?.contains(e.target as Node)) setEntrar(null);
+    };
+    document.addEventListener("pointerdown", fora);
+    return () => document.removeEventListener("pointerdown", fora);
+  }, [entrar]);
+  useEffect(() => {
+    const timer = saida;
+    return () => window.clearTimeout(timer.current);
+  }, []);
+
   return (
     <header
       data-solido={solido || undefined}
@@ -52,7 +108,13 @@ export function Cabecalho() {
       data-na-capa={(naCapa && !aberto) || undefined}
       data-descida={(capa && descida) || undefined}
       className="cabecalho group/cabecalho fixed inset-x-0 top-0 z-20 border-b border-transparent text-white data-capa:text-noite data-na-capa:absolute data-solido:border-linha data-solido:bg-papel data-solido:text-noite"
-      onKeyDown={(e) => e.key === "Escape" && setAberto(false)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        setAberto(false);
+        if (!entrar) return;
+        fecharEntrar();
+        botao.current?.focus();
+      }}
     >
       {/*
         O conteúdo aparece depois da abertura da capa. O efeito fica aqui, e não no header: o header troca de
@@ -67,12 +129,12 @@ export function Cabecalho() {
         </Link>
 
         {/*
-          O menu no centro, com a página atual sublinhada; o Entrar à direita, com a seta num círculo.
-          No início, o menu fica na faixa branca da capa: escuro, como na barra.
+          O menu no centro, com a página atual sublinhada; o Entrar à direita, com a seta num círculo, abre
+          as duas entradas. No início, o menu fica na faixa branca da capa: escuro, como na barra.
         */}
         <nav aria-label="Principal" className="hidden lg:block">
           <ul className="flex items-center gap-10">
-            {PAGINAS.map(({ href, nome }) => (
+            {MENU.map(({ href, nome }) => (
               <li key={href}>
                 <Link
                   href={href}
@@ -87,21 +149,53 @@ export function Cabecalho() {
         </nav>
 
         <div className="flex items-center justify-self-end">
-          <Link
-            href="/painel"
-            prefetch={false}
-            className="hidden min-h-11 items-center gap-3 rounded-full bg-papel py-1.5 pr-1.5 pl-5 font-semibold text-noite hover:bg-ceu-claro lg:flex group-data-capa/cabecalho:bg-noite group-data-capa/cabecalho:text-white group-data-capa/cabecalho:hover:bg-indigo-forte group-data-solido/cabecalho:bg-noite group-data-solido/cabecalho:text-white group-data-solido/cabecalho:hover:bg-indigo-forte"
+          <div
+            ref={caixa}
+            className="relative hidden lg:block"
+            onPointerEnter={(e) => {
+              if (e.pointerType !== "mouse") return;
+              window.clearTimeout(saida.current);
+              setEntrar((v) => v ?? "mouse");
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== "mouse") return;
+              window.clearTimeout(saida.current);
+              saida.current = window.setTimeout(() => setEntrar((v) => (v === "mouse" ? null : v)), 200);
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setEntrar((v) => (v === "mouse" ? v : null));
+            }}
           >
-            Entrar
-            <span
-              aria-hidden="true"
-              className="grid size-8 place-items-center rounded-full bg-noite text-white group-data-capa/cabecalho:bg-papel group-data-capa/cabecalho:text-noite group-data-solido/cabecalho:bg-papel group-data-solido/cabecalho:text-noite"
+            <button
+              ref={botao}
+              type="button"
+              aria-expanded={entrar !== null}
+              aria-controls="menu-entrar"
+              // Aberto pelo mouse, o clique fixa o menu; aberto pelo clique, o clique fecha
+              onClick={() => setEntrar((v) => (v === "fixo" ? null : "fixo"))}
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-full bg-papel py-1.5 pr-1.5 pl-5 font-semibold text-noite hover:bg-ceu-claro group-data-capa/cabecalho:bg-noite group-data-capa/cabecalho:text-white group-data-capa/cabecalho:hover:bg-indigo-forte group-data-solido/cabecalho:bg-noite group-data-solido/cabecalho:text-white group-data-solido/cabecalho:hover:bg-indigo-forte"
             >
-              <svg viewBox="0 0 24 24" className="size-4 fill-none stroke-current stroke-2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M7 17 17 7M9 7h8v8" />
-              </svg>
-            </span>
-          </Link>
+              Entrar
+              <span
+                aria-hidden="true"
+                className="grid size-8 place-items-center rounded-full bg-noite text-white group-data-capa/cabecalho:bg-papel group-data-capa/cabecalho:text-noite group-data-solido/cabecalho:bg-papel group-data-solido/cabecalho:text-noite"
+              >
+                {/* A seta de sempre; com as opções abertas, ela aponta para cima */}
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`size-4 fill-none stroke-current stroke-2 transition-[rotate] duration-(--duracao) ease-(--curva) motion-reduce:transition-none ${entrar ? "-rotate-45" : ""}`}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 17 17 7M9 7h8v8" />
+                </svg>
+              </span>
+            </button>
+            {/* O respiro de cima é parte do menu: o mouse passa do botão para as opções sem fechar */}
+            <div id="menu-entrar" hidden={entrar === null} className="absolute top-full right-0 z-30 w-56 pt-2">
+              <div className="rounded-2xl border border-linha bg-papel p-1.5 shadow-[0_16px_40px_rgb(22_25_41/0.16)]">
+                <OpcoesDeEntrar aoEscolher={fecharEntrar} />
+              </div>
+            </div>
+          </div>
           <button
             type="button"
             aria-expanded={aberto}
@@ -122,7 +216,7 @@ export function Cabecalho() {
       >
         <nav aria-label="Principal" className="overflow-hidden">
           <ul className="border-t border-linha px-6 py-3">
-            {PAGINAS.map(({ href, nome }) => (
+            {MENU.map(({ href, nome }) => (
               <li key={href}>
                 <Link
                   href={href}
@@ -134,10 +228,9 @@ export function Cabecalho() {
                 </Link>
               </li>
             ))}
-            <li className="border-t border-linha pt-4 pb-2">
-              <Link href="/painel" prefetch={false} className="flex min-h-11 items-center justify-center rounded-full bg-noite font-semibold text-white">
-                Entrar
-              </Link>
+            <li className="border-t border-linha pt-3 pb-1">
+              <p className="px-3 pt-1 pb-1 text-sm font-semibold text-grafite">Entrar</p>
+              <OpcoesDeEntrar grande aoEscolher={() => setAberto(false)} />
             </li>
           </ul>
         </nav>
