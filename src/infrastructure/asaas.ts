@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { Asaas, PagamentoDoAsaas } from "@/application/cobranca";
+import type { Asaas, CartaoDoPagamento, PagamentoDoAsaas } from "@/application/cobranca";
 import { reaisParaOAsaas } from "@/domain/cobranca";
 
 /** RF44. O teste usa só o sandbox: o endereço é fixo e a chave de produção é recusada. */
@@ -107,7 +107,11 @@ interface Pagamento {
   dueDate: string;
   status: string;
   invoiceUrl?: string | null;
+  /** No cartão: os 4 últimos números, a bandeira e, com a tokenização, o token */
+  creditCard?: { creditCardNumber?: string | null; creditCardBrand?: string | null; creditCardToken?: string | null } | null;
 }
+
+const FORMA_NO_ASAAS = { pix: "PIX", cartao: "CREDIT_CARD" } as const;
 
 export interface ChavePix {
   id: string;
@@ -151,21 +155,44 @@ export const asaas: Asaas = {
     return c.id;
   },
 
-  async criarPix({ cliente, valor_centavos, vencimento, descricao, referencia }) {
-    const p = await pedir<Pagamento>("POST", "/payments", {
+  async criarCobranca({ cliente, forma, valor_centavos, vencimento, descricao, referencia, volta }) {
+    // No cartão vai só o valor: o cliente digita o cartão na página do Asaas, e o número não passa por aqui
+    const corpo = {
       customer: cliente,
-      billingType: "PIX",
+      billingType: FORMA_NO_ASAAS[forma],
       value: reaisParaOAsaas(valor_centavos),
       dueDate: vencimento,
       description: descricao,
       externalReference: referencia,
-    });
+    };
+    if (volta) {
+      try {
+        const p = await pedir<Pagamento>("POST", "/payments", { ...corpo, callback: { successUrl: volta, autoRedirect: true } });
+        return { id: p.id, link: p.invoiceUrl ?? null };
+      } catch (e) {
+        // O Asaas só leva de volta a um site cadastrado na conta. Sem ele, a cobrança sai sem a volta
+        if (!(e instanceof ErroDoAsaas && e.status === 400)) throw e;
+        console.warn("Cobrança sem a volta para a proposta:", e.descricao);
+      }
+    }
+    const p = await pedir<Pagamento>("POST", "/payments", corpo);
     return { id: p.id, link: p.invoiceUrl ?? null };
   },
 
   async lerQrCode(pagamento) {
     const q = await pedir<{ encodedImage: string; payload: string }>("GET", `/payments/${encodeURIComponent(pagamento)}/pixQrCode`);
     return { copia_e_cola: q.payload, imagem: q.encodedImage };
+  },
+
+  async lerCartao(pagamento) {
+    const p = await pedir<Pagamento>("GET", `/payments/${encodeURIComponent(pagamento)}`);
+    const c = p.creditCard;
+    const cartao: CartaoDoPagamento = {
+      token: typeof c?.creditCardToken === "string" && /^[\w-]{8,200}$/.test(c.creditCardToken) ? c.creditCardToken : null,
+      bandeira: typeof c?.creditCardBrand === "string" && /^[A-Z_]{2,30}$/.test(c.creditCardBrand) ? c.creditCardBrand : null,
+      final: typeof c?.creditCardNumber === "string" && /^\d{4}$/.test(c.creditCardNumber) ? c.creditCardNumber : null,
+    };
+    return cartao;
   },
 
   async cancelar(pagamento) {
@@ -179,17 +206,28 @@ export const asaas: Asaas = {
     }
   },
 
-  async criarAssinatura({ cliente, valor_centavos, primeiro_vencimento, descricao, referencia }) {
-    const a = await pedir<{ id: string }>("POST", "/subscriptions", {
+  async criarAssinatura({ cliente, forma, valor_centavos, primeiro_vencimento, descricao, referencia, cartao }) {
+    const corpo = {
       customer: cliente,
-      billingType: "PIX",
+      billingType: FORMA_NO_ASAAS[forma],
       value: reaisParaOAsaas(valor_centavos),
       nextDueDate: primeiro_vencimento,
       cycle: "MONTHLY",
       description: descricao,
       externalReference: referencia,
-    });
-    return a.id;
+    };
+    if (cartao) {
+      try {
+        const a = await pedir<{ id: string }>("POST", "/subscriptions", { ...corpo, creditCardToken: cartao.token, remoteIp: cartao.ip });
+        return { id: a.id, automatica: true };
+      } catch (e) {
+        // O Asaas não aceitou cobrar o cartão sozinho: a assinatura sai sem ele, e cada mês chega com o link
+        if (!(e instanceof ErroDoAsaas && e.status === 400)) throw e;
+        console.warn("Mensalidade no cartão sem a cobrança automática:", e.descricao);
+      }
+    }
+    const a = await pedir<{ id: string }>("POST", "/subscriptions", corpo);
+    return { id: a.id, automatica: false };
   },
 
   async pagamentosDaAssinatura(assinatura) {
@@ -197,8 +235,24 @@ export const asaas: Asaas = {
     return lista.data.map(paraOSistema);
   },
 
+  async mudarValorDaAssinatura(assinatura, valor_centavos, descricao) {
+    await pedir("PUT", `/subscriptions/${encodeURIComponent(assinatura)}`, {
+      value: reaisParaOAsaas(valor_centavos),
+      description: descricao,
+      // As mensalidades já criadas e ainda não pagas também mudam
+      updatePendingPayments: true,
+    });
+  },
+
   async apagarAssinatura(assinatura) {
-    await pedir("DELETE", `/subscriptions/${encodeURIComponent(assinatura)}`);
+    const caminho = `/subscriptions/${encodeURIComponent(assinatura)}`;
+    try {
+      await pedir("DELETE", caminho);
+    } catch (e) {
+      // Já apagada, por uma tentativa anterior ou no painel do Asaas: o que se queria já aconteceu
+      if (e instanceof ErroDoAsaas && (e.status === 404 || (e.status === 400 && (await jaApagada(caminho))))) return;
+      throw e;
+    }
   },
 };
 
@@ -218,6 +272,9 @@ const EVENTOS = [
   "PAYMENT_OVERDUE",
   "PAYMENT_DELETED",
   "PAYMENT_REFUNDED",
+  // RF48: o cartão que não passou, para o vendedor saber que o cliente tentou
+  "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED",
+  "PAYMENT_REPROVED_BY_RISK_ANALYSIS",
 ];
 
 /** Liga o aviso de pagamento, ou atualiza o que já existe com este endereço (e o token da chave atual) */

@@ -195,8 +195,17 @@ function Conteudo({ negociacao, cliente, etapa, aoFechar, aoMoverSemPix, acoes }
       </fieldset>
       {preparo.pendente && (
         <p className="text-sm text-grafite">
-          Já há um Pix de {reais(preparo.pendente.valor_centavos)} do plano {preparo.pendente.plano_nome}, que vence em {dataBr(preparo.pendente.vencimento)}.
-          {" "}No mesmo plano, ele é reaproveitado; em outro, é cancelado.
+          {preparo.pendente.forma === "cartao" ? (
+            <>
+              O cliente escolheu pagar no cartão: {reais(preparo.pendente.valor_centavos)} do plano {preparo.pendente.plano_nome}, até{" "}
+              {dataBr(preparo.pendente.vencimento)}. Gerar o Pix cancela a cobrança no cartão.
+            </>
+          ) : (
+            <>
+              Já há um Pix de {reais(preparo.pendente.valor_centavos)} do plano {preparo.pendente.plano_nome}, que vence em {dataBr(preparo.pendente.vencimento)}.
+              {" "}No mesmo plano, ele é reaproveitado; em outro, é cancelado.
+            </>
+          )}
         </p>
       )}
       {preparo.pedeCpf && (

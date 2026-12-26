@@ -1,4 +1,4 @@
-import { mesQueVem, primeiraCobranca, vencimentoDoPix, type Cobranca } from "@/domain/cobranca";
+import { mesQueVem, primeiraCobranca, vencimentoDoPix, type Cobranca, type FormaDePagamento } from "@/domain/cobranca";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import { hojeEmSaoPaulo } from "@/lib/formato";
 
@@ -12,12 +12,47 @@ export interface Asaas {
   criarCliente(c: { nome: string; cpf: string; referencia: string }): Promise<string>;
   /** Uma tentativa anterior criou o cliente com outro CPF: fica o último informado */
   trocarCpf(cliente: string, cpf: string): Promise<void>;
-  criarPix(p: { cliente: string; valor_centavos: number; vencimento: string; descricao: string; referencia: string }): Promise<{ id: string; link: string | null }>;
+  /**
+   * A cobrança da venda. No cartão, sem os dados do cartão: o cliente digita na página segura do
+   * Asaas (o link). "volta": para onde o Asaas leva o cliente depois de pagar.
+   */
+  criarCobranca(p: {
+    cliente: string;
+    forma: FormaDePagamento;
+    valor_centavos: number;
+    vencimento: string;
+    descricao: string;
+    referencia: string;
+    volta: string | null;
+  }): Promise<{ id: string; link: string | null }>;
   lerQrCode(pagamento: string): Promise<{ copia_e_cola: string; imagem: string }>;
+  /** O cartão com que a cobrança foi paga. O token serve só para o Asaas cobrar o mesmo cartão: nunca é gravado */
+  lerCartao(pagamento: string): Promise<CartaoDoPagamento>;
   cancelar(pagamento: string): Promise<void>;
-  criarAssinatura(a: { cliente: string; valor_centavos: number; primeiro_vencimento: string; descricao: string; referencia: string }): Promise<string>;
+  /**
+   * A mensalidade de todo mês. No cartão, com o token e o IP de quem pagou, o Asaas cobra o cartão
+   * sozinho; se ele não aceitar, a assinatura sai sem o cartão e cada mês chega com o link.
+   */
+  criarAssinatura(a: {
+    cliente: string;
+    forma: FormaDePagamento;
+    valor_centavos: number;
+    primeiro_vencimento: string;
+    descricao: string;
+    referencia: string;
+    cartao: { token: string; ip: string } | null;
+  }): Promise<{ id: string; automatica: boolean }>;
   pagamentosDaAssinatura(assinatura: string): Promise<PagamentoDoAsaas[]>;
+  /** RF50. O valor novo vale nas mensalidades que esperam pagamento e nas próximas */
+  mudarValorDaAssinatura(assinatura: string, valor_centavos: number, descricao: string): Promise<void>;
+  /** Já apagada conta como apagada: quem pede de novo quer o mesmo */
   apagarAssinatura(assinatura: string): Promise<void>;
+}
+
+export interface CartaoDoPagamento {
+  token: string | null;
+  bandeira: string | null;
+  final: string | null;
 }
 
 /** Uma cobrança como o Asaas descreve: o valor vem em reais, e quem converte é o banco */
@@ -29,9 +64,10 @@ export interface PagamentoDoAsaas {
   invoiceUrl: string | null;
 }
 
-export interface PixParaGravar {
+export interface CobrancaParaGravar {
   negociacao_id: string;
   cotacao_id: string;
+  forma: FormaDePagamento;
   plano: string;
   plano_nome: string;
   mensalidade_centavos: number;
@@ -39,9 +75,12 @@ export interface PixParaGravar {
   asaas_cliente: string;
   valor_centavos: number;
   vencimento: string;
-  pix_copia_e_cola: string;
-  pix_imagem: string;
+  /** Só no Pix */
+  pix_copia_e_cola: string | null;
+  pix_imagem: string | null;
   link: string | null;
+  /** Só no cartão: o IP de quem pediu, que o Asaas pede para cobrar o cartão todo mês */
+  ip: string | null;
   autor: string | null;
   avancar: boolean;
 }
@@ -50,51 +89,70 @@ export interface VendaParaProgramar {
   numero: number;
   asaas_cliente: string | null;
   programada: boolean;
-  /** O Pix pago da venda, se houver */
-  pago: { plano_nome: string; mensalidade_centavos: number; paga_em: string } | null;
+  /** A primeira cobrança paga da venda, se houver */
+  pago: {
+    asaas_id: string;
+    forma: FormaDePagamento;
+    plano: string;
+    plano_nome: string;
+    cotacao_id: string;
+    mensalidade_centavos: number;
+    paga_em: string;
+  } | null;
+  /** No cartão: o IP de quem pagou. Sai do banco quando a mensalidade é programada */
+  ip: string | null;
 }
 
 /**
- * Por que o banco não gravou o Pix, conferido com a negociação travada. repetido: outro pedido gravou
- * um Pix pendente no mesmo instante. ja_pago: a venda foi paga. antiga: chegou uma cotação mais nova.
+ * Por que o banco não gravou a cobrança, conferida com a negociação travada. repetido: outro pedido
+ * gravou uma pendente no mesmo instante. ja_pago: a venda foi paga. antiga: chegou uma cotação mais nova.
  */
-export type PixRecusado = "repetido" | "ja_pago" | "antiga";
+export type CobrancaRecusada = "repetido" | "ja_pago" | "antiga";
 
 /** O que o sistema grava. A implementação chama as funções do banco com a chave do servidor. */
 export interface BancoDeCobrancas {
-  /** Os Pix da venda (as primeiras cobranças), do mais novo para o mais antigo */
+  /** As cobranças da venda (as primeiras, no Pix ou no cartão), da mais nova para a mais antiga */
   pixDaNegociacao(negociacao: string): Promise<Cobranca[]>;
-  /** A cotação mais recente da negociação, a única que gera Pix */
+  /** A cotação mais recente da negociação, a única que gera cobrança */
   ultimaCotacao(negociacao: string): Promise<string | null>;
-  /** O id do Pix gravado, ou por que o banco recusou */
-  registrarPix(p: PixParaGravar): Promise<{ id: string } | { recusa: PixRecusado }>;
+  /** O id da cobrança gravada, ou por que o banco recusou */
+  registrarCobranca(p: CobrancaParaGravar): Promise<{ id: string } | { recusa: CobrancaRecusada }>;
   cancelarNoBanco(asaasId: string, autor: string | null): Promise<void>;
   vendaParaProgramar(negociacao: string): Promise<VendaParaProgramar | null>;
   /** false: a mensalidade já estava programada */
   registrarAssinatura(p: {
     negociacao_id: string;
     asaas_id: string;
+    forma: FormaDePagamento;
+    plano: string;
     plano_nome: string;
+    cotacao_id: string;
     valor_centavos: number;
     primeiro_vencimento: string;
+    cartao_bandeira: string | null;
+    cartao_final: string | null;
+    automatica: boolean;
     pagamentos: PagamentoDoAsaas[];
   }): Promise<boolean>;
 }
 
-export type PixPronto = Pick<
+export type CobrancaPronta = Pick<
   Cobranca,
-  "id" | "plano" | "plano_nome" | "valor_centavos" | "mensalidade_centavos" | "vencimento" | "pix_copia_e_cola" | "pix_imagem" | "link"
+  "id" | "forma" | "plano" | "plano_nome" | "valor_centavos" | "mensalidade_centavos" | "vencimento" | "pix_copia_e_cola" | "pix_imagem" | "link"
 >;
 
-/** Por que o Pix não saiu. Cada tela explica com as palavras de quem está lá. */
-export type SemPix = "sem_plano" | "antiga" | "vencida" | "ja_pago" | "precisa_cpf" | "sem_qr";
+/**
+ * Por que a cobrança não saiu. Cada tela explica com as palavras de quem está lá. sem_qr: o Asaas
+ * não mandou o QR Code do Pix. sem_link: não mandou a página para pagar com o cartão.
+ */
+export type SemCobranca = "sem_plano" | "antiga" | "vencida" | "ja_pago" | "precisa_cpf" | "sem_qr" | "sem_link";
 
-export type ResultadoDoPix = { situacao: "gerado"; pix: PixPronto; novo: boolean } | { situacao: "erro"; motivo: SemPix };
+export type ResultadoDaCobranca = { situacao: "gerada"; cobranca: CobrancaPronta; nova: boolean } | { situacao: "erro"; motivo: SemCobranca };
 
-/** Os Pix da venda que ainda dá para pagar: o vencido também, até sair do Asaas */
+/** As cobranças da venda que ainda dá para pagar: a vencida também, até sair do Asaas */
 const emAberto = (c: Cobranca) => c.status === "pendente" || c.status === "vencida";
 
-/** Tira do Asaas e do banco os Pix da lista. Um que não sai trava o resto: nada de dois Pix valendo. */
+/** Tira do Asaas e do banco as cobranças da lista. Uma que não sai trava o resto: nada de duas valendo. */
 async function cancelarTodos(deps: { asaas: Asaas; banco: BancoDeCobrancas }, pixes: Cobranca[], autor: string | null) {
   for (const c of pixes) {
     await deps.asaas.cancelar(c.asaas_id);
@@ -103,32 +161,37 @@ async function cancelarTodos(deps: { asaas: Asaas; banco: BancoDeCobrancas }, pi
 }
 
 /**
- * RF44. A primeira cobrança: a adesão e a 1ª mensalidade do plano escolhido, tiradas do retrato da
- * cotação aqui no servidor. Quem pede manda só o plano e, sem cliente no Asaas ainda, o CPF.
- * O Pix pendente do mesmo plano é reaproveitado; qualquer outro em aberto sai antes do novo, para
- * o cliente não pagar dois.
+ * RF44 e RF48. A primeira cobrança: a adesão e a 1ª mensalidade do plano escolhido, tiradas do
+ * retrato da cotação aqui no servidor, no Pix ou no cartão. Quem pede manda só o plano, a forma e,
+ * sem cliente no Asaas ainda, o CPF. A pendente do mesmo plano e da mesma forma é reaproveitada;
+ * qualquer outra em aberto sai antes da nova, para o cliente não pagar duas.
  */
-export async function gerarPix(
+export async function gerarCobranca(
   deps: { asaas: Asaas; banco: BancoDeCobrancas },
   pedido: {
     negociacao: Pick<Negociacao, "id" | "numero" | "cliente_nome"> & { asaas_cliente: string | null };
     cotacao: Pick<Cotacao, "id" | "status" | "retrato">;
-    /** Só a cotação mais recente da negociação gera Pix: uma antiga pode ter outro preço */
+    /** Só a cotação mais recente da negociação gera cobrança: uma antiga pode ter outro preço */
     ultima: boolean;
     plano: string;
+    forma: FormaDePagamento;
     /** Só os números, já conferidos */
     cpf: string | null;
     hoje: string;
     /** Quem gerou no painel. Null: o cliente, pela proposta */
     autor: string | null;
-    /** Levar a negociação para a etapa do Pix da pipeline dela */
+    /** Levar a negociação para a etapa de cobrança da pipeline dela */
     avancar: boolean;
+    /** No cartão: o IP de quem pediu (o cliente, na proposta) */
+    ip: string | null;
+    /** No cartão: para onde o Asaas leva o cliente depois de pagar */
+    volta: string | null;
   },
-): Promise<ResultadoDoPix> {
+): Promise<ResultadoDaCobranca> {
   const { asaas, banco } = deps;
-  const { negociacao, cotacao, plano, cpf, hoje, autor } = pedido;
+  const { negociacao, cotacao, plano, forma, cpf, hoje, autor } = pedido;
   const resultado = cotacao.retrato.resultado;
-  const erro = (motivo: SemPix): ResultadoDoPix => ({ situacao: "erro", motivo });
+  const erro = (motivo: SemCobranca): ResultadoDaCobranca => ({ situacao: "erro", motivo });
 
   if (cotacao.status !== "ok" || resultado.status !== "ok") return erro("sem_plano");
   if (!pedido.ultima) return erro("antiga");
@@ -138,17 +201,19 @@ export async function gerarPix(
 
   const existentes = await banco.pixDaNegociacao(negociacao.id);
   if (existentes.some((c) => c.status === "paga")) return erro("ja_pago");
-  // Sem cliente no Asaas, o CPF vem antes de qualquer mudança: nenhum Pix sai sem outro no lugar
+  // Sem cliente no Asaas, o CPF vem antes de qualquer mudança: nenhuma cobrança sai sem outra no lugar
   if (!negociacao.asaas_cliente && !cpf) return erro("precisa_cpf");
-  const abertos = existentes.filter(emAberto);
-  const igual = abertos.find((c) => c.status === "pendente" && c.plano === plano && c.cotacao_id === cotacao.id && c.vencimento >= hoje);
-  // Outro plano, outra cotação, o prazo passou ou o Pix venceu: os anteriores saem antes do novo
-  await cancelarTodos(deps, abertos.filter((c) => c !== igual), autor);
-  if (igual) return { situacao: "gerado", pix: igual, novo: false };
+  const abertas = existentes.filter(emAberto);
+  const igual = abertas.find(
+    (c) => c.status === "pendente" && c.plano === plano && c.forma === forma && c.cotacao_id === cotacao.id && c.vencimento >= hoje,
+  );
+  // Outro plano, outra forma, outra cotação, o prazo passou ou a cobrança venceu: as anteriores saem antes
+  await cancelarTodos(deps, abertas.filter((c) => c !== igual), autor);
+  if (igual) return { situacao: "gerada", cobranca: igual, nova: false };
 
   let cliente = negociacao.asaas_cliente;
   if (!cliente && cpf) {
-    // Um cliente no Asaas por negociação. Achado pelo CPF, o Pix iria para o cadastro de outra pessoa
+    // Um cliente no Asaas por negociação. Achado pelo CPF, a cobrança iria para o cadastro de outra pessoa
     const achado = await asaas.acharCliente(negociacao.id);
     if (achado && achado.cpf !== cpf) await asaas.trocarCpf(achado.id, cpf);
     cliente = achado?.id ?? (await asaas.criarCliente({ nome: negociacao.cliente_nome, cpf, referencia: negociacao.id }));
@@ -156,57 +221,74 @@ export async function gerarPix(
   if (!cliente) return erro("precisa_cpf");
 
   const vencimento = vencimentoDoPix(hoje, resultado.valida_ate);
-  const criado = await asaas.criarPix({
+  const criada = await asaas.criarCobranca({
     cliente,
+    forma,
     valor_centavos: conta.total_centavos,
     vencimento,
     descricao: `Pantrex, plano ${conta.plano_nome}: adesão e 1ª mensalidade (pedido ${negociacao.numero})`,
     referencia: negociacao.id,
+    volta: forma === "cartao" ? pedido.volta : null,
   });
 
   // Daqui em diante, se algo falhar, a cobrança criada no Asaas é desfeita
-  const desfazer = () => asaas.cancelar(criado.id).catch(() => {});
-  let qr: { copia_e_cola: string; imagem: string };
-  try {
-    qr = await asaas.lerQrCode(criado.id);
-  } catch {
+  const desfazer = () => asaas.cancelar(criada.id).catch(() => {});
+  let qr: { copia_e_cola: string; imagem: string } | null = null;
+  if (forma === "pix") {
+    try {
+      qr = await asaas.lerQrCode(criada.id);
+    } catch {
+      await desfazer();
+      return erro("sem_qr");
+    }
+  } else if (!criada.link) {
+    // Sem a página do Asaas, não há onde digitar o cartão
     await desfazer();
-    return erro("sem_qr");
+    return erro("sem_link");
   }
 
-  const pix: PixParaGravar = {
+  const gravar: CobrancaParaGravar = {
     negociacao_id: negociacao.id,
     cotacao_id: cotacao.id,
+    forma,
     plano: conta.plano,
     plano_nome: conta.plano_nome,
     mensalidade_centavos: conta.mensalidade_centavos,
-    asaas_id: criado.id,
+    asaas_id: criada.id,
     asaas_cliente: cliente,
     valor_centavos: conta.total_centavos,
     vencimento,
-    pix_copia_e_cola: qr.copia_e_cola,
-    pix_imagem: qr.imagem,
-    link: criado.link,
+    pix_copia_e_cola: qr?.copia_e_cola ?? null,
+    pix_imagem: qr?.imagem ?? null,
+    link: criada.link,
+    ip: forma === "cartao" ? pedido.ip : null,
     autor,
     avancar: pedido.avancar,
   };
-  let gravado: Awaited<ReturnType<BancoDeCobrancas["registrarPix"]>>;
+  let gravado: Awaited<ReturnType<BancoDeCobrancas["registrarCobranca"]>>;
   try {
-    gravado = await banco.registrarPix(pix);
+    gravado = await banco.registrarCobranca(gravar);
   } catch (e) {
     await desfazer();
     throw e;
   }
-  if ("id" in gravado) return { situacao: "gerado", pix: { id: gravado.id, ...pix }, novo: true };
+  if ("id" in gravado) {
+    const { plano: p, plano_nome, valor_centavos, mensalidade_centavos, pix_copia_e_cola, pix_imagem, link } = gravar;
+    return {
+      situacao: "gerada",
+      cobranca: { id: gravado.id, forma, plano: p, plano_nome, valor_centavos, mensalidade_centavos, vencimento, pix_copia_e_cola, pix_imagem, link },
+      nova: true,
+    };
+  }
 
   // O banco não gravou: a cobrança deste pedido sai do Asaas
   await desfazer();
   // Entre a leitura e a gravação, a venda foi paga ou chegou uma cotação mais nova
   if (gravado.recusa !== "repetido") return erro(gravado.recusa);
-  // Outro pedido chegou antes: fica o Pix dele
-  const outro = (await banco.pixDaNegociacao(negociacao.id)).find((c) => c.status === "pendente");
-  if (!outro) throw new Error("banco: o Pix pendente sumiu entre duas leituras");
-  return { situacao: "gerado", pix: outro, novo: false };
+  // Outro pedido chegou antes: fica a cobrança dele
+  const outra = (await banco.pixDaNegociacao(negociacao.id)).find((c) => c.status === "pendente");
+  if (!outra) throw new Error("banco: a cobrança pendente sumiu entre duas leituras");
+  return { situacao: "gerada", cobranca: outra, nova: false };
 }
 
 /**
@@ -227,9 +309,9 @@ export async function cancelarPixDeOutraCotacao(
 export type Programacao = "programada" | "ja_estava" | "sem_pagamento";
 
 /**
- * RF44. Depois do primeiro pagamento, a mensalidade passa a ser cobrada pelo Asaas: Pix todo mês,
- * no mesmo dia do pagamento. Roda depois do aviso de pago e pelo botão da negociação, se o Asaas
- * estava fora do ar na hora; duas chamadas juntas deixam uma assinatura só.
+ * RF44 e RF48. Depois do primeiro pagamento, a mensalidade passa a ser cobrada pelo Asaas, no mesmo
+ * dia do pagamento: Pix todo mês, ou o mesmo cartão. Roda depois do aviso de pago e pelo botão da
+ * negociação, se o Asaas estava fora do ar na hora; duas chamadas juntas deixam uma assinatura só.
  */
 export async function programarMensalidade(deps: { asaas: Asaas; banco: BancoDeCobrancas }, negociacao: string): Promise<Programacao> {
   const { asaas, banco } = deps;
@@ -237,34 +319,45 @@ export async function programarMensalidade(deps: { asaas: Asaas; banco: BancoDeC
   if (!venda?.pago || !venda.asaas_cliente) return "sem_pagamento";
   if (venda.programada) return "ja_estava";
 
-  const { plano_nome, mensalidade_centavos, paga_em } = venda.pago;
+  const { asaas_id, forma, plano, plano_nome, cotacao_id, mensalidade_centavos, paga_em } = venda.pago;
   const primeiro = mesQueVem(hojeEmSaoPaulo(new Date(paga_em)));
+  // No cartão, o Asaas diz qual foi (para a tela) e devolve o token, que só passa por aqui
+  const vazio: CartaoDoPagamento = { token: null, bandeira: null, final: null };
+  const cartao = forma === "cartao" ? await asaas.lerCartao(asaas_id).catch(() => vazio) : vazio;
   const assinatura = await asaas.criarAssinatura({
     cliente: venda.asaas_cliente,
+    forma,
     valor_centavos: mensalidade_centavos,
     primeiro_vencimento: primeiro,
     descricao: `Pantrex, mensalidade do plano ${plano_nome} (pedido ${venda.numero})`,
     referencia: negociacao,
+    cartao: cartao.token && venda.ip ? { token: cartao.token, ip: venda.ip } : null,
   });
   // As cobranças que o Asaas já criou entram agora; as próximas chegam pelos avisos
-  const pagamentos = await asaas.pagamentosDaAssinatura(assinatura).catch(() => []);
+  const pagamentos = await asaas.pagamentosDaAssinatura(assinatura.id).catch(() => []);
 
   let gravada: boolean;
   try {
     gravada = await banco.registrarAssinatura({
       negociacao_id: negociacao,
-      asaas_id: assinatura,
+      asaas_id: assinatura.id,
+      forma,
+      plano,
       plano_nome,
+      cotacao_id,
       valor_centavos: mensalidade_centavos,
       primeiro_vencimento: primeiro,
+      cartao_bandeira: cartao.bandeira,
+      cartao_final: cartao.final,
+      automatica: assinatura.automatica,
       pagamentos,
     });
   } catch (e) {
-    await asaas.apagarAssinatura(assinatura).catch(() => {});
+    await asaas.apagarAssinatura(assinatura.id).catch(() => {});
     throw e;
   }
   if (!gravada) {
-    await asaas.apagarAssinatura(assinatura).catch(() => {});
+    await asaas.apagarAssinatura(assinatura.id).catch(() => {});
     return "ja_estava";
   }
   return "programada";

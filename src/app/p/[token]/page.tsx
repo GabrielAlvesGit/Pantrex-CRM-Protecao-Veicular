@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
-import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
+import { noMeioDaFrase, pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
@@ -12,7 +12,7 @@ import { lerCotacaoPeloToken } from "@/infrastructure/supabase/repositorios";
 import { celularBr, dataBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
 import { ContaDoPlano, Servicos } from "./plano";
 import { BotaoDeImprimir, MarcarVisualizacao } from "./interacoes";
-import { AcompanharPagamento, CopiarCodigo, QueroEstePlano } from "./pix";
+import { AcompanharPagamento, CopiarCodigo, QueroEstePlano, TrocarForma } from "./pix";
 
 const lerProposta = cache(lerCotacaoPeloToken);
 
@@ -41,22 +41,25 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
   const outros = resultado.planos.filter((p) => p !== escolhido);
   const primeiroNome = vendedor.nome.split(" ")[0];
 
-  // RF44: o Pix desta proposta. Só a mais recente da negociação, ainda válida, pode ser paga
+  // RF44 e RF48: a cobrança desta proposta, no Pix ou no cartão. Só a mais recente da negociação,
+  // ainda válida, pode ser paga
   const [cobrancas, ultima, negociacao] = await Promise.all([
     bancoDeCobrancas.pixDaNegociacao(proposta.negociacao_id),
     ehACotacaoMaisRecente(proposta.negociacao_id, proposta.id),
     lerNegociacaoDaProposta(proposta.negociacao_id),
   ]);
   const paga = pixQueFechou(cobrancas);
-  // Pago por um Pix que já não valia: o vendedor confere antes de confirmar o plano
+  // Pago por uma cobrança que já não valia: o vendedor confere antes de confirmar o plano
   const aConferir = paga ? undefined : pagosAConferir(cobrancas)[0];
   const recebido = paga ?? aConferir;
   const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
   // Sem o Asaas ligado, o botão só daria erro: a proposta fica como era, com o WhatsApp
   const podePagar = !recebido && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
-  const areaDoPix = (p: PlanoCotado, principal: boolean) => {
+  const areaDoPagamento = (p: PlanoCotado, principal: boolean) => {
     if (!podePagar) return null;
-    if (pendente?.plano === p.plano) return <PagueComPix pix={pendente} />;
+    if (pendente?.plano === p.plano) {
+      return pendente.forma === "cartao" ? <PagueComCartao cobranca={pendente} token={token} /> : <PagueComPix pix={pendente} token={token} />;
+    }
     const conta = primeiraCobranca(resultado, p.plano);
     if (!conta) return null;
     const trocaDe = pendente ? pendente.plano_nome : null;
@@ -66,7 +69,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
   const conversa = linkDoWhatsapp(
     vendedor.whatsapp,
     recebido
-      ? `Olá, ${primeiroNome}! Paguei o Pix da proposta ${numero} da Pantrex.`
+      ? `Olá, ${primeiroNome}! Paguei a proposta ${numero} da Pantrex.`
       : vencida
         ? `Olá, ${primeiroNome}! A minha proposta ${numero} da Pantrex venceu. Pode fazer uma nova?`
         : `Olá, ${primeiroNome}! Vi a proposta ${numero} da Pantrex${escolhido ? ` e quero seguir com o plano ${escolhido.nome}` : " e quero conversar sobre os planos"}.`,
@@ -90,7 +93,15 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
               <p className="flex items-center gap-2 font-semibold">
                 <Icone nome="visto" /> Pagamento recebido{paga.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}`}
               </p>
-              <p>Plano {paga.plano_nome} contratado. O {primeiroNome} vai falar com você sobre os próximos passos.</p>
+              <p>
+                Plano {paga.plano_nome} contratado, pago {noMeioDaFrase(paga)}. O {primeiroNome} vai
+                falar com você sobre os próximos passos.
+              </p>
+              {paga.comprovante && (
+                <a href={paga.comprovante} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-4 print:hidden">
+                  <Icone nome="recibo" className="size-4" /> Ver o comprovante
+                </a>
+              )}
             </div>
           ) : aConferir ? (
             <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
@@ -138,7 +149,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
                 <ContaDoPlano plano={escolhido} />
                 <Pagamentos plano={escolhido} participacao={resultado.participacao} rastreador={resultado.cobra_rastreador} />
               </div>
-              {podePagar && <div className="mt-6">{areaDoPix(escolhido, true)}</div>}
+              {podePagar && <div className="mt-6">{areaDoPagamento(escolhido, true)}</div>}
               <h3 className="mt-10 text-xl font-bold">O que está incluído</h3>
               <Servicos itens={escolhido.servicos} />
             </section>
@@ -171,7 +182,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
                       <Servicos itens={p.servicos} umaColuna={outros.length > 1} />
                     </details>
                     <p className="mt-4 hidden text-sm print:block">Inclui: {p.servicos.join("; ")}.</p>
-                    {podePagar && <div className="mt-5">{areaDoPix(p, false)}</div>}
+                    {podePagar && <div className="mt-5">{areaDoPagamento(p, false)}</div>}
                   </li>
                 ))}
               </ul>
@@ -210,7 +221,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
 }
 
 /** RF44. O Pix gerado para o plano, no lugar do botão. A página confere sozinha quando ele é pago. */
-function PagueComPix({ pix }: { pix: Cobranca }) {
+function PagueComPix({ pix, token }: { pix: Cobranca; token: string }) {
   return (
     <section id="pix" aria-labelledby="titulo-pix" className="rounded-cartao border-2 border-indigo p-5 md:p-6 print:hidden">
       <h3 id="titulo-pix" className="flex items-center gap-2 text-xl font-bold">
@@ -242,6 +253,45 @@ function PagueComPix({ pix }: { pix: Cobranca }) {
         </div>
       </div>
       <p className="mt-5 text-sm text-grafite">Assim que o pagamento cair, esta página mostra a confirmação. Não precisa mandar comprovante.</p>
+      {pix.plano && (
+        <div className="mt-3 border-t border-linha pt-3">
+          <TrocarForma token={token} plano={pix.plano} para="cartao" />
+        </div>
+      )}
+      <AcompanharPagamento />
+    </section>
+  );
+}
+
+/**
+ * RF48. A cobrança no cartão, no lugar do botão. O cliente digita o cartão na página segura do
+ * Asaas, que o traz de volta para cá depois de pagar; a página confere sozinha quando é aprovado.
+ */
+function PagueComCartao({ cobranca, token }: { cobranca: Cobranca; token: string }) {
+  return (
+    <section id="cartao" aria-labelledby="titulo-cartao" className="rounded-cartao border-2 border-indigo p-5 md:p-6 print:hidden">
+      <h3 id="titulo-cartao" className="flex items-center gap-2 text-xl font-bold">
+        <Icone nome="cartao" className="size-6 text-indigo" /> Pague no cartão
+      </h3>
+      <p className="mt-1">
+        <strong className="dinheiro">{reais(cobranca.valor_centavos)}</strong>, a adesão e a 1ª mensalidade do plano {cobranca.plano_nome}. Dá
+        para pagar até <strong className="dinheiro">{dataBr(cobranca.vencimento)}</strong>.
+      </p>
+      <p className="mt-3 text-grafite">Você digita os dados na página segura do Asaas. A Pantrex não vê nem guarda o número do cartão.</p>
+      {cobranca.link && (
+        <a
+          href={cobranca.link}
+          className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-sol px-6 font-semibold text-noite hover:bg-sol-claro"
+        >
+          <Icone nome="cartao" /> Digitar os dados do cartão
+        </a>
+      )}
+      <p className="mt-5 text-sm text-grafite">Assim que o cartão for aprovado, esta página mostra a confirmação. Não precisa mandar comprovante.</p>
+      {cobranca.plano && (
+        <div className="mt-3 border-t border-linha pt-3">
+          <TrocarForma token={token} plano={cobranca.plano} para="pix" />
+        </div>
+      )}
       <AcompanharPagamento />
     </section>
   );

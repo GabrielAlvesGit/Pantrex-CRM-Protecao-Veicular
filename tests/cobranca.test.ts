@@ -2,14 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   contarPagamento,
   diasDeAtraso,
+  ehMotivoDoCancelamento,
   lerCpf,
   lerPagamentoDoHistorico,
   mesQueVem,
+  motivosDoCancelamento,
+  noMeioDaFrase,
+  nomeDaForma,
+  nomeDoCartao,
   pagosAConferir,
   pixQueFechou,
   primeiraCobranca,
   reaisParaOAsaas,
   seloDoPagamento,
+  valeAteSeCancelar,
   vencimentoDoPix,
 } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
@@ -227,7 +233,7 @@ describe("o pagamento no histórico", () => {
       "Pix de R$ 548,05 gerado no painel, plano Essencial",
     );
     expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 54805}')).toBe("Pagamento de R$ 548,05 recebido pelo Pix");
-    expect(conta('{"acao": "pago", "tipo": "mensalidade", "valor": 24805}')).toBe("Mensalidade de R$ 248,05 paga");
+    expect(conta('{"acao": "pago", "tipo": "mensalidade", "valor": 24805}')).toBe("Mensalidade de R$ 248,05 paga pelo Pix");
     expect(conta('{"acao": "pago", "tipo": "primeira", "valor": 61990, "conferir": "dobro"}')).toBe(
       "Chegou outro pagamento de R$ 619,90 pelo Pix, com a venda já paga",
     );
@@ -253,5 +259,83 @@ describe("o pagamento no histórico", () => {
       "Entrou na inadimplência: mensalidade de R$ 248,05 do pedido 14 venceu em 25/01/2027",
     );
     expect(conta('{"acao": "regularizado", "valor": 24810}')).toBe("Mensalidades em dia de novo");
+  });
+
+  it("no cartão, diz a bandeira e o final quando o Asaas contou, e nunca mais do que isso (RF48)", () => {
+    const conta = (detalhe: string, porAlguem = false) =>
+      contarPagamento(lerPagamentoDoHistorico(detalhe)!, porAlguem, reais, dataBr).replaceAll("\u00a0", " ");
+    expect(conta('{"acao": "gerado", "tipo": "primeira", "forma": "cartao", "valor": 54805, "plano": "Essencial", "vencimento": "2026-12-27"}')).toBe(
+      "Cobrança no cartão de R$ 548,05 gerada pelo cliente, na proposta, plano Essencial. Vence em 27/12/2026",
+    );
+    expect(conta('{"acao": "pago", "tipo": "primeira", "forma": "cartao", "valor": 54805, "cartao": "VISA", "final": "2220"}')).toBe(
+      "Pagamento de R$ 548,05 recebido no cartão Visa final 2220",
+    );
+    expect(conta('{"acao": "pago", "tipo": "mensalidade", "forma": "cartao", "valor": 24805}')).toBe("Mensalidade de R$ 248,05 paga no cartão");
+    expect(conta('{"acao": "pago", "tipo": "primeira", "forma": "cartao", "valor": 54805, "cartao": "VISA", "final": "2220", "conferir": "cancelado"}')).toBe(
+      "Chegou um pagamento de R$ 548,05 no cartão Visa final 2220, por uma cobrança cancelada. A venda não fechou sozinha",
+    );
+    expect(conta('{"acao": "recusado", "tipo": "mensalidade", "forma": "cartao", "valor": 24805}')).toBe(
+      "Mensalidade de R$ 248,05: o cartão foi recusado. Dá para tentar outro cartão no mesmo link",
+    );
+    expect(conta('{"acao": "vencido", "tipo": "primeira", "forma": "cartao", "valor": 54805}')).toBe("A cobrança no cartão de R$ 548,05 venceu sem pagamento");
+    expect(conta('{"acao": "cancelado", "tipo": "primeira", "forma": "cartao", "valor": 54805}')).toBe("Cobrança no cartão de R$ 548,05 cancelada");
+    expect(conta('{"acao": "programada", "forma": "cartao", "automatica": true, "valor": 24805, "vencimento": "2027-01-25"}')).toBe(
+      "Mensalidade de R$ 248,05 programada no Asaas, cobrada no cartão todo mês: a primeira vence em 25/01/2027",
+    );
+    expect(conta('{"acao": "programada", "forma": "cartao", "automatica": false, "valor": 24805}')).toBe(
+      "Mensalidade de R$ 248,05 programada no Asaas, paga no cartão pelo link de cada mês",
+    );
+  });
+
+  it("conta o cancelamento e a troca de plano, com quem fez (RF49 e RF50)", () => {
+    const conta = (detalhe: string) => contarPagamento(lerPagamentoDoHistorico(detalhe)!, false, reais, dataBr).replaceAll("\u00a0", " ");
+    expect(conta('{"acao": "cancelada", "quem": "cliente", "motivo": "preco", "vencimento": "2027-01-24", "abertas": 1}')).toBe(
+      "Proteção cancelada pelo cliente, na área do cliente. Motivo: Ficou caro. Vale até 24/01/2027",
+    );
+    // Um motivo que o sistema não conhece não aparece
+    expect(conta('{"acao": "cancelada", "quem": "equipe", "motivo": "toString"}')).toBe("Proteção cancelada no painel");
+    expect(conta('{"acao": "plano_trocado", "de": "Essencial", "plano": "Completo", "valor": 31990, "quem": "cliente"}')).toBe(
+      "Plano trocado de Essencial para Completo pelo cliente, na área do cliente. Mensalidade de R$ 319,90 a partir da próxima cobrança",
+    );
+  });
+});
+
+describe("o cartão na tela (RF48)", () => {
+  it("só a bandeira e os 4 últimos números, do jeito que a pessoa lê", () => {
+    expect(nomeDoCartao("VISA", "2220")).toBe("Cartão Visa final 2220");
+    expect(nomeDoCartao("MASTERCARD", null)).toBe("Cartão Mastercard");
+    expect(nomeDoCartao("UNKNOWN", "1234")).toBe("Cartão final 1234");
+    expect(nomeDoCartao("NOVABANDEIRA", null)).toBe("Cartão Novabandeira");
+    expect(nomeDoCartao(null, null)).toBe("Cartão");
+  });
+
+  it("a forma de pagamento, sozinha e no meio da frase", () => {
+    const pix = { forma: "pix", cartao_bandeira: null, cartao_final: null } as const;
+    const visa = { forma: "cartao", cartao_bandeira: "VISA", cartao_final: "2220" } as const;
+    expect(nomeDaForma(pix)).toBe("Pix");
+    expect(nomeDaForma(visa)).toBe("Cartão Visa final 2220");
+    expect(noMeioDaFrase(pix)).toBe("no Pix");
+    expect(noMeioDaFrase(visa)).toBe("no cartão Visa final 2220");
+    expect(noMeioDaFrase({ forma: "cartao", cartao_bandeira: null, cartao_final: null })).toBe("no cartão");
+  });
+});
+
+describe("o cancelamento (RF49)", () => {
+  it("vale até a véspera do primeiro vencimento, ou do mês seguinte à última mensalidade paga, como o banco grava", () => {
+    expect(valeAteSeCancelar("2027-01-25", [])).toBe("2027-01-24");
+    expect(valeAteSeCancelar("2027-01-25", ["2027-01-25", "2027-02-25"])).toBe("2027-03-24");
+    // Mês mais curto: 31/01 + 1 mês é 28/02, igual ao Postgres
+    expect(valeAteSeCancelar("2027-01-31", ["2027-01-31"])).toBe("2027-02-27");
+    // Uma paga antes do primeiro vencimento não encurta a proteção
+    expect(valeAteSeCancelar("2027-01-25", ["2026-12-01"])).toBe("2027-01-24");
+  });
+
+  it("o cliente não escolhe mensalidade em aberto como motivo; a equipe escolhe", () => {
+    expect(motivosDoCancelamento("cliente")).not.toContain("inadimplencia");
+    expect(motivosDoCancelamento("equipe")).toContain("inadimplencia");
+    expect(motivosDoCancelamento("cliente")).toContain("outro");
+    expect(ehMotivoDoCancelamento("preco")).toBe(true);
+    expect(ehMotivoDoCancelamento("toString")).toBe(false);
+    expect(ehMotivoDoCancelamento(42)).toBe(false);
   });
 });

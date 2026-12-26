@@ -53,6 +53,8 @@ const DESENHOS = {
   carro: "M5 17H3.5v-4.5l2-1 2-4.5H15l3 4.5 2.5 1V17H19M15 17H9M5.5 11.5h12.5M7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
   moto: "M5.5 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM18.5 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5.5 16.5l4-5.5h6l-3 5.5h-3L7 9H4.5M15.5 11L14 6.5h3M15.5 11l3 5.5",
   caminhao: "M4.5 17h-2V6H14v11M14 9.5h4l3.5 3.5v4h-2M15.5 17h-7M6.5 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17.5 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+  cartao: "M3 6h18v12H3zM3 10h18M6.5 14.5h4",
+  recibo: "M6 3h12v18l-3-1.8-3 1.8-3-1.8L6 21zM9 8h6M9 11.5h6M9 15h3.5",
 } as const;
 
 export type NomeDoIcone = keyof typeof DESENHOS;

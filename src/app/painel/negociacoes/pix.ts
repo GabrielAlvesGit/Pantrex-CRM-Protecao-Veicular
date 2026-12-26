@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { gerarPix, programarMensalidade, type SemPix } from "@/application/cobranca";
+import { gerarCobranca, programarMensalidade, type SemCobranca } from "@/application/cobranca";
 import { lerCpf, pagosAConferir, pixQueFechou, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
 import { acharEtapa } from "@/domain/negociacao";
@@ -19,13 +19,14 @@ const SEM_ASAAS = "O Asaas ainda não está ligado. O administrador liga em Paga
 const SUMIU = "Esta negociação não existe mais.";
 const id = z.uuid();
 
-const MOTIVO: Record<SemPix, string> = {
+const MOTIVO: Record<SemCobranca, string> = {
   sem_plano: "Esse plano não está na última cotação. Atualize a página.",
   antiga: "Só a última cotação gera Pix. Atualize a página.",
   vencida: "A última cotação venceu. Gere uma nova com a data de hoje para cobrar pelo Pix.",
   ja_pago: "O pagamento desta negociação já foi recebido.",
   precisa_cpf: "Informe o CPF de quem vai pagar.",
   sem_qr: "O Asaas não mandou o QR Code do Pix. Tente de novo em alguns minutos. Se continuar, confira a chave Pix em Pagamentos, no menu Configuração.",
+  sem_link: "O Asaas não mandou a página de pagamento. Tente de novo em alguns minutos.",
 };
 
 function explicarFalha(e: unknown): Retorno {
@@ -69,6 +70,7 @@ export async function prepararPix(negociacao: string): Promise<Retorno & { prepa
     const pendente = cobrancas.find(
       (c) => c.tipo === "primeira" && c.status === "pendente" && c.cotacao_id === ultima.id && c.vencimento >= hoje,
     );
+    // Uma cobrança no cartão em aberto também sai quando o Pix for gerado
     return {
       preparo: {
         pronto: true,
@@ -78,7 +80,13 @@ export async function prepararPix(negociacao: string): Promise<Retorno & { prepa
         }),
         pedeCpf: !n.asaas_cliente,
         pendente: pendente
-          ? { plano: pendente.plano ?? "", plano_nome: pendente.plano_nome ?? "", valor_centavos: pendente.valor_centavos, vencimento: pendente.vencimento }
+          ? {
+              plano: pendente.plano ?? "",
+              plano_nome: pendente.plano_nome ?? "",
+              forma: pendente.forma,
+              valor_centavos: pendente.valor_centavos,
+              vencimento: pendente.vencimento,
+            }
           : null,
       },
     };
@@ -118,34 +126,37 @@ export async function cobrar(negociacao: string, plano: string, cpf: string, eta
     const [ultima] = await lerCotacoesDaNegociacao(n.id);
     if (!ultima) return { erro: "Esta negociação ainda não tem cotação. Gere uma para cobrar pelo Pix." };
 
-    const g = await gerarPix(
+    const g = await gerarCobranca(
       { asaas, banco: bancoDeCobrancas },
       {
         negociacao: n,
         cotacao: ultima,
         ultima: true,
         plano: r.data.plano,
+        forma: "pix",
         cpf: numeros,
         hoje: hojeEmSaoPaulo(),
         autor: perfil.id,
         avancar: !r.data.etapa,
+        ip: null,
+        volta: null,
       },
     );
     if (g.situacao === "erro") return g.motivo === "precisa_cpf" ? { erros: { cpf: MOTIVO.precisa_cpf } } : { erro: MOTIVO[g.motivo] };
 
     const mensagem = [
       `Olá, ${primeiroNome(n.cliente_nome)}! Aqui é ${perfil.nome}, da Pantrex.`,
-      `O Pix do plano ${g.pix.plano_nome} está pronto: ${reais(g.pix.valor_centavos)}, com a adesão e a 1ª mensalidade. Dá para pagar pela sua proposta, com o QR Code ou o copia e cola:`,
+      `O pagamento do plano ${g.cobranca.plano_nome} está pronto: ${reais(g.cobranca.valor_centavos)}, com a adesão e a 1ª mensalidade. Dá para pagar pela sua proposta, no Pix (QR Code ou copia e cola) ou no cartão:`,
       linkDaProposta(ultima.token),
-      `Vence em ${dataBr(g.pix.vencimento)}.`,
+      `Vence em ${dataBr(g.cobranca.vencimento)}.`,
     ].join("\n\n");
     feito = {
-      plano_nome: g.pix.plano_nome ?? "",
-      valor_centavos: g.pix.valor_centavos,
-      vencimento: g.pix.vencimento,
-      copia_e_cola: g.pix.pix_copia_e_cola,
+      plano_nome: g.cobranca.plano_nome ?? "",
+      valor_centavos: g.cobranca.valor_centavos,
+      vencimento: g.cobranca.vencimento,
+      copia_e_cola: g.cobranca.pix_copia_e_cola,
       whatsapp: linkDoWhatsapp(n.cliente_celular, mensagem),
-      novo: g.novo,
+      novo: g.nova,
     };
   } catch (e) {
     console.error("Pix do painel não saiu:", e instanceof Error ? e.message : e);

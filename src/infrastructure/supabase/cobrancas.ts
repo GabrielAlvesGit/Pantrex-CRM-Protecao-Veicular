@@ -1,14 +1,14 @@
 import "server-only";
-import type { BancoDeCobrancas, PixRecusado } from "@/application/cobranca";
+import type { BancoDeCobrancas, CobrancaRecusada, VendaParaProgramar } from "@/application/cobranca";
 import type { Assinatura, Cobranca } from "@/domain/cobranca";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Os códigos que registrar_pix devolve quando confere a negociação travada */
-const RECUSA_DO_PIX = new Map<string, PixRecusado>([
-  // O índice de um Pix pendente por negociação: outro pedido gravou primeiro
+/** Os códigos que registrar_cobranca devolve quando confere a negociação travada */
+const RECUSA_DA_COBRANCA = new Map<string, CobrancaRecusada>([
+  // O índice de uma cobrança pendente por negociação: outro pedido gravou primeiro
   ["23505", "repetido"],
   ["PX001", "ja_pago"],
   ["PX002", "antiga"],
@@ -42,9 +42,9 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
     return ultima?.id ?? null;
   },
 
-  async registrarPix(p) {
-    const { data, error } = await clienteSecreto().rpc("registrar_pix", { p });
-    const recusa = RECUSA_DO_PIX.get(error?.code ?? "");
+  async registrarCobranca(p) {
+    const { data, error } = await clienteSecreto().rpc("registrar_cobranca", { p });
+    const recusa = RECUSA_DA_COBRANCA.get(error?.code ?? "");
     if (recusa) return { recusa };
     if (error) throw new ErroDoBanco(error.code ?? "", error.message);
     return { id: data as string };
@@ -60,7 +60,7 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
       banco.from("negociacoes").select("numero, asaas_cliente").eq("id", negociacao).maybeSingle<{ numero: number; asaas_cliente: string | null }>(),
       banco
         .from("cobrancas")
-        .select("plano_nome, mensalidade_centavos, paga_em")
+        .select("asaas_id, forma, plano, plano_nome, cotacao_id, mensalidade_centavos, paga_em")
         .eq("negociacao_id", negociacao)
         .eq("tipo", "primeira")
         .eq("status", "paga")
@@ -69,13 +69,16 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
         // A venda é o primeiro pagamento: um segundo veio a mais e não muda a mensalidade
         .order("paga_em", { ascending: true })
         .limit(1)
-        .maybeSingle<{ plano_nome: string; mensalidade_centavos: number; paga_em: string }>(),
+        .maybeSingle<NonNullable<VendaParaProgramar["pago"]>>(),
       banco.from("assinaturas").select("negociacao_id", { count: "exact", head: true }).eq("negociacao_id", negociacao),
     ]);
     if (programada.error) throw new ErroDoBanco(programada.error.code ?? "", programada.error.message);
     const n = dados(venda);
     if (!n) return null;
-    return { numero: n.numero, asaas_cliente: n.asaas_cliente, programada: (programada.count ?? 0) > 0, pago: dados(pago) };
+    const pagou = dados(pago);
+    // O IP fica fora das tabelas que a equipe lê: só esta função do banco devolve
+    const ip = pagou?.forma === "cartao" ? dados<string | null>(await banco.rpc("ip_do_cartao", { p_negociacao: negociacao })) : null;
+    return { numero: n.numero, asaas_cliente: n.asaas_cliente, programada: (programada.count ?? 0) > 0, pago: pagou, ip };
   },
 
   async registrarAssinatura(p) {
@@ -110,12 +113,12 @@ export async function aceitarNoBanco(cobranca: string, autor: string): Promise<{
   return { apagar: (data as { apagar: string[] | null }).apagar ?? [] };
 }
 
-/** A proposta pública: só a cotação mais recente da negociação gera Pix */
+/** A proposta pública: só a cotação mais recente da negociação gera cobrança */
 export async function ehACotacaoMaisRecente(negociacao: string, cotacao: string): Promise<boolean> {
   return (await bancoDeCobrancas.ultimaCotacao(negociacao)) === cotacao;
 }
 
-/** A negociação da proposta pública, só com o que o Pix precisa. Nunca vai inteira para a tela. */
+/** A negociação da proposta pública, só com o que a cobrança precisa. Nunca vai inteira para a tela. */
 export async function lerNegociacaoDaProposta(id: string) {
   return dados(
     await clienteSecreto()

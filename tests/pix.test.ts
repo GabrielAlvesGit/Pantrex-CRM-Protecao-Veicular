@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   cancelarPixDeOutraCotacao,
-  gerarPix,
+  gerarCobranca,
   programarMensalidade,
   type Asaas,
   type BancoDeCobrancas,
-  type PixParaGravar,
-  type PixRecusado,
+  type CartaoDoPagamento,
+  type CobrancaParaGravar,
+  type CobrancaRecusada,
+  type VendaParaProgramar,
 } from "@/application/cobranca";
 import type { Cobranca } from "@/domain/cobranca";
 import type { Cotacao } from "@/domain/negociacao";
@@ -56,6 +58,7 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
     negociacao_id: "neg-1",
     caso_id: null,
     tipo: "primeira",
+    forma: "pix",
     cotacao_id: "cot-1",
     plano: "essencial",
     plano_nome: "Essencial",
@@ -68,6 +71,9 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
     pix_copia_e_cola: "000201velho",
     pix_imagem: "iVBORvelho",
     link: null,
+    cartao_bandeira: null,
+    cartao_final: null,
+    comprovante: null,
     paga_em: null,
     criada_em: "2026-12-25T10:00:00Z",
     ...parte,
@@ -80,34 +86,50 @@ function montar(
     existentes?: Cobranca[];
     clienteDaNegociacao?: { id: string; cpf: string | null } | null;
     qrFalha?: boolean;
+    /** O Asaas não devolve a página de pagamento do cartão */
+    semLink?: boolean;
+    /** O cartão com que a primeira cobrança foi paga, ou um erro do Asaas ao ler */
+    cartao?: CartaoDoPagamento | "falha";
     /** O que o banco responde ao gravar, conferido com a negociação travada */
-    recusa?: PixRecusado;
+    recusa?: CobrancaRecusada;
     /** A cotação mais recente da negociação no banco */
     ultima?: string;
   } = {},
 ) {
   const chamadas: string[] = [];
-  const gravados: PixParaGravar[] = [];
+  const gravados: CobrancaParaGravar[] = [];
   let existentes = opcoes.existentes ?? [];
   const asaas: Asaas = {
     acharCliente: async (referencia) => (chamadas.push(`achar cliente ${referencia}`), opcoes.clienteDaNegociacao ?? null),
     criarCliente: async (c) => (chamadas.push(`criar cliente ${c.nome} ${c.cpf} ${c.referencia}`), "cus_novo"),
     trocarCpf: async (id, cpf) => void chamadas.push(`trocar cpf ${id} ${cpf}`),
-    criarPix: async (p) => (chamadas.push(`criar pix ${p.cliente} ${p.valor_centavos} ${p.vencimento}`), { id: "pay_novo", link: "https://sandbox.asaas.com/i/novo" }),
+    criarCobranca: async (p) => (
+      chamadas.push(`criar ${p.forma} ${p.cliente} ${p.valor_centavos} ${p.vencimento}${p.volta ? ` volta ${p.volta}` : ""}`),
+      { id: "pay_novo", link: opcoes.semLink ? null : "https://sandbox.asaas.com/i/novo" }
+    ),
     lerQrCode: async (id) => {
       chamadas.push(`ler qr ${id}`);
       if (opcoes.qrFalha) throw new Error("sem chave Pix");
       return { copia_e_cola: "000201novo", imagem: "iVBORnovo" };
     },
+    lerCartao: async (id) => {
+      chamadas.push(`ler cartao ${id}`);
+      if (opcoes.cartao === "falha") throw new Error("o Asaas não respondeu");
+      return opcoes.cartao ?? { token: null, bandeira: null, final: null };
+    },
     cancelar: async (id) => void chamadas.push(`cancelar ${id}`),
-    criarAssinatura: async (a) => (chamadas.push(`criar assinatura ${a.cliente} ${a.valor_centavos} ${a.primeiro_vencimento}`), "sub_nova"),
+    criarAssinatura: async (a) => (
+      chamadas.push(`criar assinatura ${a.forma} ${a.cliente} ${a.valor_centavos} ${a.primeiro_vencimento}${a.cartao ? ` com ${a.cartao.token} ${a.cartao.ip}` : ""}`),
+      { id: "sub_nova", automatica: a.cartao !== null }
+    ),
     pagamentosDaAssinatura: async () => [{ id: "pay_mes1", value: 248.05, dueDate: "2027-01-25", status: "PENDING", invoiceUrl: null }],
+    mudarValorDaAssinatura: async (id, valor) => void chamadas.push(`mudar valor ${id} ${valor}`),
     apagarAssinatura: async (id) => void chamadas.push(`apagar assinatura ${id}`),
   };
   const banco: BancoDeCobrancas = {
     pixDaNegociacao: async () => existentes,
     ultimaCotacao: async () => opcoes.ultima ?? "cot-1",
-    registrarPix: async (p) => {
+    registrarCobranca: async (p) => {
       if (opcoes.recusa === "repetido") existentes = [cobranca({ id: "cob-outro", asaas_id: "pay_outro" })];
       if (opcoes.recusa) return { recusa: opcoes.recusa };
       gravados.push(p);
@@ -120,23 +142,28 @@ function montar(
   return { asaas, banco, chamadas, gravados };
 }
 
-const pedido = (parte: Partial<Parameters<typeof gerarPix>[1]> = {}): Parameters<typeof gerarPix>[1] => ({
+const pedido = (parte: Partial<Parameters<typeof gerarCobranca>[1]> = {}): Parameters<typeof gerarCobranca>[1] => ({
   negociacao: NEGOCIACAO,
   cotacao: cotacao(),
   ultima: true,
   plano: "essencial",
+  forma: "pix",
   cpf: "52998224725",
   hoje: HOJE,
   autor: null,
   avancar: true,
+  ip: null,
+  volta: null,
   ...parte,
 });
 
-describe("gerar o Pix (RF44)", () => {
+const NO_CARTAO = { forma: "cartao", ip: "200.10.20.30", volta: "https://pantrex-crm.vercel.app/p/abc" } as const;
+
+describe("gerar a cobrança no Pix (RF44)", () => {
   it("cobra a adesão e a 1ª mensalidade do retrato, vence em 2 dias e cria o cliente com o CPF", async () => {
     const { asaas, banco, chamadas, gravados } = montar();
-    const r = await gerarPix({ asaas, banco }, pedido());
-    expect(r).toMatchObject({ situacao: "gerado", novo: true, pix: { valor_centavos: 54_805, vencimento: "2026-12-27", pix_copia_e_cola: "000201novo" } });
+    const r = await gerarCobranca({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerada", nova: true, cobranca: { valor_centavos: 54_805, vencimento: "2026-12-27", pix_copia_e_cola: "000201novo" } });
     expect(chamadas).toEqual([
       "achar cliente neg-1",
       "criar cliente Carlos Mendes 52998224725 neg-1",
@@ -148,62 +175,62 @@ describe("gerar o Pix (RF44)", () => {
 
   it("o vencimento não passa da validade da proposta", async () => {
     const { asaas, banco, gravados } = montar();
-    await gerarPix({ asaas, banco }, pedido({ cotacao: cotacao("2026-12-26") }));
+    await gerarCobranca({ asaas, banco }, pedido({ cotacao: cotacao("2026-12-26") }));
     expect(gravados[0]?.vencimento).toBe("2026-12-26");
   });
 
   it("acha o cliente do Asaas pela negociação, nunca pelo CPF: o CPF de outra pessoa não leva o Pix para o cadastro dela", async () => {
     const { asaas, banco, chamadas } = montar({ clienteDaNegociacao: { id: "cus_antigo", cpf: "52998224725" } });
-    await gerarPix({ asaas, banco }, pedido());
+    await gerarCobranca({ asaas, banco }, pedido());
     expect(chamadas).toEqual(["achar cliente neg-1", "criar pix cus_antigo 54805 2026-12-27", "ler qr pay_novo"]);
   });
 
   it("o CPF corrigido numa nova tentativa troca o CPF do cliente que a anterior criou", async () => {
     const { asaas, banco, chamadas } = montar({ clienteDaNegociacao: { id: "cus_antigo", cpf: "11144477735" } });
-    await gerarPix({ asaas, banco }, pedido());
+    await gerarCobranca({ asaas, banco }, pedido());
     expect(chamadas.slice(0, 3)).toEqual(["achar cliente neg-1", "trocar cpf cus_antigo 52998224725", "criar pix cus_antigo 54805 2026-12-27"]);
   });
 
   it("negociação que já tem cliente no Asaas não pede o CPF de novo", async () => {
     const { asaas, banco, chamadas } = montar();
-    const r = await gerarPix({ asaas, banco }, pedido({ negociacao: { ...NEGOCIACAO, asaas_cliente: "cus_da_negociacao" }, cpf: null }));
-    expect(r.situacao).toBe("gerado");
+    const r = await gerarCobranca({ asaas, banco }, pedido({ negociacao: { ...NEGOCIACAO, asaas_cliente: "cus_da_negociacao" }, cpf: null }));
+    expect(r.situacao).toBe("gerada");
     expect(chamadas[0]).toBe("criar pix cus_da_negociacao 54805 2026-12-27");
   });
 
   it("sem cliente no Asaas e sem CPF, pede o CPF antes de falar com o Asaas", async () => {
     const { asaas, banco, chamadas } = montar();
-    expect(await gerarPix({ asaas, banco }, pedido({ cpf: null }))).toEqual({ situacao: "erro", motivo: "precisa_cpf" });
+    expect(await gerarCobranca({ asaas, banco }, pedido({ cpf: null }))).toEqual({ situacao: "erro", motivo: "precisa_cpf" });
     expect(chamadas).toEqual([]);
   });
 
   it("reaproveita o Pix pendente do mesmo plano e da mesma cotação", async () => {
     const { asaas, banco, chamadas } = montar({ existentes: [cobranca({})] });
-    const r = await gerarPix({ asaas, banco }, pedido());
-    expect(r).toMatchObject({ situacao: "gerado", novo: false, pix: { asaas_id: "pay_velho" } });
+    const r = await gerarCobranca({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerada", nova: false, cobranca: { asaas_id: "pay_velho" } });
     expect(chamadas).toEqual([]);
   });
 
   it("trocar de plano cancela o Pix pendente, no Asaas e no banco, antes de gerar o novo", async () => {
     const { asaas, banco, chamadas, gravados } = montar({ existentes: [cobranca({})] });
-    const r = await gerarPix({ asaas, banco }, pedido({ plano: "completo", autor: "vendedora-1" }));
-    expect(r).toMatchObject({ situacao: "gerado", novo: true, pix: { valor_centavos: 61_990 } });
+    const r = await gerarCobranca({ asaas, banco }, pedido({ plano: "completo", autor: "vendedora-1" }));
+    expect(r).toMatchObject({ situacao: "gerada", nova: true, cobranca: { valor_centavos: 61_990 } });
     expect(chamadas.slice(0, 2)).toEqual(["cancelar pay_velho", "cancelar no banco pay_velho por vendedora-1"]);
     expect(gravados[0]?.autor).toBe("vendedora-1");
   });
 
   it("o Pix vencido sai do Asaas antes do novo nascer: o cliente não paga os dois", async () => {
     const { asaas, banco, chamadas } = montar({ existentes: [cobranca({ status: "vencida", vencimento: "2026-12-24" })] });
-    const r = await gerarPix({ asaas, banco }, pedido());
-    expect(r).toMatchObject({ situacao: "gerado", novo: true });
+    const r = await gerarCobranca({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerada", nova: true });
     expect(chamadas.slice(0, 2)).toEqual(["cancelar pay_velho", "cancelar no banco pay_velho por cliente"]);
   });
 
   it("reaproveitar o Pix pendente também tira do Asaas um vencido que tenha ficado", async () => {
     const vencido = cobranca({ id: "cob-vencida", asaas_id: "pay_vencido", status: "vencida", vencimento: "2026-12-20" });
     const { asaas, banco, chamadas } = montar({ existentes: [cobranca({}), vencido] });
-    const r = await gerarPix({ asaas, banco }, pedido());
-    expect(r).toMatchObject({ situacao: "gerado", novo: false, pix: { asaas_id: "pay_velho" } });
+    const r = await gerarCobranca({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerada", nova: false, cobranca: { asaas_id: "pay_velho" } });
     expect(chamadas).toEqual(["cancelar pay_vencido", "cancelar no banco pay_vencido por cliente"]);
   });
 
@@ -212,48 +239,93 @@ describe("gerar o Pix (RF44)", () => {
     m.asaas.cancelar = async () => {
       throw new Error("o Asaas não respondeu");
     };
-    await expect(gerarPix({ asaas: m.asaas, banco: m.banco }, pedido({ plano: "completo" }))).rejects.toThrow("não respondeu");
-    expect(m.chamadas.some((c) => c.startsWith("criar pix"))).toBe(false);
+    await expect(gerarCobranca({ asaas: m.asaas, banco: m.banco }, pedido({ plano: "completo" }))).rejects.toThrow("não respondeu");
+    expect(m.chamadas.some((c) => c.startsWith("criar "))).toBe(false);
     expect(m.gravados).toEqual([]);
   });
 
   it("um Pix pendente que já passou do prazo também é trocado por um novo", async () => {
     const { asaas, banco, chamadas } = montar({ existentes: [cobranca({ vencimento: "2026-12-24" })] });
-    await gerarPix({ asaas, banco }, pedido());
+    await gerarCobranca({ asaas, banco }, pedido());
     expect(chamadas[0]).toBe("cancelar pay_velho");
   });
 
   it("não gera quando a proposta venceu, quando não é a mais recente, com plano fora dela ou já paga", async () => {
     const { asaas, banco, chamadas } = montar();
-    expect(await gerarPix({ asaas, banco }, pedido({ cotacao: cotacao("2026-12-24") }))).toEqual({ situacao: "erro", motivo: "vencida" });
-    expect(await gerarPix({ asaas, banco }, pedido({ ultima: false }))).toEqual({ situacao: "erro", motivo: "antiga" });
-    expect(await gerarPix({ asaas, banco }, pedido({ plano: "premium" }))).toEqual({ situacao: "erro", motivo: "sem_plano" });
+    expect(await gerarCobranca({ asaas, banco }, pedido({ cotacao: cotacao("2026-12-24") }))).toEqual({ situacao: "erro", motivo: "vencida" });
+    expect(await gerarCobranca({ asaas, banco }, pedido({ ultima: false }))).toEqual({ situacao: "erro", motivo: "antiga" });
+    expect(await gerarCobranca({ asaas, banco }, pedido({ plano: "premium" }))).toEqual({ situacao: "erro", motivo: "sem_plano" });
     const paga = montar({ existentes: [cobranca({ status: "paga", paga_em: "2026-12-25T14:00:00Z" })] });
-    expect(await gerarPix({ asaas: paga.asaas, banco: paga.banco }, pedido())).toEqual({ situacao: "erro", motivo: "ja_pago" });
+    expect(await gerarCobranca({ asaas: paga.asaas, banco: paga.banco }, pedido())).toEqual({ situacao: "erro", motivo: "ja_pago" });
     expect([...chamadas, ...paga.chamadas]).toEqual([]);
   });
 
   it("sem o QR Code, a cobrança criada no Asaas é cancelada e nada é gravado", async () => {
     const { asaas, banco, chamadas, gravados } = montar({ qrFalha: true });
-    expect(await gerarPix({ asaas, banco }, pedido())).toEqual({ situacao: "erro", motivo: "sem_qr" });
+    expect(await gerarCobranca({ asaas, banco }, pedido())).toEqual({ situacao: "erro", motivo: "sem_qr" });
     expect(chamadas.at(-1)).toBe("cancelar pay_novo");
     expect(gravados).toEqual([]);
   });
 
   it("dois pedidos ao mesmo tempo: fica o Pix que gravou primeiro, e o outro sai do Asaas", async () => {
     const { asaas, banco, chamadas } = montar({ recusa: "repetido" });
-    const r = await gerarPix({ asaas, banco }, pedido());
-    expect(r).toMatchObject({ situacao: "gerado", novo: false, pix: { asaas_id: "pay_outro" } });
+    const r = await gerarCobranca({ asaas, banco }, pedido());
+    expect(r).toMatchObject({ situacao: "gerada", nova: false, cobranca: { asaas_id: "pay_outro" } });
     expect(chamadas.at(-1)).toBe("cancelar pay_novo");
   });
 
   it("a venda paga ou uma cotação nova entre a leitura e a gravação: o banco recusa, e o Pix criado sai do Asaas", async () => {
     for (const recusa of ["ja_pago", "antiga"] as const) {
       const { asaas, banco, chamadas, gravados } = montar({ recusa });
-      expect(await gerarPix({ asaas, banco }, pedido())).toEqual({ situacao: "erro", motivo: recusa });
+      expect(await gerarCobranca({ asaas, banco }, pedido())).toEqual({ situacao: "erro", motivo: recusa });
       expect(chamadas.at(-1)).toBe("cancelar pay_novo");
       expect(gravados).toEqual([]);
     }
+  });
+});
+
+describe("a cobrança no cartão (RF48)", () => {
+  it("sai sem os dados do cartão: devolve a página do Asaas, não lê QR Code e guarda o IP de quem pediu", async () => {
+    const { asaas, banco, chamadas, gravados } = montar();
+    const r = await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO));
+    expect(r).toMatchObject({ situacao: "gerada", nova: true, cobranca: { forma: "cartao", valor_centavos: 54_805, link: "https://sandbox.asaas.com/i/novo" } });
+    expect(chamadas).toEqual([
+      "achar cliente neg-1",
+      "criar cliente Carlos Mendes 52998224725 neg-1",
+      "criar cartao cus_novo 54805 2026-12-27 volta https://pantrex-crm.vercel.app/p/abc",
+    ]);
+    expect(gravados[0]).toMatchObject({ forma: "cartao", ip: "200.10.20.30", pix_copia_e_cola: null, pix_imagem: null });
+    // O IP fica no banco, longe da tela
+    expect(r.situacao === "gerada" && "ip" in r.cobranca).toBe(false);
+  });
+
+  it("no Pix, nem o IP nem a volta seguem, mesmo se vierem", async () => {
+    const { asaas, banco, chamadas, gravados } = montar();
+    await gerarCobranca({ asaas, banco }, pedido({ ip: "200.10.20.30", volta: "https://pantrex-crm.vercel.app/p/abc" }));
+    expect(chamadas).toContain("criar pix cus_novo 54805 2026-12-27");
+    expect(gravados[0]?.ip).toBeNull();
+  });
+
+  it("sem a página do Asaas não há onde digitar o cartão: a cobrança é desfeita e nada é gravado", async () => {
+    const { asaas, banco, chamadas, gravados } = montar({ semLink: true });
+    expect(await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO))).toEqual({ situacao: "erro", motivo: "sem_link" });
+    expect(chamadas.at(-1)).toBe("cancelar pay_novo");
+    expect(gravados).toEqual([]);
+  });
+
+  it("trocar do Pix para o cartão, no mesmo plano, tira o Pix do Asaas antes: o cliente não paga os dois", async () => {
+    const { asaas, banco, chamadas } = montar({ existentes: [cobranca({})] });
+    const r = await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO));
+    expect(r).toMatchObject({ situacao: "gerada", nova: true, cobranca: { forma: "cartao" } });
+    expect(chamadas.slice(0, 2)).toEqual(["cancelar pay_velho", "cancelar no banco pay_velho por cliente"]);
+  });
+
+  it("reaproveita a cobrança no cartão pendente do mesmo plano", async () => {
+    const noCartao = cobranca({ forma: "cartao", pix_copia_e_cola: null, pix_imagem: null, link: "https://sandbox.asaas.com/i/velho" });
+    const { asaas, banco, chamadas } = montar({ existentes: [noCartao] });
+    const r = await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO));
+    expect(r).toMatchObject({ situacao: "gerada", nova: false, cobranca: { asaas_id: "pay_velho", link: "https://sandbox.asaas.com/i/velho" } });
+    expect(chamadas).toEqual([]);
   });
 });
 
@@ -282,7 +354,22 @@ describe("cotação nova (RF44)", () => {
 });
 
 describe("programar a mensalidade (RF44)", () => {
-  const venda = { numero: 42, asaas_cliente: "cus_1", programada: false, pago: { plano_nome: "Essencial", mensalidade_centavos: 24_805, paga_em: "2026-12-26T01:30:00Z" } };
+  const venda: VendaParaProgramar = {
+    numero: 42,
+    asaas_cliente: "cus_1",
+    programada: false,
+    pago: {
+      asaas_id: "pay_pago",
+      forma: "pix",
+      plano: "essencial",
+      plano_nome: "Essencial",
+      cotacao_id: "cot-1",
+      mensalidade_centavos: 24_805,
+      paga_em: "2026-12-26T01:30:00Z",
+    },
+    ip: null,
+  };
+  const noCartao = (ip: string | null): VendaParaProgramar => ({ ...venda, pago: { ...venda.pago!, forma: "cartao" }, ip });
 
   it("cria a assinatura com a mensalidade do plano, no mesmo dia do pagamento no calendário de São Paulo", async () => {
     const { asaas, banco, chamadas } = montar();
@@ -293,8 +380,49 @@ describe("programar a mensalidade (RF44)", () => {
     );
     expect(r).toBe("programada");
     // 01h30 de 26/12 em UTC ainda é 25/12 em São Paulo
-    expect(chamadas).toEqual(["criar assinatura cus_1 24805 2027-01-25"]);
-    expect(registradas[0]).toMatchObject({ asaas_id: "sub_nova", valor_centavos: 24_805, primeiro_vencimento: "2027-01-25", pagamentos: [{ id: "pay_mes1" }] });
+    expect(chamadas).toEqual(["criar assinatura pix cus_1 24805 2027-01-25"]);
+    expect(registradas[0]).toMatchObject({
+      asaas_id: "sub_nova",
+      forma: "pix",
+      plano: "essencial",
+      cotacao_id: "cot-1",
+      valor_centavos: 24_805,
+      primeiro_vencimento: "2027-01-25",
+      automatica: false,
+      cartao_bandeira: null,
+      pagamentos: [{ id: "pay_mes1" }],
+    });
+  });
+
+  it("no cartão, o Asaas cobra sozinho o mesmo cartão: o token e o IP vão para a assinatura, e só a bandeira e o final ficam gravados", async () => {
+    const { asaas, banco, chamadas } = montar({ cartao: { token: "tok_abc12345", bandeira: "VISA", final: "2220" } });
+    const registradas: Record<string, unknown>[] = [];
+    const r = await programarMensalidade(
+      { asaas, banco: { ...banco, vendaParaProgramar: async () => noCartao("200.10.20.30"), registrarAssinatura: async (p) => (registradas.push(p), true) } },
+      "neg-1",
+    );
+    expect(r).toBe("programada");
+    expect(chamadas).toEqual(["ler cartao pay_pago", "criar assinatura cartao cus_1 24805 2027-01-25 com tok_abc12345 200.10.20.30"]);
+    expect(registradas[0]).toMatchObject({ forma: "cartao", cartao_bandeira: "VISA", cartao_final: "2220", automatica: true });
+    // O token nunca chega ao banco
+    expect(JSON.stringify(registradas[0])).not.toContain("tok_abc12345");
+  });
+
+  it("no cartão sem o IP ou sem o token, a assinatura sai sem o cartão: cada mês chega com o link", async () => {
+    for (const [ip, cartao] of [
+      [null, { token: "tok_abc12345", bandeira: "VISA", final: "2220" }],
+      ["200.10.20.30", { token: null, bandeira: "MASTERCARD", final: "8275" }],
+      ["200.10.20.30", "falha"],
+    ] as const) {
+      const { asaas, banco, chamadas } = montar({ cartao });
+      const registradas: Record<string, unknown>[] = [];
+      await programarMensalidade(
+        { asaas, banco: { ...banco, vendaParaProgramar: async () => noCartao(ip), registrarAssinatura: async (p) => (registradas.push(p), true) } },
+        "neg-1",
+      );
+      expect(chamadas.at(-1)).toBe("criar assinatura cartao cus_1 24805 2027-01-25");
+      expect(registradas[0]).toMatchObject({ forma: "cartao", automatica: false });
+    }
   });
 
   it("já programada, ou sem pagamento, não chama o Asaas", async () => {

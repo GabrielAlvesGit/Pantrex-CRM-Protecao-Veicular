@@ -3,6 +3,7 @@ import { AtualizarSozinho, BotaoDeAcao, BotaoDeCobrar, BotaoDeCopiarPix } from "
 import { Icone } from "@/components/ui/icone";
 import {
   diasDeAtraso,
+  noMeioDaFrase,
   pagosAConferir,
   pixQueFechou,
   type Assinatura,
@@ -38,6 +39,16 @@ const POR_QUE: Record<MotivoParaConferir, string> = {
 };
 
 const dataDoPagamento = (c: Cobranca) => (c.paga_em ? dataBr(hojeEmSaoPaulo(new Date(c.paga_em))) : "");
+
+const Comprovante = ({ c }: { c: Cobranca }) =>
+  c.status === "paga" && c.comprovante ? (
+    <a href={c.comprovante} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 px-2 font-semibold text-indigo-forte underline-offset-4 hover:underline">
+      <Icone nome="recibo" className="size-4" /> Comprovante
+    </a>
+  ) : null;
+
+/** "O Pix de R$ 348,05" ou "A cobrança no cartão de R$ 348,05", para começar a frase */
+const aCobranca = (c: Cobranca) => (c.forma === "cartao" ? `A cobrança no cartão de ${reais(c.valor_centavos)}` : `O Pix de ${reais(c.valor_centavos)}`);
 
 const Selo = ({ c, hoje }: { c: Cobranca; hoje: string }) => {
   // O aviso de vencida do Asaas chega um pouco depois do dia: a tela não espera por ele
@@ -88,7 +99,7 @@ function cobrancaPeloWhatsapp(n: Negociacao, c: Cobranca, vendedor: string) {
     n.cliente_celular,
     [
       `Olá, ${primeiroNome(n.cliente_nome)}! Aqui é ${vendedor}, da Pantrex.`,
-      `A mensalidade de ${reais(c.valor_centavos)} da sua proteção, com vencimento em ${dataBr(c.vencimento)}, está em aberto. Dá para pagar pelo Pix neste link:`,
+      `A mensalidade de ${reais(c.valor_centavos)} da sua proteção, com vencimento em ${dataBr(c.vencimento)}, está em aberto. Dá para pagar ${c.forma === "cartao" ? "no cartão" : "pelo Pix"} neste link:`,
       c.link,
     ].join("\n\n"),
   );
@@ -119,26 +130,36 @@ function Simular({ negociacao, c, hoje }: { negociacao: string; c: Cobranca; hoj
 }
 
 /** As mensalidades, da mais nova para a mais antiga, com o que dá para fazer em cada uma */
-function Mensalidades({ negociacao, lista, perfil, hoje }: { negociacao: Negociacao; lista: Cobranca[]; perfil: Perfil; hoje: string }) {
+function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
+  negociacao: Negociacao;
+  lista: Cobranca[];
+  perfil: Perfil;
+  hoje: string;
+  /** O Asaas cobra o cartão sozinho no vencimento */
+  automatica?: boolean;
+}) {
   return (
     <ul className="divide-y divide-linha border-y border-linha">
       {lista.map((c) => {
-        const whatsapp = c.status === "pendente" || c.status === "vencida" ? cobrancaPeloWhatsapp(negociacao, c, perfil.nome) : null;
         const atraso = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje) ? diasDeAtraso(c.vencimento, hoje) : 0;
+        // No cartão cobrado sozinho, só vale mandar o link se a cobrança não passou
+        const sozinha = automatica && c.forma === "cartao" && c.status === "pendente" && !atraso;
+        const whatsapp = (c.status === "pendente" || c.status === "vencida") && !sozinha ? cobrancaPeloWhatsapp(negociacao, c, perfil.nome) : null;
         return (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
             <span>
               <strong className="dinheiro">{reais(c.valor_centavos)}</strong>
               <span className="dinheiro block text-sm text-grafite">
                 {c.status === "paga"
-                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)}`
+                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}`
                   : atraso
                     ? `Venceu em ${dataBr(c.vencimento)}, há ${atraso} ${plural(atraso, "dia", "dias")}`
-                    : `Vence em ${dataBr(c.vencimento)}`}
+                    : `Vence em ${dataBr(c.vencimento)}${sozinha ? ", cobrada sozinha no cartão" : ""}`}
               </span>
             </span>
             <span className="flex flex-wrap items-center gap-3">
               <Selo c={c} hoje={hoje} />
+              <Comprovante c={c} />
               {whatsapp && <LinkDoWhatsapp href={whatsapp} />}
               {perfil.papel === "admin" && <Simular negociacao={negociacao.id} c={c} hoje={hoje} />}
             </span>
@@ -182,7 +203,7 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
           negociacao.cliente_celular,
           [
             `Olá, ${primeiroNome(negociacao.cliente_nome)}! Aqui é ${perfil.nome}, da Pantrex.`,
-            `O Pix do plano ${pendente.plano_nome} está pronto: ${reais(pendente.valor_centavos)}, com a adesão e a 1ª mensalidade. Dá para pagar pela sua proposta, com o QR Code ou o copia e cola:`,
+            `O pagamento do plano ${pendente.plano_nome} está pronto: ${reais(pendente.valor_centavos)}, com a adesão e a 1ª mensalidade. Dá para pagar pela sua proposta, no Pix (QR Code ou copia e cola) ou no cartão:`,
             linkDaProposta(propostaDoPix.token),
             `Vence em ${dataBr(pendente.vencimento)}.`,
           ].join("\n\n"),
@@ -201,11 +222,12 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
               <strong className="dinheiro">Pago em {dataDoPagamento(paga)}</strong>
             </p>
             <p className="dinheiro mt-1 text-grafite">
-              {reais(paga.valor_centavos)} pelo Pix: a adesão e a 1ª mensalidade do plano {paga.plano_nome}.
+              {reais(paga.valor_centavos)} {noMeioDaFrase(paga)}: a adesão e a 1ª mensalidade do plano {paga.plano_nome}.
             </p>
+            <Comprovante c={paga} />
             {aMais.length > 0 && (
               <p role="alert" className="dinheiro mt-3 rounded-campo bg-perigo-claro px-4 py-3 text-perigo">
-                <strong>Chegou mais de um pagamento do Pix.</strong> Devolva pelo Asaas {plural(aMais.length, "o que veio", "os que vieram")} a
+                <strong>Chegou mais de um pagamento desta venda.</strong> Devolva pelo Asaas {plural(aMais.length, "o que veio", "os que vieram")} a
                 mais: {aMais.map((c) => reais(c.valor_centavos)).join(", ")}.
               </p>
             )}
@@ -217,10 +239,14 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
             <div>
               <p className="flex flex-wrap items-center gap-3">
                 <Selo c={pendente} hoje={hoje} />
-                <strong className="dinheiro">Pix de {reais(pendente.valor_centavos)}, plano {pendente.plano_nome}</strong>
+                <strong className="dinheiro">
+                  {pendente.forma === "cartao" ? "Cobrança no cartão" : "Pix"} de {reais(pendente.valor_centavos)}, plano {pendente.plano_nome}
+                </strong>
               </p>
               <p className="mt-1 text-grafite">
-                Vence em {dataBr(pendente.vencimento)}. Quando o pagamento cair, a negociação vai sozinha para a venda.
+                Vence em {dataBr(pendente.vencimento)}.{" "}
+                {pendente.forma === "cartao" ? "O cliente digita o cartão na página do Asaas, pela proposta. " : ""}Quando o pagamento cair, a
+                negociação vai sozinha para a venda.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -233,7 +259,13 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3 border-t border-linha pt-4">
-              <BotaoDeCobrar negociacao={negociacao.id} cliente={negociacao.cliente_nome} acoes={acoesDoPix} rotulo="Trocar o plano do Pix" estilo="secundario" />
+              <BotaoDeCobrar
+                negociacao={negociacao.id}
+                cliente={negociacao.cliente_nome}
+                acoes={acoesDoPix}
+                rotulo={pendente.forma === "cartao" ? "Cobrar pelo Pix" : "Trocar o plano do Pix"}
+                estilo="secundario"
+              />
               {admin && <Simular negociacao={negociacao.id} c={pendente} hoje={hoje} />}
             </div>
           </div>
@@ -244,9 +276,9 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
                 ? ultimo.status === "estornada"
                   ? `O pagamento de ${reais(ultimo.valor_centavos)} foi devolvido ao cliente.`
                   : ultimo.status === "cancelada"
-                    ? `O Pix de ${reais(ultimo.valor_centavos)} foi cancelado. Nenhum Pix em aberto.`
-                    : `O Pix de ${reais(ultimo.valor_centavos)} venceu em ${dataBr(ultimo.vencimento)} sem pagamento.`
-                : "Nenhum Pix gerado ainda. Quando o cliente escolher o plano na proposta, o Pix aparece aqui."}
+                    ? `${aCobranca(ultimo)} ${ultimo.forma === "cartao" ? "foi cancelada" : "foi cancelado"}. Nenhuma cobrança em aberto.`
+                    : `${aCobranca(ultimo)} venceu em ${dataBr(ultimo.vencimento)} sem pagamento.`
+                : "Nenhuma cobrança gerada ainda. Quando o cliente escolher o plano e a forma de pagamento na proposta, a cobrança aparece aqui."}
             </p>
             <BotaoDeCobrar negociacao={negociacao.id} cliente={negociacao.cliente_nome} acoes={acoesDoPix} rotulo={ultimo ? "Gerar outro Pix" : "Cobrar pelo Pix"} />
           </div>
@@ -256,9 +288,7 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
           <div className="border-t border-linha pt-5">
             <h3 className="text-lg font-bold">Mensalidade</h3>
             {assinatura ? (
-              <p className="dinheiro mt-1 text-grafite">
-                {reais(assinatura.valor_centavos)} todo mês, cobrada pelo Asaas. A primeira vence em {dataBr(assinatura.primeiro_vencimento)}.
-              </p>
+              <Mensalidade assinatura={assinatura} />
             ) : (
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-3">
                 <p className="text-grafite">A mensalidade ainda não está programada no Asaas.</p>
@@ -267,7 +297,7 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
             )}
             {mensalidades.length > 0 && (
               <div className="mt-4">
-                <Mensalidades negociacao={negociacao} lista={mensalidades} perfil={perfil} hoje={hoje} />
+                <Mensalidades negociacao={negociacao} lista={mensalidades} perfil={perfil} hoje={hoje} automatica={assinatura?.automatica} />
               </div>
             )}
           </div>
@@ -286,6 +316,17 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
         )}
       </div>
     </section>
+  );
+}
+
+/** RF48. O plano e a forma da mensalidade */
+function Mensalidade({ assinatura: a }: { assinatura: Assinatura }) {
+  const forma =
+    a.forma === "pix" ? "no Pix, pelo link de cada mês" : a.automatica ? `cobrada sozinha ${noMeioDaFrase(a)}` : "no cartão, pelo link de cada mês";
+  return (
+    <p className="dinheiro mt-1 text-grafite">
+      Plano {a.plano_nome}: {reais(a.valor_centavos)} todo mês, {forma}. A primeira vence em {dataBr(a.primeiro_vencimento)}.
+    </p>
   );
 }
 
