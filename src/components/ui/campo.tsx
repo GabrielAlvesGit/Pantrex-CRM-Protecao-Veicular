@@ -56,6 +56,43 @@ export function Entrada({ rotulo, erro, ajuda, opcional, icone, rotuloOculto, cl
   );
 }
 
+/** O olho que mostra e esconde a senha digitada. Fica dentro do campo, à direita: o campo reserva `pr-28` para ele. */
+export function BotaoDeVer({ ver, aoTrocar, className = "rounded-campo" }: { ver: boolean; aoTrocar: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={aoTrocar}
+      aria-label={ver ? "Ocultar a senha" : "Mostrar a senha"}
+      className={`absolute inset-y-1 right-1 inline-flex cursor-pointer items-center gap-1.5 px-3 text-sm font-semibold text-indigo-forte hover:bg-nevoa ${className}`}
+    >
+      <Icone nome={ver ? "ocultar" : "ver"} className="size-5" />
+      {ver ? "Ocultar" : "Mostrar"}
+    </button>
+  );
+}
+
+/** Senha com o olho para conferir o que foi digitado. À vista, o teclado não corrige nem põe maiúscula. */
+export function CampoDeSenha({ rotulo, erro, ajuda, opcional, icone, rotuloOculto, className, ...input }: Moldura & Omit<ComponentProps<"input">, "type">) {
+  const ligacao = useMoldura({ rotulo, erro, ajuda }, input.id);
+  const [ver, setVer] = useState(false);
+  return (
+    <ComMoldura {...{ rotulo, erro, ajuda, opcional, icone, rotuloOculto, className }} id={ligacao.id}>
+      <div className="relative">
+        <input
+          {...input}
+          {...ligacao}
+          type={ver ? "text" : "password"}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          className={`${CAIXA} pr-28`}
+        />
+        <BotaoDeVer ver={ver} aoTrocar={() => setVer(!ver)} />
+      </div>
+    </ComMoldura>
+  );
+}
+
 /** Busca com a lupa dentro do campo. O rótulo aparece como dica e continua lido em voz alta. */
 export function CampoDeBusca({ rotulo, className = "", ...input }: { rotulo: string } & ComponentProps<"input">) {
   return (

@@ -8,7 +8,7 @@ import { useListaDaFipe } from "@/app/painel/negociacoes/use-fipe";
 import { origemAnotada } from "@/components/site/anotar-origem";
 import { Botao, BotaoLink } from "@/components/ui/botao";
 import { Busca } from "@/components/ui/busca";
-import { Selecao } from "@/components/ui/campo";
+import { BotaoDeVer, Selecao } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
 import { lerSenha } from "@/domain/conta";
 import { ehDoVeiculo, lerCelular, lerEmail, lerNome, perguntasDo, primeiroNome, proximaPergunta, type Leitura, type Pergunta } from "@/domain/conversa";
@@ -679,6 +679,9 @@ function CampoDaSenha({ entrar, email, pedir, aoEntrar, aoPedirSenha, aoRecomeca
             autoFocus
             enterKeyHint="send"
             autoComplete={entrar ? "current-password" : "new-password"}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             maxLength={72}
             value={senha}
             onChange={(e) => {
@@ -688,17 +691,9 @@ function CampoDaSenha({ entrar, email, pedir, aoEntrar, aoPedirSenha, aoRecomeca
             aria-invalid={erro ? true : undefined}
             aria-describedby={erro ? `${id}-ajuda ${id}-erro` : `${id}-ajuda`}
             placeholder={entrar ? "Senha da sua conta" : "Crie uma senha"}
-            className="min-h-12 w-full rounded-full border border-[#8f919b] bg-papel py-2 pr-24 pl-4 text-noite placeholder:text-grafite hover:border-indigo aria-invalid:border-perigo"
+            className="min-h-12 w-full rounded-full border border-[#8f919b] bg-papel py-2 pr-28 pl-4 text-noite placeholder:text-grafite hover:border-indigo aria-invalid:border-perigo"
           />
-          <button
-            type="button"
-            onClick={() => setVer(!ver)}
-            aria-pressed={ver}
-            aria-label={ver ? "Ocultar a senha" : "Mostrar a senha"}
-            className="absolute inset-y-1 right-1 min-w-20 cursor-pointer rounded-full px-3 text-sm font-semibold text-indigo-forte hover:bg-nevoa"
-          >
-            {ver ? "Ocultar" : "Mostrar"}
-          </button>
+          <BotaoDeVer ver={ver} aoTrocar={() => setVer(!ver)} className="rounded-full" />
         </div>
         <button
           type="submit"

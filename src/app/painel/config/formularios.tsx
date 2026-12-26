@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AreaDeTexto, CampoDinheiro, Entrada, Selecao } from "@/components/ui/campo";
+import { AreaDeTexto, CampoDeSenha, CampoDinheiro, Entrada, Selecao } from "@/components/ui/campo";
 import type { Adicional, Base, Regional, Servico } from "@/domain/tipos";
 import { celularBr, ESTADOS, limparCelular, reais } from "@/lib/formato";
 import { salvar, salvarUsuario } from "./acoes";
@@ -171,12 +171,11 @@ export function FormularioDoUsuario({ usuario, bases, souEu }: { usuario?: Usuar
               ajuda="O cliente fala com o vendedor por ele."
             />
             <Entrada rotulo="E-mail" icone="email" name="email" type="email" autoComplete="off" defaultValue={usuario?.email} erro={erros.email} ajuda="É o login." />
-            <Entrada
+            <CampoDeSenha
               rotulo={usuario ? "Nova senha" : "Senha"}
               icone="senha"
               opcional={Boolean(usuario)}
               name="senha"
-              type="password"
               autoComplete="new-password"
               erro={erros.senha}
               ajuda={usuario ? "Deixe em branco para manter a atual." : "Pelo menos 8 caracteres. Passe para a pessoa por um canal seguro."}

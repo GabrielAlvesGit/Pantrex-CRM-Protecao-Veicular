@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { Aviso } from "@/components/ui/aviso";
 import { Botao } from "@/components/ui/botao";
-import { Entrada } from "@/components/ui/campo";
+import { CampoDeSenha } from "@/components/ui/campo";
 import { useFormulario } from "@/components/ui/formulario";
 import { criarNovaSenha } from "../acoes";
 
@@ -30,11 +30,10 @@ export function FormularioDaNovaSenha() {
   return (
     <form {...form} className="mt-6 space-y-5">
       <input type="hidden" name="codigo" value={codigo} />
-      <Entrada
+      <CampoDeSenha
         rotulo="Senha nova"
         icone="senha"
         name="senha"
-        type="password"
         autoComplete="new-password"
         maxLength={72}
         autoFocus

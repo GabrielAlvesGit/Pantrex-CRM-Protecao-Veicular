@@ -1,7 +1,7 @@
 "use client";
 
 import { Botao } from "@/components/ui/botao";
-import { Entrada } from "@/components/ui/campo";
+import { CampoDeSenha, Entrada } from "@/components/ui/campo";
 import { useFormulario } from "@/components/ui/formulario";
 import { entrar } from "../acoes";
 
@@ -11,7 +11,7 @@ export function FormularioDaArea() {
   return (
     <form {...form} className="mt-6 space-y-5">
       <Entrada rotulo="E-mail" icone="email" name="email" type="email" autoComplete="username" autoFocus erro={erros.email} />
-      <Entrada rotulo="Senha" icone="senha" name="senha" type="password" autoComplete="current-password" erro={erros.senha} />
+      <CampoDeSenha rotulo="Senha" icone="senha" name="senha" autoComplete="current-password" erro={erros.senha} />
       <Botao type="submit" ocupado={enviando} className="w-full">
         Entrar
       </Botao>
