@@ -1,49 +1,50 @@
 # Pantrex CRM
 
-CRM para quem vende proteção veicular. Para cada cliente, ele responde três perguntas: **quem é**, **em que pé está a conversa** e **o que fazer agora**.
+CRM para associações de **proteção veicular**. O cliente cota sozinho numa conversa no site, recebe o preço na hora, com a tabela real, e já cria o acesso à área do cliente. Na proposta, paga pelo Pix ou pelo cartão. Depois, conversa com o consultor pela área, sem WhatsApp. O consultor vê cada passo no funil e sabe o que fazer em seguida.
 
-> Em construção para a terceira parte do teste da Pancore ("Crie um CRM"). Este README acompanha o que já funciona.
+- **Versão publicada:** [pantrex-crm.vercel.app](https://pantrex-crm.vercel.app)
+- **Manual de uso, com as telas:** [docs/manual.md](docs/manual.md)
+- **Acessos de teste:** vão na entrega, para cada perfil (administrador, vendedor e cliente). Não ficam no repositório.
 
-**Versão publicada:** [pantrex-crm.vercel.app](https://pantrex-crm.vercel.app)
+## Para quem é
 
-## O que já funciona
+Para o consultor de uma associação de proteção veicular. Hoje ele cota pelo WhatsApp, refaz a mesma conta várias vezes por dia e confere numa planilha quem pagou. No Pantrex, o cliente faz a parte dele, e o consultor recebe a cotação pronta, o pagamento confirmado e as dúvidas num lugar só.
 
-- Login com perfis de **administrador** e **vendedor**, com sessão única por conta.
-- Cadastro do cliente e do veículo, com busca na tabela FIPE.
-- Cotação com os planos lado a lado, adicionais, cupom e adesão combinada; o preço é calculado no servidor.
-- Proposta pública por link, com a marca, enviada pelo WhatsApp.
-- Funil de negociações, histórico de cotações e Configuração de preços, planos e usuários.
+O CRM responde três perguntas sobre cada cliente:
 
-## Em construção
-
-- Várias pipelines (vendas, reunião, no-show), criadas pelo administrador.
-- Formulário público que leva o cliente direto para a pipeline e a etapa escolhidas.
-- Proposta que responde: o cliente avisa pelo link se quer fechar, se tem dúvida ou quando quer ser chamado.
-- Tela Hoje, com o próximo passo de cada cliente e follow-up automático.
-- Auditoria de tudo o que acontece.
-
-Construído com Next.js, TypeScript e Supabase, em parceria com o Claude Code.
-
-## Pastas
-
-| Pasta | O que tem |
+| Pergunta | Onde o consultor vê |
 | --- | --- |
-| `src/app/` | Rotas, telas e Server Actions (App Router) |
-| `src/components/` | Componentes de tela |
-| `src/application/` | Casos de uso: cotar, gerar cotação, mover no funil |
-| `src/domain/` | Regras de negócio e cálculo, em TypeScript puro |
-| `src/infrastructure/` | Supabase e FIPE |
-| `supabase/` | Configuração e migrations do banco |
-| `data/` | Tabelas de preço de exemplo e as regras do cálculo |
-| `tests/` | Testes |
+| Quem é | A negociação: cliente, veículo, de onde veio (anúncio, redes, busca...), cotações e área do cliente |
+| Em que pé está | O funil de cada pipeline, o histórico da negociação e a situação do pagamento e da mensalidade |
+| O que fazer agora | **Para fazer hoje**, no Início; os atendimentos esperando resposta; a pipeline de inadimplência |
 
-As dependências apontam para dentro: `app → application → domain`. O domínio não conhece tela nem banco, e o lint recusa a importação que quebrar essa ordem.
+## O que funciona
+
+**No site (cliente, sem login)**
+- Conversa de cotação: uma pergunta por vez, com a tabela FIPE e o preço calculado no servidor. A conversa cria o acesso à área do cliente, com o e-mail e uma senha. No fim, o pedido já cai no funil do consultor da vez, com a cotação pronta.
+- Proposta por link, com a marca e os planos lado a lado. "Quero este plano" cobra pelo Pix ou pelo cartão (Asaas, ambiente de testes) e, para quem recebeu a proposta do vendedor, cria antes o acesso à área do cliente. O número do cartão é digitado na página do Asaas e nunca passa pelo CRM.
+
+**Na área do cliente**
+- Os pedidos, a situação de cada um e o próximo passo.
+- Pagamentos com o comprovante, as próximas mensalidades e o link para pagar a que estiver em aberto.
+- Trocar de plano (vale quando a primeira mensalidade no valor novo é paga) e cancelar a proteção. Em até 7 dias do primeiro pagamento, o dinheiro volta.
+- Corrigir o veículo de um pedido fora da tabela: a cotação é refeita na hora.
+- Atendimento: conversa com o consultor, por pedido e por motivo.
+
+**No painel (equipe)**
+- Início com os números do mês e a lista **Para fazer hoje**.
+- Várias pipelines configuráveis (Vendas, Reunião, No-show e Inadimplência), com movimentos automáticos ao cotar e ao enviar a proposta.
+- Negociação com cotação, histórico, Pix gerado pelo painel e cancelamento.
+- Atendimentos com os clientes, com selo dos que esperam resposta.
+- Inadimplência: a mensalidade vencida abre um caso sozinha, e o caso fecha quando tudo é pago.
+- Conversas do site, para o administrador: onde as pessoas param na conversa e de onde vieram (UTM do link).
+- Configuração: pipelines, formulários, preços, planos, usuários e a ligação com o Asaas.
 
 ## Como rodar
 
-Precisa de Node.js 22 ou mais novo e de um projeto no [Supabase](https://supabase.com).
+Precisa de Node.js 22 ou mais novo e de um projeto no [Supabase](https://supabase.com). A chave do Asaas é opcional.
 
-1. Instale e preencha as chaves do seu projeto. O `.env.example` explica cada uma.
+1. Instale e preencha as variáveis. O `.env.example` explica cada uma.
 
    ```bash
    npm install
@@ -55,7 +56,7 @@ Precisa de Node.js 22 ou mais novo e de um projeto no [Supabase](https://supabas
 
    ```bash
    npx supabase link --project-ref SEU_PROJETO
-   npx supabase db push
+   npx supabase db push                # as migrations criam também as pipelines e os formulários de exemplo
    npm run carga
    npm run usuarios                    # as senhas sorteadas ficam num arquivo local, fora do Git
    ```
@@ -66,23 +67,49 @@ Precisa de Node.js 22 ou mais novo e de um projeto no [Supabase](https://supabas
    npm run dev
    ```
 
-No Supabase, desligue o cadastro público em **Authentication › Sign In**: quem cria usuário é o administrador, dentro do sistema.
+No Supabase, deixe o cadastro público desligado em **Authentication › Sign In**. Quem cria os usuários da equipe é o administrador, e a conta do cliente nasce no servidor.
+
+**Pagamentos (opcional).** Sem `ASAAS_API_KEY`, o resto funciona e a proposta não mostra o pagamento. Com a chave do ambiente de testes do Asaas, entre como administrador em **Configuração › Pagamentos** e toque em **Ligar o aviso**. Esse aviso precisa de um endereço público: no computador, o Pix é gerado, mas a confirmação do pagamento só chega na versão publicada ou por um túnel.
 
 ## Comandos
 
 | Comando | O que faz |
 | --- | --- |
 | `npm run dev` | Sobe o sistema na máquina |
-| `npm test` | Roda os testes |
-| `npm run teste:banco` | Roda os testes do banco num Postgres na memória (PGlite), com todas as migrations em ordem: não precisa de chave nem de internet |
+| `npm test` | Roda os testes de unidade (cálculo, regras, casos de uso) |
+| `npm run teste:banco` | Roda os testes do banco num Postgres na memória (PGlite), com todas as migrations em ordem. Não precisa de chave nem de internet |
 | `npm run verificar` | Testes, testes do banco, tipos, lint e build |
 | `npm run conexao` | Testa o acesso ao Supabase |
 | `npm run carga` | Devolve preços e planos aos valores do `data/dados.json` |
 | `npm run usuarios` | Cria um administrador e dois vendedores de teste |
 
+O `tests/banco.test.ts` fala com o Supabase do `.env.local`. Ele grava nesse banco e só roda quando existem o `.env.local` e o arquivo de usuários de teste.
+
+## Pastas
+
+| Pasta | O que tem |
+| --- | --- |
+| `src/app/` | Rotas, telas e Server Actions (App Router): site, proposta, área do cliente e painel |
+| `src/components/` | Componentes de tela |
+| `src/application/` | Casos de uso: cotar, conversa do site, conta do cliente, cobrança, proteção, atendimento |
+| `src/domain/` | Regras de negócio e o motor de cálculo, em TypeScript puro |
+| `src/infrastructure/` | Supabase, Asaas e FIPE |
+| `supabase/migrations/` | O banco inteiro: tabelas, políticas de acesso (RLS) e funções |
+| `data/` | Tabelas de preço de exemplo e as regras do cálculo |
+| `tests/` | Testes de unidade e, em `tests/banco-local/`, os testes do banco |
+
+As dependências apontam para dentro: `app → application → domain`. O domínio não conhece tela nem banco, e o lint recusa a importação que quebrar essa ordem.
+
 ## Segurança
 
-- O banco confere cada acesso (RLS): o vendedor só lê e altera as próprias negociações, e só o administrador muda a Configuração.
-- A chave secreta existe só no servidor. O navegador recebe apenas a chave pública.
-- O banco recusa qualquer alteração numa cotação gerada.
-- O login vale 3 dias, uma conta entra em um aparelho por vez, e um IP com pedidos demais é bloqueado por alguns minutos.
+- O banco confere cada acesso (RLS): o vendedor só lê e altera as próprias negociações, só o administrador muda a Configuração, e o cliente só vê os próprios pedidos.
+- A chave secreta do Supabase e a do Asaas existem só no servidor. O navegador recebe apenas a chave pública.
+- O preço nasce no servidor, em centavos inteiros. A tela manda as escolhas, nunca valores, e o banco recusa qualquer alteração numa cotação gerada.
+- A conta do cliente fica num cookie próprio, separado da sessão da equipe, e não abre o painel.
+- O link da proposta circula, então só o e-mail anotado no pedido cria o acesso à área do cliente.
+- Do cartão, o CRM guarda só a bandeira e os 4 últimos números. O aviso de pagamento do Asaas é conferido por um token.
+- O login da equipe vale 3 dias, uma conta entra em um aparelho por vez, e um IP com pedidos demais é bloqueado por alguns minutos.
+
+## Feito com IA
+
+Construído com Next.js 16, React 19, TypeScript, Tailwind 4 e Supabase, em parceria com o Claude Code, que assina os commits como coautor.
