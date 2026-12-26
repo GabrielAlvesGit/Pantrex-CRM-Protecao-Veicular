@@ -341,8 +341,18 @@ export async function gerarCobranca(
  * Asaas não respondeu, e o cartão pode ter passado; antes de tentar de novo, a tela confere.
  */
 export type PagamentoNoCartao =
-  | { situacao: "aprovado" | "em_analise" | "ja_pago" | "fechada" | "sem_resposta" }
+  | { situacao: "aprovado" | "em_analise" | "ja_pago" | "fechada" | "sem_resposta" | "em_curso" }
   | { situacao: "recusado"; motivo: string | null };
+
+/**
+ * RF57. Uma tentativa de cada vez no cartão de cada cobrança, entre todos os servidores. Separada da
+ * reserva da venda: o aviso de pago chega enquanto o cartão espera a resposta e programa a mensalidade.
+ */
+export interface TravaDoCartao {
+  /** Null: outra tentativa desta cobrança está na operadora agora */
+  reservar(cobranca: string): Promise<string | null>;
+  liberar(cobranca: string, reserva: string): Promise<void>;
+}
 
 const PAGA_NO_ASAAS = new Set(["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"]);
 const EM_ABERTO_NO_ASAAS = new Set(["PENDING", "OVERDUE"]);
@@ -350,11 +360,29 @@ const EM_ANALISE_NO_ASAAS = "AWAITING_RISK_ANALYSIS";
 
 /**
  * RF57. Paga no cartão uma cobrança que espera, com os dados que o cliente digitou na Pantrex. O Asaas
- * não deixa repetir com segurança: a situação é conferida antes, e de novo quando ele não responde,
- * para nunca cobrar duas vezes nem dizer que falhou o que passou. O cartão não é gravado em lugar
+ * não deixa repetir com segurança: a cobrança fica travada enquanto o cartão está na operadora (duas
+ * abas não vão juntas), a situação é conferida antes, e de novo quando ele não responde, para nunca
+ * cobrar duas vezes nem dizer que falhou o que passou. Sem resposta, a trava fica até vencer, e a
+ * próxima tentativa já acha a cobrança paga se o cartão passou. O cartão não é gravado em lugar
  * nenhum; a cobrança fica paga quando chega o aviso do Asaas, como no Pix.
  */
 export async function pagarNoCartao(
+  deps: { asaas: Pick<Asaas, "situacaoNoAsaas" | "pagarComCartao">; trava: TravaDoCartao },
+  pedido: { cobranca: string; pagamento: string; cartao: DadosDoCartao; titular: TitularParaOAsaas },
+): Promise<PagamentoNoCartao> {
+  const reserva = await deps.trava.reservar(pedido.cobranca);
+  if (!reserva) return { situacao: "em_curso" };
+  let segurar = false;
+  try {
+    const r = await tentarNoCartao(deps.asaas, pedido);
+    segurar = r.situacao === "sem_resposta";
+    return r;
+  } finally {
+    if (!segurar) await deps.trava.liberar(pedido.cobranca, reserva).catch((e: unknown) => console.error("Trava do cartão não liberada:", mensagemDoErro(e)));
+  }
+}
+
+async function tentarNoCartao(
   asaas: Pick<Asaas, "situacaoNoAsaas" | "pagarComCartao">,
   pedido: { pagamento: string; cartao: DadosDoCartao; titular: TitularParaOAsaas },
 ): Promise<PagamentoNoCartao> {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition, type ChangeEvent, type FormEvent } from "react";
+import { useId, useState, useSyncExternalStore, useTransition, type ChangeEvent, type FormEvent } from "react";
 import { Botao } from "@/components/ui/botao";
 import { Entrada } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
@@ -27,6 +27,11 @@ const MASCARAS: Partial<Record<CampoDoCartao, (texto: string) => string>> = {
     return n.length > 5 ? `${n.slice(0, 5)}-${n.slice(5)}` : n;
   },
 };
+
+/** Só no navegador, depois de a página carregar: antes disso, o botão não envia */
+const nada = () => () => {};
+const noNavegador = () => true;
+const noServidor = () => false;
 
 const SEM_SERVIDOR = "Não deu para falar com o servidor. Atualize a página antes de tentar de novo: se o cartão passou, o pagamento aparece aqui.";
 
@@ -55,6 +60,7 @@ export function PagarNoCartao({ valor_centavos, pagar }: {
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState<Feito | null>(null);
   const [ocupado, iniciar] = useTransition();
+  const pronto = useSyncExternalStore(nada, noNavegador, noServidor);
 
   const id = (nome: CampoDoCartao) => `${base}-${nome}`;
   const focarNoPrimeiro = (lista: Partial<Record<CampoDoCartao, string>>) => {
@@ -62,9 +68,9 @@ export function PagarNoCartao({ valor_centavos, pagar }: {
     if (primeiro) document.getElementById(id(primeiro))?.focus();
   };
 
+  // Sem name: se o formulário for enviado antes de a página carregar, nenhum campo vai junto
   const campo = (nome: CampoDoCartao) => ({
     id: id(nome),
-    name: nome,
     value: campos[nome],
     erro: erros[nome],
     disabled: ocupado,
@@ -126,7 +132,7 @@ export function PagarNoCartao({ valor_centavos, pagar }: {
   }
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="Dados do cartão" className="space-y-5">
+    <form method="post" onSubmit={enviar} noValidate aria-label="Dados do cartão" className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <Entrada
           {...campo("numero")}
@@ -160,7 +166,7 @@ export function PagarNoCartao({ valor_centavos, pagar }: {
       )}
 
       <div className="space-y-3">
-        <Botao type="submit" icone="cartao" ocupado={ocupado} className="w-full sm:w-auto">
+        <Botao type="submit" icone="cartao" ocupado={ocupado} disabled={!pronto} className="w-full sm:w-auto">
           {ocupado ? "Pagando…" : `Pagar ${reais(valor_centavos)}`}
         </Botao>
         <p className="flex gap-2 text-sm text-grafite">

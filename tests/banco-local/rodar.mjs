@@ -14,6 +14,7 @@ const TESTES = [
   ["atendimentos.mjs", "os atendimentos entre o cliente e o consultor (RF46 e RF53)"],
   ["proposta-e-diferenca.mjs", "a área do cliente pela proposta e a diferença acertada (RF51 e RF52)"],
   ["rodizio.mjs", "a fila do rodízio que o administrador vê (RF55)"],
+  ["trava-do-cartao.mjs", "uma tentativa de cada vez no cartão digitado na Pantrex (RF57)"],
 ];
 
 let comFalha = 0;

@@ -52,3 +52,16 @@ export async function contarAcesso(tipo: keyof typeof LIMITES, ip: string, soma 
   if (error) console.error("Contador de acessos fora do ar:", error.message);
   return data ?? 0;
 }
+
+/**
+ * RF57. Igual ao contarAcesso, mas fecha quando o contador não responde: o cartão vai à operadora, e
+ * deixar passar sem contar abre a porta para quem testa cartão roubado. Null: não deu para contar.
+ */
+export async function contarAcessoOuFechar(tipo: keyof typeof LIMITES, chave: string): Promise<number | null> {
+  const { data, error } = await clienteSecreto().rpc("contar_acesso", { p_chave: `${tipo}:${chave}`, p_soma: 1, ...LIMITES[tipo] });
+  if (error || typeof data !== "number") {
+    console.error("Contador do cartão fora do ar:", error?.message ?? "sem resposta");
+    return null;
+  }
+  return data;
+}

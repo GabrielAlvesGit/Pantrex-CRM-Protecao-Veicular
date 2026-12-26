@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { pagarNoCartao, type PagamentoNoCartao } from "@/application/cobranca";
 import { conferirCartao, type CampoDoCartao, type RespostaDoCartao } from "@/domain/cartao";
 import { asaas } from "@/infrastructure/asaas";
-import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
+import { contarAcessoOuFechar, ipDe } from "@/infrastructure/supabase/bloqueio";
+import { travaDoCartao } from "@/infrastructure/supabase/cobrancas";
 import { cobrancaParaPagar, obterConta } from "@/infrastructure/supabase/conta";
 import { hojeEmSaoPaulo } from "@/lib/formato";
 
@@ -37,7 +38,12 @@ function respostaDoAsaas(r: PagamentoNoCartao): RespostaDoCartao {
     case "fechada":
       return { ok: false, erro: "Esta cobrança não está mais em aberto. Atualize a página para ver os pagamentos." };
     case "sem_resposta":
-      return { ok: false, erro: "Não deu para confirmar se o cartão passou. Atualize a página antes de tentar de novo: se passou, o pagamento aparece aqui." };
+      return {
+        ok: false,
+        erro: "Não deu para confirmar se o cartão passou. Espere 2 minutos e atualize a página antes de tentar de novo: se passou, o pagamento aparece aqui.",
+      };
+    case "em_curso":
+      return { ok: false, erro: "Este pagamento já está sendo feito, talvez em outra aba. Espere um pouco e atualize a página para ver se passou." };
     case "recusado": {
       const motivo = motivoDoAsaas(r.motivo);
       const campo = motivo && CAMPO_DO_MOTIVO.find(([regra]) => regra.test(motivo))?.[1];
@@ -61,8 +67,11 @@ export async function pagarComCartao(numero: unknown, cobranca: unknown, recebid
   const lido = conferirCartao(recebido, hoje);
   if (!lido.ok) return { ok: false, erro: "Confira os campos marcados.", erros: lido.erros };
 
+  // Sem o contador, o cartão não vai: é ele que segura quem testa cartão roubado
   const ip = ipDe(await headers());
-  const espera = Math.max(await contarAcesso("cartoes", ip), await contarAcesso("cartoesDaConta", conta.id));
+  const [porIp, porConta] = await Promise.all([contarAcessoOuFechar("cartoes", ip), contarAcessoOuFechar("cartoesDaConta", conta.id)]);
+  if (porIp === null || porConta === null) return { ok: false, erro: NAO_SAIU };
+  const espera = Math.max(porIp, porConta);
   if (espera > 0) return { ok: false, erro: `Muitas tentativas seguidas no cartão. Espere ${Math.ceil(espera / 60)} min e tente de novo.` };
 
   try {
@@ -79,7 +88,8 @@ export async function pagarComCartao(numero: unknown, cobranca: unknown, recebid
     const celular = [pedido.cliente_celular, conta.celular].map((v) => (v ?? "").replace(/\D/g, "")).find((v) => /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(v));
     if (!celular) return { ok: false, erro: "Falta um celular com DDD no seu cadastro. Peça ao seu consultor para corrigir e tente de novo." };
 
-    const r = await pagarNoCartao(asaas, {
+    const r = await pagarNoCartao({ asaas, trava: travaDoCartao }, {
+      cobranca: c.id,
       pagamento: c.asaas_id,
       cartao: lido.cartao,
       titular: { ...lido.titular, nome: lido.cartao.nome, email: conta.email, celular },

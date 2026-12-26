@@ -1,11 +1,21 @@
 import "server-only";
-import type { BancoDeCobrancas, CobrancaRecusada, ReservaNoAsaas, VendaParaProgramar } from "@/application/cobranca";
+import type { BancoDeCobrancas, CobrancaRecusada, ReservaNoAsaas, TravaDoCartao, VendaParaProgramar } from "@/application/cobranca";
 import type { BancoDaProtecao } from "@/application/protecao";
 import { pagamentoQueFechou, type Assinatura, type Cobranca, type PagamentoDaVenda } from "@/domain/cobranca";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** RF57. Uma tentativa de cada vez no cartão de cada cobrança, no banco: vale entre os servidores */
+export const travaDoCartao: TravaDoCartao = {
+  async reservar(cobranca) {
+    return dados<string | null>(await clienteSecreto().rpc("reservar_pagamento_no_cartao", { p_cobranca: cobranca }));
+  },
+  async liberar(cobranca, reserva) {
+    dados(await clienteSecreto().rpc("liberar_pagamento_no_cartao", { p_cobranca: cobranca, p_reserva: reserva }));
+  },
+};
 
 /** Uma operação no Asaas por venda de cada vez (a função do banco trava a negociação para reservar) */
 const reservaNoAsaas: ReservaNoAsaas = {
