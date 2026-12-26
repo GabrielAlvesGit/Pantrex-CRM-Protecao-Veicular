@@ -8,8 +8,8 @@ import { avisar, fecharErros, tentar } from "@/components/ui/toast";
 import { explicarForaDaTabela, MENSAGEM_DE_ERRO, type Ajustes } from "@/domain/negociacao";
 import type { ResultadoDaCotacao } from "@/domain/tipos";
 import { dataBr, reais } from "@/lib/formato";
+import { CartaoDoPlano } from "@/components/cotacao/cartao-do-plano";
 import { calcular, gerar } from "../../acoes";
-import { CartaoDoPlano } from "./plano";
 
 const CUPONS = [
   { valor: "0", nome: "Sem cupom" },
@@ -167,13 +167,15 @@ export function Cotador({
                   conflitos={conflitos}
                   aoEscolher={() => mudar({ plano: p.plano })}
                   aoMarcar={(a, marcado) => marcar(p.plano, a, marcado)}
-                  adesaoCombinada={ajustes.adesoes[p.plano] ?? null}
-                  aoCombinarAdesao={(centavos, texto) => {
-                    const ilegivel = centavos === null && texto.trim() !== "";
-                    setIlegiveis((atuais) => [...atuais.filter((x) => x !== p.plano), ...(ilegivel ? [p.plano] : [])]);
-                    if (ilegivel) return;
-                    const resto = semChave(ajustes.adesoes, p.plano);
-                    mudar({ adesoes: centavos === null ? resto : { ...resto, [p.plano]: centavos } }, 500);
+                  adesao={{
+                    combinada: ajustes.adesoes[p.plano] ?? null,
+                    aoCombinar: (centavos, texto) => {
+                      const ilegivel = centavos === null && texto.trim() !== "";
+                      setIlegiveis((atuais) => [...atuais.filter((x) => x !== p.plano), ...(ilegivel ? [p.plano] : [])]);
+                      if (ilegivel) return;
+                      const resto = semChave(ajustes.adesoes, p.plano);
+                      mudar({ adesoes: centavos === null ? resto : { ...resto, [p.plano]: centavos } }, 500);
+                    },
                   }}
                 />
               ))}

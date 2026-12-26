@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Botao } from "@/components/ui/botao";
 import { Entrada } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
@@ -53,12 +53,14 @@ function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean; precisaAre
  * conversas. Os valores chegam prontos do servidor; daqui saem só o plano, a forma e, se o Asaas
  * ainda não conhece o cliente, o CPF.
  */
-export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe, area, consultor }: {
+export function QueroEstePlano({ token, conta, pedeCpf, principal, abrir = false, trocaDe, area, consultor }: {
   token: string;
   conta: PrimeiraCobranca;
   pedeCpf: boolean;
   /** O plano que o vendedor escolheu: o botão aparece mais forte */
   principal: boolean;
+  /** RF56: o cliente acabou de montar este plano na área dele. O pagamento já aparece aberto, à vista */
+  abrir?: boolean;
   /** Já há uma cobrança de outro plano: ela é cancelada quando esta sair */
   trocaDe: string | null;
   area: Area;
@@ -66,7 +68,11 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe, area
   consultor: string;
 }) {
   const router = useRouter();
-  const [aberto, setAberto] = useState(false);
+  const [aberto, setAberto] = useState(abrir);
+  const painel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (abrir) painel.current?.scrollIntoView({ block: "start" });
+  }, [abrir]);
   // O acesso ficou pronto agora: o pagamento aparece já, sem esperar a página voltar do servidor
   const [ligada, setLigada] = useState(false);
   const [cpf, setCpf] = useState("");
@@ -99,7 +105,11 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe, area
   };
 
   return (
-    <section className="space-y-5 rounded-cartao border border-linha bg-nevoa p-5 print:hidden" aria-label={`Contratar o plano ${conta.plano_nome}`}>
+    <section
+      ref={painel}
+      className="scroll-mt-4 space-y-5 rounded-cartao border border-linha bg-nevoa p-5 print:hidden"
+      aria-label={`Contratar o plano ${conta.plano_nome}`}
+    >
       <div>
         <h3 className="text-xl font-bold">Contratar o plano {conta.plano_nome}</h3>
         <p className="mt-1 text-grafite">Hoje você paga:</p>

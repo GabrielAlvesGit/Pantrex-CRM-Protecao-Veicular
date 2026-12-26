@@ -5,9 +5,13 @@ import { CampoDinheiro } from "@/components/ui/campo";
 import type { PlanoCotado } from "@/domain/tipos";
 import { reais } from "@/lib/formato";
 
-/** Um plano da comparação, com o que o vendedor pode ajustar nele. */
+/**
+ * Um plano da comparação, com o que dá para escolher nele: o plano e os adicionais. A cotação do
+ * vendedor e a montagem do plano pela área do cliente (RF56) usam o mesmo cartão; só o vendedor
+ * combina outra adesão.
+ */
 export function CartaoDoPlano({
-  plano: p, escolhido, marcados, atualizando, destaques, conflitos, aoEscolher, aoMarcar, aoCombinarAdesao, adesaoCombinada,
+  plano: p, escolhido, marcados, atualizando, destaques, conflitos, aoEscolher, aoMarcar, adesao,
 }: {
   /** Os valores, calculados no servidor */
   plano: PlanoCotado;
@@ -20,8 +24,8 @@ export function CartaoDoPlano({
   conflitos: Record<string, string[]>;
   aoEscolher: () => void;
   aoMarcar: (adicional: string, marcado: boolean) => void;
-  aoCombinarAdesao: (centavos: number | null, texto: string) => void;
-  adesaoCombinada: number | null;
+  /** Só na cotação do vendedor: a adesão combinada com o cliente. Sem isto, a adesão aparece como valor */
+  adesao?: { combinada: number | null; aoCombinar: (centavos: number | null, texto: string) => void };
 }) {
   const [todos, setTodos] = useState(false);
   const cheio = p.mensalidade_original_centavos + p.adicionais_centavos;
@@ -77,17 +81,26 @@ export function CartaoDoPlano({
       )}
 
       <div className="border-t border-linha px-6 py-5">
-        <CampoDinheiro
-          rotulo="Adesão, paga uma vez"
-          centavos={adesaoCombinada}
-          aoMudar={aoCombinarAdesao}
-          placeholder={reais(p.adesao_original_centavos).replace(/^R\$\s*/, "")}
-          ajuda={
-            p.adesao_final_centavos === p.adesao_original_centavos
-              ? "Valor da tabela. Digite outro se vocês combinarem."
-              : `Na tabela: ${reais(p.adesao_original_centavos)}. Apague para voltar.`
-          }
-        />
+        {adesao ? (
+          <CampoDinheiro
+            rotulo="Adesão, paga uma vez"
+            centavos={adesao.combinada}
+            aoMudar={adesao.aoCombinar}
+            placeholder={reais(p.adesao_original_centavos).replace(/^R\$\s*/, "")}
+            ajuda={
+              p.adesao_final_centavos === p.adesao_original_centavos
+                ? "Valor da tabela. Digite outro se vocês combinarem."
+                : `Na tabela: ${reais(p.adesao_original_centavos)}. Apague para voltar.`
+            }
+          />
+        ) : (
+          <div className={`suave ${atualizando ? "opacity-40" : ""}`}>
+            <p className="flex items-baseline justify-between gap-4 font-semibold">
+              Adesão <span className="dinheiro">{reais(p.adesao_final_centavos)}</span>
+            </p>
+            <p className="text-sm text-grafite">Paga uma vez só, na contratação.</p>
+          </div>
+        )}
       </div>
 
       <div className="flex-1 border-t border-linha px-6 py-5">

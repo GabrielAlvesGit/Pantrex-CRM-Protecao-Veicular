@@ -80,3 +80,12 @@ export const regraDosAjustes = z.object({
   adesoes: z.record(id, z.number().int().min(0).max(100_000_00)).refine(poucos),
   cupom_pct: z.number().nullable(),
 });
+
+/**
+ * RF56. O que a montagem do plano pela área do cliente manda: só o plano e os adicionais. A data, a
+ * base, o cupom e a adesão vêm da proposta, no servidor; qualquer outro campo que chegar é descartado.
+ */
+export const regraDaEscolha = z.object({
+  plano: id.nullable(),
+  adicionais: z.record(id, z.array(id).max(50)).refine(poucos),
+});

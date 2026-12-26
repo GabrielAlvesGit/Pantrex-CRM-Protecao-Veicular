@@ -146,6 +146,9 @@ export interface Ajustes {
   cupom_pct: number | null;
 }
 
+/** RF56. O que o cliente escolhe quando monta o plano pela área dele. O resto vem da proposta, no servidor. */
+export type EscolhaDoCliente = Pick<Ajustes, "plano" | "adicionais">;
+
 interface ComNome {
   id: string;
   nome: string;

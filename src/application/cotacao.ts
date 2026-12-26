@@ -1,5 +1,7 @@
 import { cotar } from "@/domain/motor/cotar";
-import { podeCotar, type Ajustes, type Negociacao, type NegociacaoCotavel, type Retrato } from "@/domain/negociacao";
+import {
+  podeCotar, type Ajustes, type Cotacao, type EscolhaDoCliente, type Negociacao, type NegociacaoCotavel, type Retrato,
+} from "@/domain/negociacao";
 import type { CodigoDeErro, Configuracao, EntradaDaCotacao, MarcaDaLista, ResultadoDaCotacao } from "@/domain/tipos";
 
 /** De onde vêm os preços. */
@@ -153,4 +155,28 @@ export async function cotarPeloSite(
   );
   if (r.situacao !== "gerada") return null;
   return r.status === "ok" ? { status: "ok", token: r.token } : { status: "fora_da_tabela" };
+}
+
+type PropostaAnterior = Pick<Cotacao, "status" | "valida_ate" | "retrato"> | null;
+
+/**
+ * RF56. As condições de quando o cliente monta o plano pela área dele. Enquanto a proposta mais
+ * recente vale, ficam a data, a base, o cupom e as adesões dela: o desconto combinado com o consultor
+ * continua, e a validade não cresce. Vencida, ou sem planos, valem os preços de hoje, na base de quem
+ * atende, sem cupom e com a adesão da tabela. Do cliente vêm só o plano e os adicionais.
+ */
+export function ajustesDoCliente(ultima: PropostaAnterior, hoje: string, base: string, escolha: EscolhaDoCliente): Ajustes {
+  const { plano, adicionais } = escolha;
+  if (ultima?.status !== "ok" || !ultima.valida_ate || ultima.valida_ate < hoje) {
+    return { data: hoje, base, plano, adicionais, adesoes: {}, cupom_pct: null };
+  }
+  const e = ultima.retrato.entrada;
+  return { data: e.data, base: e.base, plano, adicionais, adesoes: e.adesoes ?? {}, cupom_pct: e.cupom_pct ?? null };
+}
+
+/** RF56. A montagem começa de onde a proposta mais recente parou: o plano e os adicionais dela */
+export function escolhaDaProposta(ultima: PropostaAnterior): EscolhaDoCliente {
+  if (ultima?.status !== "ok") return { plano: null, adicionais: {} };
+  const { plano, adicionais } = ultima.retrato.entrada;
+  return { plano: plano ?? null, adicionais: adicionais ?? {} };
 }

@@ -203,8 +203,9 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
     setEnviando(false);
     if (!("pronto" in r)) return setAviso({ erro: r.erro, recomecar: "recomecar" in r && r.recomecar });
     setPronto(r.pronto);
-    // RF47: quem tem conta acompanha pela área do cliente, que já abre com o pedido novo
-    if (r.pronto.naConta) router.replace(`/conta?pedido=${r.pronto.numero}`);
+    // RF47: quem tem conta acompanha pela área do cliente, que já abre com o pedido novo. Com a
+    // proposta pronta, abre na montagem do plano, com os adicionais (RF56)
+    if (r.pronto.naConta) router.replace(r.pronto.proposta ? montagem(r.pronto.numero, true) : `/conta?pedido=${r.pronto.numero}`);
   };
 
   const recomecar = () => {
@@ -543,7 +544,9 @@ function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }
       </DoBot>
       <DoBot>
         {naConta
-          ? `Abrindo a sua área do cliente: lá você vê a proposta, paga e conversa com ${vendedor}, quando quiser.`
+          ? proposta
+            ? `Abrindo a sua área do cliente para você montar o plano, com os adicionais que quiser, e pagar pelo Pix ou pelo cartão.`
+            : `Abrindo a sua área do cliente: lá você vê a proposta, paga e conversa com ${vendedor}, quando quiser.`
           : proposta
             ? `Para contratar, abra a cotação e toque em Quero este plano: lá você cria o acesso à sua área e paga pelo Pix ou pelo cartão.`
             : `${vendedor} fala com você pelo celular que você informou.`}
@@ -552,17 +555,25 @@ function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }
   );
 }
 
+/** RF56. A montagem do plano do pedido na área do cliente; "novo" mostra as boas-vindas de quem veio da conversa */
+const montagem = (numero: number, novo = false) => `/conta/pedidos/${numero}/plano${novo ? "?novo=1" : ""}`;
+
 function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
   const { numero, proposta, naConta } = pronto;
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      {proposta && naConta && (
+        <BotaoLink estilo="destaque" icone="adicionais" href={montagem(numero, true)}>
+          Montar o meu plano
+        </BotaoLink>
+      )}
       {proposta && (
-        <BotaoLink estilo="destaque" icone="cotacoes" href={`/p/${proposta}`} target="_blank" rel="noopener">
+        <BotaoLink estilo={naConta ? "secundario" : "destaque"} icone="cotacoes" href={`/p/${proposta}`} target="_blank" rel="noopener">
           Ver minha cotação
         </BotaoLink>
       )}
-      {naConta && (
-        <BotaoLink estilo={proposta ? "secundario" : "destaque"} icone="cliente" href={`/conta?pedido=${numero}`}>
+      {naConta && !proposta && (
+        <BotaoLink estilo="destaque" icone="cliente" href={`/conta?pedido=${numero}`}>
           Abrir a minha área
         </BotaoLink>
       )}

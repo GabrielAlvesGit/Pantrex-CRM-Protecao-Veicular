@@ -26,6 +26,10 @@ const LIMITES = {
   propostas: { p_limite: 20, p_janela: "30 minutes", p_bloqueio: "15 minutes" },
   /** RF46: as mensagens do cliente nos atendimentos. Uma conversa de verdade fica bem abaixo disso */
   mensagens: { p_limite: 60, p_janela: "10 minutes", p_bloqueio: "15 minutes" },
+  /** RF56: cada plano ou adicional marcado na montagem recalcula os preços. Contado por conta */
+  montagens: { p_limite: 300, p_janela: "10 minutes", p_bloqueio: "10 minutes" },
+  /** RF56: cada proposta que o cliente gera na montagem, que também cancela a cobrança da anterior. Por conta */
+  cotacoes: { p_limite: 12, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
 } as const;
 
 /** Na Vercel, o x-real-ip é escrito por ela: quem acessa não consegue inventar outro. */

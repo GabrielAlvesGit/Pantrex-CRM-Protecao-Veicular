@@ -165,6 +165,14 @@ export function situacaoDoPedido(
   return { tipo: "proposta_pronta", ate: cotacao.valida_ate };
 }
 
+/**
+ * RF56. O cliente monta o plano pela área dele, como o consultor faz na cotação, antes de qualquer
+ * dinheiro: com a proposta pronta ou vencida, com o Pix vencido ou esperando o pagamento. Depois que a
+ * proteção começa, a troca de plano é pela página do pedido (RF50).
+ */
+export const podeMontarPlano = (s: SituacaoDoPedido) =>
+  s.tipo === "proposta_pronta" || s.tipo === "proposta_vencida" || s.tipo === "pix_vencido" || s.tipo === "aguardando";
+
 /** Como o veículo aparece no pedido: "Chevrolet Onix, 2022", ou nada quando o consultor completa */
 export function veiculoDoPedido(p: Pick<PedidoDoCliente, "marca" | "modelo" | "ano_modelo">): string | null {
   if (!p.marca || !p.modelo) return null;

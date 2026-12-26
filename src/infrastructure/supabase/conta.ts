@@ -211,6 +211,41 @@ export async function pedidoDaConta(contaId: string, numero: number): Promise<{ 
   return { ...pedido.data, cotacao: cotacao.data };
 }
 
+/** RF56. O pedido inteiro, quem atende e a proposta mais recente: só para o servidor montar o plano */
+export interface PedidoParaMontar {
+  negociacao: Negociacao;
+  autor: { id: string; nome: string; whatsapp: string; base_id: string | null };
+  ultima: Cotacao | null;
+}
+
+/**
+ * RF56. O que o servidor precisa quando o cliente monta o plano: o veículo do pedido, o consultor
+ * (a cotação sai em nome dele, como a da conversa do site) e a proposta mais recente, de onde vêm o
+ * cupom e a adesão. Lido com a chave do servidor e sempre preso à conta; nada disso vai para a tela.
+ */
+export async function pedidoParaMontar(contaId: string, numero: number): Promise<PedidoParaMontar | null> {
+  if (!Number.isSafeInteger(numero) || numero < 1) return null;
+  const banco = clienteSecreto();
+  const pedido = await banco
+    .from("negociacoes")
+    .select("*, vendedor:perfis(id, nome, whatsapp, base_id)")
+    .eq("conta_id", contaId)
+    .eq("numero", numero)
+    .maybeSingle<Negociacao & { vendedor: PedidoParaMontar["autor"] | null }>();
+  if (pedido.error) throw new Error(`pedido para montar: ${pedido.error.message}`);
+  if (!pedido.data?.vendedor) return null;
+  const { vendedor, ...negociacao } = pedido.data;
+  const cotacao = await banco
+    .from("cotacoes")
+    .select("*")
+    .eq("negociacao_id", negociacao.id)
+    .order("numero", { ascending: false })
+    .limit(1)
+    .maybeSingle<Cotacao>();
+  if (cotacao.error) throw new Error(`proposta para montar: ${cotacao.error.message}`);
+  return { negociacao, autor: vendedor, ultima: cotacao.data };
+}
+
 /** RF47 (26/12). O pedido depois da correção do veículo, com o que o servidor precisa para cotar em seguida */
 export type VeiculoNoPedido =
   | { mudou: false; vendedor: string }

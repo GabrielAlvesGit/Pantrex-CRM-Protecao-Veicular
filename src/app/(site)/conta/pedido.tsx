@@ -4,7 +4,9 @@ import { BotaoLink } from "@/components/ui/botao";
 import { Icone, type NomeDoIcone } from "@/components/ui/icone";
 import type { Assunto } from "@/domain/atendimento";
 import type { FormaDePagamento } from "@/domain/cobranca";
-import { correcaoDoVeiculo, situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido } from "@/domain/conta";
+import {
+  correcaoDoVeiculo, podeMontarPlano, situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido,
+} from "@/domain/conta";
 import { dataBr, hojeEmSaoPaulo, plural, reais } from "@/lib/formato";
 import { corrigirMeuVeiculo } from "./acoes";
 import { CorrigirVeiculo } from "./corrigir-veiculo";
@@ -30,8 +32,9 @@ const diaDe = (iso: string) => dataBr(hojeEmSaoPaulo(new Date(iso)));
 
 /**
  * RF47. Um pedido na área do cliente: em que pé está e o próximo passo, com o botão para dar esse passo.
- * Pagar abre a proposta (Pix ou cartão) ou a página de pagamento do Asaas; o resto é com o consultor,
- * pelos atendimentos do pedido (RF46), que já abrem com o assunto escrito.
+ * Antes de pagar, o cliente monta o plano com os adicionais (RF56); pagar abre a proposta (Pix ou
+ * cartão) ou a página de pagamento do Asaas; o resto é com o consultor, pelos atendimentos do pedido
+ * (RF46), que já abrem com o assunto escrito.
  */
 export function CartaoDoPedido({ pedido, hoje, novidades = 0 }: { pedido: PedidoDoCliente; hoje: string; novidades?: number }) {
   const s = situacaoDoPedido(pedido, hoje);
@@ -43,7 +46,8 @@ export function CartaoDoPedido({ pedido, hoje, novidades = 0 }: { pedido: Pedido
   // RF47 (26/12): fora da tabela, ou sem veículo, o cliente mesmo corrige e a cotação sai na hora
   const modo = correcaoDoVeiculo(pedido);
   const corrigir = modo && <CorrigirVeiculo modo={modo} vendedor={pedido.vendedor} acao={corrigirMeuVeiculo.bind(null, pedido.numero)} />;
-  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, falar, pagamentos: `/conta/pedidos/${pedido.numero}`, corrigir });
+  const montar = podeMontarPlano(s) ? `/conta/pedidos/${pedido.numero}/plano` : null;
+  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, falar, pagamentos: `/conta/pedidos/${pedido.numero}`, corrigir, montar });
 
   return (
     <article aria-labelledby={`pedido-${pedido.id}`} className="rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
@@ -85,10 +89,12 @@ interface Contexto {
   pagamentos: string;
   /** O botão de corrigir ou informar o veículo, quando o cliente pode (RF47, 26/12) */
   corrigir: ReactNode;
+  /** A montagem do plano com os adicionais, quando o cliente pode (RF56) */
+  montar: string | null;
 }
 
 /** O que dizer em cada situação e o botão do próximo passo. Uma ação forte por pedido, no máximo. */
-function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, corrigir }: Contexto): { texto: ReactNode; acoes: ReactNode } {
+function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, corrigir, montar }: Contexto): { texto: ReactNode; acoes: ReactNode } {
   const verPagamentos = (rotulo: string) => (
     <BotaoLink estilo="secundario" icone="recibo" href={pagamentos}>
       {rotulo}
@@ -96,6 +102,8 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, c
   );
   const verProposta = (rotulo: string, estilo: "destaque" | "secundario" = "destaque") =>
     proposta && <BotaoLink estilo={estilo} icone="cotacoes" href={proposta}>{rotulo}</BotaoLink>;
+  const montarPlano = (rotulo: string, estilo: "destaque" | "secundario" = "destaque") =>
+    montar && <BotaoLink estilo={estilo} icone="adicionais" href={montar}>{rotulo}</BotaoLink>;
   const pedir = (assunto: Assunto, rotulo: string) => (
     <BotaoLink estilo="secundario" icone="conversa" href={falar(assunto)}>
       {rotulo}
@@ -141,23 +149,49 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, c
     }
     case "proposta_pronta":
       return {
-        texto: <p>Os planos e os preços valem até {dataBr(s.ate)}. Escolha o plano e pague pelo Pix ou pelo cartão.</p>,
-        acoes: verProposta("Ver a proposta e escolher o plano"),
+        texto: <p>Os planos e os preços valem até {dataBr(s.ate)}. Monte o seu plano, com os adicionais que quiser, e pague pelo Pix ou pelo cartão.</p>,
+        acoes: montar ? (
+          <>
+            {montarPlano("Montar o meu plano")}
+            {verProposta("Ver a proposta", "secundario")}
+          </>
+        ) : (
+          verProposta("Ver a proposta e escolher o plano")
+        ),
       };
     case "proposta_vencida":
       return {
-        texto: <p>Os preços desta proposta já não valem. Peça uma nova a {vendedor}: sai com os preços de hoje.</p>,
-        acoes: pedir("proposta_nova", "Pedir uma nova proposta"),
+        texto: montar ? (
+          <p>Os preços desta proposta já não valem. Monte o plano de novo com os preços de hoje, ou peça uma proposta nova a {vendedor}.</p>
+        ) : (
+          <p>Os preços desta proposta já não valem. Peça uma nova a {vendedor}: sai com os preços de hoje.</p>
+        ),
+        acoes: (
+          <>
+            {montarPlano("Montar com os preços de hoje")}
+            {pedir("proposta_nova", "Pedir uma nova proposta")}
+          </>
+        ),
       };
     case "pix_vencido":
       return {
         texto: <p>O Pix venceu sem o pagamento. Na proposta, gere outro com o mesmo plano, ou pague pelo cartão.</p>,
-        acoes: verProposta("Abrir a proposta"),
+        acoes: (
+          <>
+            {verProposta("Abrir a proposta")}
+            {montarPlano("Mudar o plano", "secundario")}
+          </>
+        ),
       };
     case "aguardando":
       return {
         texto: <p>Falta pagar a adesão e a 1ª mensalidade. O pagamento vale até {dataBr(s.vencimento)}.</p>,
-        acoes: verProposta("Pagar agora"),
+        acoes: (
+          <>
+            {verProposta("Pagar agora")}
+            {montarPlano("Mudar o plano ou os adicionais", "secundario")}
+          </>
+        ),
       };
     case "em_conferencia":
       return {

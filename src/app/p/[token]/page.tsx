@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
+import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
@@ -29,9 +30,11 @@ export async function generateMetadata({ params }: PageProps<"/p/[token]">): Pro
 }
 
 /** RF12: aberta, sem login. Lê só o retrato gravado e não mostra telefone, e-mail nem placa do cliente. */
-export default async function Proposta({ params }: PageProps<"/p/[token]">) {
+export default async function Proposta({ params, searchParams }: PageProps<"/p/[token]">) {
   await connection();
   const { token } = await params;
+  // RF56: quem montou o plano na área do cliente chega com o pagamento do plano escolhido já aberto
+  const contratar = (await searchParams).contratar === "1";
   const proposta = await lerProposta(token);
   if (!proposta || proposta.retrato.resultado.status !== "ok") notFound();
 
@@ -60,6 +63,9 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
   const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
   // Sem o Asaas ligado, o botão só daria erro: a proposta fica só para consulta, e a conversa segue pela área do cliente
   const podePagar = !recebido && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
+  // RF56: o dono do pedido, logado, monta o plano com os adicionais na área dele, antes de pagar
+  const montar =
+    !recebido && ultima && negociacao?.conta_id && visitante?.id === negociacao.conta_id ? `/conta/pedidos/${negociacao.numero}/plano` : null;
 
   // RF51: o pagamento e as conversas com o consultor ficam na área do cliente do pedido. Pela proposta,
   // ela só nasce com o e-mail que o consultor anotou
@@ -91,6 +97,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
         conta={conta}
         pedeCpf={!negociacao?.asaas_cliente}
         principal={principal}
+        abrir={principal && contratar}
         trocaDe={trocaDe}
         area={area}
         consultor={primeiroNome}
@@ -158,7 +165,16 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
           ) : vencida ? (
             <div role="status" className="rounded-cartao bg-perigo-claro px-5 py-4 text-perigo">
               <p className="font-semibold">Esta proposta venceu em {validade}</p>
-              <p>Os valores podem ter mudado. Toque em Pedir uma proposta nova para falar com {primeiroNome}: a nova sai com os preços de hoje.</p>
+              {montar ? (
+                <>
+                  <p>Os valores podem ter mudado. Monte o plano de novo com os preços de hoje, ou peça uma proposta nova a {primeiroNome}.</p>
+                  <BotaoLink estilo="secundario" icone="adicionais" href={montar} className="mt-3 print:hidden">
+                    Montar com os preços de hoje
+                  </BotaoLink>
+                </>
+              ) : (
+                <p>Os valores podem ter mudado. Toque em Pedir uma proposta nova para falar com {primeiroNome}: a nova sai com os preços de hoje.</p>
+              )}
             </div>
           ) : (
             !ultima && (
@@ -203,6 +219,11 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
               <p className="text-grafite">O seu plano</p>
               <h2 id="titulo-plano" className="text-4xl font-bold">{escolhido.nome}</h2>
               <p className="mt-1 text-grafite">{escolhido.descricao}</p>
+              {montar && !vencida && (
+                <BotaoLink estilo="discreto" icone="adicionais" href={montar} className="mt-1 -ml-2 print:hidden">
+                  Mudar o plano ou os adicionais
+                </BotaoLink>
+              )}
               <div className="mt-6 grid items-start gap-x-12 gap-y-8 md:grid-cols-2 print:grid-cols-2">
                 <ContaDoPlano plano={escolhido} />
                 <Pagamentos plano={escolhido} participacao={resultado.participacao} rastreador={resultado.cobra_rastreador} />
@@ -214,7 +235,16 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
           ) : (
             <section aria-labelledby="titulo-planos">
               <h2 id="titulo-planos" className="text-3xl font-bold">Os planos para o seu veículo</h2>
-              <p className="mt-2 max-w-xl text-grafite">Compare e conte para {primeiroNome} qual combina mais com você.</p>
+              {montar && !vencida ? (
+                <>
+                  <p className="mt-2 max-w-xl text-grafite">Compare e escolha o seu. Para acrescentar adicionais, monte o plano na sua área.</p>
+                  <BotaoLink estilo="secundario" icone="adicionais" href={montar} className="mt-4 print:hidden">
+                    Montar o meu plano
+                  </BotaoLink>
+                </>
+              ) : (
+                <p className="mt-2 max-w-xl text-grafite">Compare e conte para {primeiroNome} qual combina mais com você.</p>
+              )}
             </section>
           )}
 
