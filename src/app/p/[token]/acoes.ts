@@ -148,10 +148,12 @@ export async function criarAreaPelaProposta(token: unknown, recebido: unknown, m
   const ip = ipDe(await headers());
   const espera = Math.max(await contarAcesso("contas", ip), await contarAcesso("senhas", ip));
   if (espera > 0) return { ok: false, ...esperar(espera) };
-  // Além do IP, cada proposta tem o seu limite, que só conta e-mail que não é o do pedido: aqui só lê
+  // Além do IP, cada proposta tem o seu limite, de qualquer rede. A tentativa é reservada antes, para
+  // pedidos juntos não passarem do limite, e devolvida no fim se o e-mail for o do pedido
   const doLink = daProposta(token);
-  const esperaDoLink = await contarAcesso("propostas", doLink, 0);
+  const esperaDoLink = await contarAcesso("propostas", doLink);
   if (esperaDoLink > 0) return { ok: false, ...esperar(esperaDoLink) };
+  let emailErrado = false;
 
   try {
     const pedido = await pedidoDoLink(token);
@@ -167,11 +169,13 @@ export async function criarAreaPelaProposta(token: unknown, recebido: unknown, m
     if (r.situacao === "pede_senha") {
       return { ok: false, pedeSenha: true, campo: "senha", erro: "Este e-mail já tem conta na Pantrex. Digite a senha dela para entrar." };
     }
-    if (r.motivo === "outro_email") await contarAcesso("propostas", doLink);
+    emailErrado = r.motivo === "outro_email";
     return { ok: false, ...NA_AREA[r.motivo] };
   } catch (e) {
     console.error("Área do cliente pela proposta não saiu:", e instanceof Error ? e.message : e);
     return { ok: false, erro: AREA_NAO_SAIU };
+  } finally {
+    if (!emailErrado) await contarAcesso("propostas", doLink, -1);
   }
 }
 
