@@ -1,6 +1,6 @@
-import { seloDoPagamento, type CobrancaNoCard } from "./cobranca";
+import { seloDoPagamento, valeAteSeCancelar, type CobrancaNoCard, type FormaDePagamento, type QuemCancelou } from "./cobranca";
 import type { Leitura } from "./conversa";
-import type { TipoDeVeiculo } from "./tipos";
+import type { ResultadoOk, TipoDeVeiculo } from "./tipos";
 
 // ------------------------------------------------------------------ a senha (RF47)
 /** Senhas que qualquer um tenta primeiro. A lista é curta de propósito: pega o óbvio, sem irritar. */
@@ -23,9 +23,32 @@ export type TipoDaEtapa = "aberta" | "ganha" | "perdida";
 
 /** Uma cobrança como a área do cliente recebe: sem os dados do Pix, com o link só enquanto vale pagar */
 export interface CobrancaDoCliente extends CobrancaNoCard {
+  id: string;
+  forma: FormaDePagamento;
   plano_nome: string | null;
   mensalidade_centavos: number | null;
+  /** RF48: do cartão, só a bandeira e os 4 últimos números */
+  cartao_bandeira: string | null;
+  cartao_final: string | null;
+  /** O comprovante do Asaas, só nas pagas */
+  comprovante: string | null;
   link: string | null;
+}
+
+/** A mensalidade programada, como a área do cliente recebe */
+export interface AssinaturaDoCliente {
+  plano: string | null;
+  plano_nome: string;
+  valor_centavos: number;
+  primeiro_vencimento: string;
+  forma: FormaDePagamento;
+  /** O Asaas cobra o cartão sozinho todo mês */
+  automatica: boolean;
+  cartao_bandeira: string | null;
+  cartao_final: string | null;
+  cancelada_em: string | null;
+  quem_cancelou: QuemCancelou | null;
+  vale_ate: string | null;
 }
 
 /** Um pedido na área do cliente: o que é dele, sem o histórico nem as anotações da equipe */
@@ -45,7 +68,7 @@ export interface PedidoDoCliente {
   /** A cotação mais recente */
   cotacao: { token: string; valida_ate: string | null; status: string } | null;
   cobrancas: CobrancaDoCliente[];
-  assinatura: { plano_nome: string; valor_centavos: number; primeiro_vencimento: string } | null;
+  assinatura: AssinaturaDoCliente | null;
 }
 
 export type SituacaoDoPedido =
@@ -55,8 +78,17 @@ export type SituacaoDoPedido =
   | { tipo: "pix_vencido" }
   | { tipo: "aguardando"; vencimento: string; link: string | null }
   | { tipo: "em_conferencia" }
-  | { tipo: "ativa"; plano: string | null; desde: string | null; proxima: CobrancaDoCliente | null }
-  | { tipo: "em_aberto"; dias: number; total_centavos: number; quantas: number; link: string | null }
+  | {
+      tipo: "ativa";
+      plano: string | null;
+      desde: string | null;
+      proxima: CobrancaDoCliente | null;
+      /** Como a mensalidade é paga, quando já está programada */
+      forma: FormaDePagamento | null;
+      automatica: boolean;
+    }
+  | { tipo: "em_aberto"; dias: number; total_centavos: number; quantas: number; link: string | null; forma: FormaDePagamento }
+  | { tipo: "cancelada"; plano: string; vale_ate: string; vigente: boolean }
   | { tipo: "encerrado" };
 
 /**
@@ -64,19 +96,40 @@ export type SituacaoDoPedido =
  * do card do funil (seloDoPagamento): o cliente e o vendedor nunca veem situações diferentes.
  * Mensalidade em aberto vem antes de tudo; depois, o que o dinheiro diz; por fim, a proposta.
  */
-export function situacaoDoPedido(pedido: Pick<PedidoDoCliente, "etapa_tipo" | "cotacao" | "cobrancas">, hoje: string): SituacaoDoPedido {
-  const { cobrancas, cotacao } = pedido;
+export function situacaoDoPedido(
+  pedido: Pick<PedidoDoCliente, "etapa_tipo" | "cotacao" | "cobrancas"> & { assinatura?: AssinaturaDoCliente | null },
+  hoje: string,
+): SituacaoDoPedido {
+  const { cobrancas, cotacao, assinatura } = pedido;
+  // RF49: cancelada, vale até o último dia pago, e mais nada se cobra
+  if (assinatura?.cancelada_em && assinatura.vale_ate) {
+    return { tipo: "cancelada", plano: assinatura.plano_nome, vale_ate: assinatura.vale_ate, vigente: assinatura.vale_ate >= hoje };
+  }
   const selo = seloDoPagamento(cobrancas, hoje);
   const maisAntiga = (lista: CobrancaDoCliente[]) => lista.reduce<CobrancaDoCliente | null>((a, b) => (!a || b.vencimento < a.vencimento ? b : a), null);
+  const daMensalidade = { forma: assinatura?.forma ?? null, automatica: assinatura?.automatica ?? false };
 
   if (selo?.tipo === "atrasado") {
     const vencida = maisAntiga(cobrancas.filter((c) => c.tipo === "mensalidade" && c.status === "vencida"));
-    return { tipo: "em_aberto", dias: selo.dias, total_centavos: selo.total_centavos, quantas: selo.quantas, link: vencida?.link ?? null };
+    return {
+      tipo: "em_aberto",
+      dias: selo.dias,
+      total_centavos: selo.total_centavos,
+      quantas: selo.quantas,
+      link: vencida?.link ?? null,
+      forma: vencida?.forma ?? "pix",
+    };
   }
   if (selo?.tipo === "pago" || (pedido.etapa_tipo === "ganha" && selo?.tipo !== "conferir")) {
     const paga = cobrancas.filter((c) => c.tipo === "primeira" && c.status === "paga" && !c.conferir).sort((a, b) => (a.paga_em ?? "").localeCompare(b.paga_em ?? ""))[0];
-    const proxima = maisAntiga(cobrancas.filter((c) => c.tipo === "mensalidade" && c.status === "pendente"));
-    return { tipo: "ativa", plano: paga?.plano_nome ?? null, desde: selo?.tipo === "pago" ? selo.em : null, proxima };
+    // Depois de uma troca de plano (RF50), vale o plano da mensalidade
+    return {
+      tipo: "ativa",
+      plano: assinatura?.plano_nome ?? paga?.plano_nome ?? null,
+      desde: selo?.tipo === "pago" ? selo.em : null,
+      proxima: proximaMensalidade(cobrancas),
+      ...daMensalidade,
+    };
   }
   if (selo?.tipo === "conferir") return { tipo: "em_conferencia" };
   if (pedido.etapa_tipo === "perdida") return { tipo: "encerrado" };
@@ -94,4 +147,60 @@ export function situacaoDoPedido(pedido: Pick<PedidoDoCliente, "etapa_tipo" | "c
 export function veiculoDoPedido(p: Pick<PedidoDoCliente, "marca" | "modelo" | "ano_modelo">): string | null {
   if (!p.marca || !p.modelo) return null;
   return p.ano_modelo ? `${p.marca} ${p.modelo}, ${p.ano_modelo}` : `${p.marca} ${p.modelo}`;
+}
+
+// ------------------------------------------------------------------ a página do pedido (RF48 a RF50)
+/**
+ * O histórico de pagamentos que o cliente vê, do vencimento mais novo ao mais antigo. Da adesão,
+ * fica a paga; sem ela, só a tentativa mais recente em aberto: as que ele trocou por outra (outro
+ * plano ou outra forma) não interessam a ele.
+ */
+export function pagamentosDoCliente(cobrancas: CobrancaDoCliente[]): CobrancaDoCliente[] {
+  const primeiras = cobrancas.filter((c) => c.tipo === "primeira");
+  const pagas = primeiras.filter((c) => c.status === "paga" || c.status === "estornada");
+  const daVenda = pagas.length
+    ? pagas
+    : primeiras.filter((c) => c.status === "pendente" || c.status === "vencida").sort((a, b) => b.criada_em.localeCompare(a.criada_em)).slice(0, 1);
+  return [...daVenda, ...cobrancas.filter((c) => c.tipo === "mensalidade")].sort(
+    (a, b) => b.vencimento.localeCompare(a.vencimento) || b.criada_em.localeCompare(a.criada_em),
+  );
+}
+
+/** A próxima mensalidade que espera pagamento, se o Asaas já criou */
+export function proximaMensalidade(cobrancas: CobrancaDoCliente[]): CobrancaDoCliente | null {
+  return cobrancas
+    .filter((c) => c.tipo === "mensalidade" && c.status === "pendente")
+    .reduce<CobrancaDoCliente | null>((a, b) => (!a || b.vencimento < a.vencimento ? b : a), null);
+}
+
+/** Até quando a proteção vale se o cliente cancelar hoje */
+export function valeAteSeCancelarHoje(pedido: Pick<PedidoDoCliente, "assinatura" | "cobrancas">): string | null {
+  const a = pedido.assinatura;
+  if (!a || a.cancelada_em) return null;
+  const pagas = pedido.cobrancas.filter((c) => c.tipo === "mensalidade" && c.status === "paga").map((c) => c.vencimento);
+  return valeAteSeCancelar(a.primeiro_vencimento, pagas);
+}
+
+/** Um plano da proposta mais recente, na troca. Os valores saem do servidor; a tela só mostra. */
+export interface PlanoParaTrocar {
+  plano: string;
+  nome: string;
+  mensalidade_centavos: number;
+  /** O plano que o cliente tem hoje, com o valor que já paga: não há o que trocar */
+  atual: boolean;
+  /** O mesmo plano de hoje, mas com o valor da proposta nova */
+  seu: boolean;
+}
+
+/** Os planos da proposta mais recente, para trocar, com o mesmo valor que o servidor cobra (primeiraCobranca) */
+export function planosParaTrocar(
+  resultado: Pick<ResultadoOk, "planos">,
+  hoje: Pick<AssinaturaDoCliente, "plano" | "plano_nome" | "valor_centavos">,
+): PlanoParaTrocar[] {
+  return resultado.planos.map((p) => {
+    // Assinatura antiga, de antes de guardar o plano: vale o nome
+    const seu = hoje.plano ? p.plano === hoje.plano : p.nome === hoje.plano_nome;
+    const atual = seu && p.mensalidade_final_centavos === hoje.valor_centavos;
+    return { plano: p.plano, nome: p.nome, mensalidade_centavos: p.mensalidade_final_centavos, atual, seu: seu && !atual };
+  });
 }

@@ -1,10 +1,17 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { entrarNaArea, regraDaNovaSenha, regraDeEntrar, type Entrada } from "@/application/conta";
+import { cancelarProtecao, trocarPlano, type SemTroca } from "@/application/protecao";
+import { DETALHE_DO_CANCELAMENTO, motivosDoCancelamento, type MotivoDoCancelamento } from "@/domain/cobranca";
+import { asaas } from "@/infrastructure/asaas";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
-import { contas, sairDaConta, trocarSenhaPeloLink, type TrocaDeSenha } from "@/infrastructure/supabase/conta";
+import { bancoDaProtecao } from "@/infrastructure/supabase/cobrancas";
+import { contas, exigirConta, pedidoDaConta, sairDaConta, trocarSenhaPeloLink, type TrocaDeSenha } from "@/infrastructure/supabase/conta";
+import { dataBr, hojeEmSaoPaulo, reais } from "@/lib/formato";
 import { validar, type Retorno } from "@/lib/formulario";
 
 /**
@@ -63,4 +70,77 @@ export async function criarNovaSenha(_: Retorno, formulario: FormData): Promise<
 export async function sair() {
   await sairDaConta();
   redirect("/conta/entrar");
+}
+
+// ------------------------------------------------------------------ a proteção (RF49 e RF50)
+const SEM_PEDIDO = "Não achamos este pedido na sua conta. Atualize a página.";
+const FALE_COM_O_VENDEDOR = "Tente de novo em alguns minutos ou fale com o seu vendedor pelo WhatsApp.";
+const MOTIVOS_DO_CLIENTE = motivosDoCancelamento("cliente") as [MotivoDoCancelamento, ...MotivoDoCancelamento[]];
+
+const regraDoCancelamento = z.object({
+  numero: z.number().int().positive(),
+  motivo: z.enum(MOTIVOS_DO_CLIENTE, "Escolha o motivo do cancelamento."),
+  detalhe: z.string().max(DETALHE_DO_CANCELAMENTO, `Escreva até ${DETALHE_DO_CANCELAMENTO} caracteres.`),
+});
+
+/**
+ * RF49. O cliente cancela a proteção na área dele, sem precisar chamar ninguém. O pedido é lido
+ * pela conta logada: o número de um pedido de outra pessoa não acha nada.
+ */
+export async function cancelarMinhaProtecao(numero: number, motivo: string, detalhe: string): Promise<Retorno> {
+  const conta = await exigirConta();
+  const r = regraDoCancelamento.safeParse({ numero, motivo, detalhe });
+  if (!r.success) return { erro: r.error.issues[0]?.message ?? "Escolha o motivo do cancelamento." };
+  try {
+    const pedido = await pedidoDaConta(conta.id, r.data.numero);
+    if (!pedido) return { erro: SEM_PEDIDO };
+    const c = await cancelarProtecao(
+      { asaas, banco: bancoDaProtecao },
+      { negociacao: pedido.id, quem: "cliente", autor: null, motivo: r.data.motivo, detalhe: r.data.detalhe },
+    );
+    if (c.situacao === "erro") {
+      if (c.motivo === "ja_cancelada") return { erro: "Esta proteção já estava cancelada. Atualize a página." };
+      if (c.motivo === "sem_assinatura") return { erro: "A mensalidade deste pedido ainda não começou. Para cancelar, fale com o seu vendedor." };
+      return { erro: "Escolha o motivo do cancelamento." };
+    }
+    refresh();
+    return { ok: `Proteção cancelada. Ela vale até ${dataBr(c.vale_ate)}, e nada mais será cobrado.` };
+  } catch (e) {
+    console.error("Cancelamento pela área do cliente:", e instanceof Error ? e.message : e);
+    return { erro: `O cancelamento não foi feito agora. ${FALE_COM_O_VENDEDOR}` };
+  }
+}
+
+const SEM_TROCA: Record<SemTroca, string> = {
+  sem_assinatura: "A mensalidade deste pedido ainda não começou. Para trocar de plano, fale com o seu vendedor.",
+  cancelada: "Esta proteção foi cancelada. Para voltar, peça uma proposta nova ao seu vendedor.",
+  sem_plano: "Este plano não está na proposta mais recente. Atualize a página e escolha de novo.",
+  antiga: "Chegou uma proposta mais nova. Atualize a página e escolha de novo.",
+  vencida: "A proposta mais recente venceu. Peça uma nova ao seu vendedor para trocar de plano.",
+};
+
+/**
+ * RF50. O cliente troca de plano entre os da proposta mais recente do pedido, ainda válida. Daqui
+ * sai só o nome do plano: o valor vem do retrato da cotação, lido aqui no servidor.
+ */
+export async function trocarMeuPlano(numero: number, plano: string): Promise<Retorno> {
+  const conta = await exigirConta();
+  if (!Number.isSafeInteger(numero) || typeof plano !== "string" || !plano || plano.length > 80) return { erro: "Escolha o plano novo." };
+  try {
+    const pedido = await pedidoDaConta(conta.id, numero);
+    if (!pedido) return { erro: SEM_PEDIDO };
+    if (!pedido.cotacao) return { erro: SEM_TROCA.vencida };
+    const r = await trocarPlano(
+      { asaas, banco: bancoDaProtecao },
+      // A cotação lida é a mais recente; o banco confere de novo na hora de gravar
+      { negociacao: pedido, cotacao: pedido.cotacao, ultima: true, plano, hoje: hojeEmSaoPaulo(), quem: "cliente", autor: null },
+    );
+    if (r.situacao === "erro") return { erro: SEM_TROCA[r.motivo] };
+    if (r.situacao === "igual") return { erro: "Esse já é o seu plano, com o mesmo valor." };
+    refresh();
+    return { ok: `Plano trocado para o ${r.plano_nome}. A mensalidade de ${reais(r.valor_centavos)} vale a partir da próxima cobrança.` };
+  } catch (e) {
+    console.error("Troca de plano pela área do cliente:", e instanceof Error ? e.message : e);
+    return { erro: `O plano não foi trocado agora. ${FALE_COM_O_VENDEDOR}` };
+  }
 }

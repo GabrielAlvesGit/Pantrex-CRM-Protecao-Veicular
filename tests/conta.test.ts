@@ -2,7 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   contaNaConversa, entrarNaArea, regraDaContaNova, regraDaNovaSenha, type Contas, type Entrada, type TipoDaConta,
 } from "@/application/conta";
-import { lerSenha, situacaoDoPedido, veiculoDoPedido, type CobrancaDoCliente, type PedidoDoCliente } from "@/domain/conta";
+import {
+  lerSenha,
+  pagamentosDoCliente,
+  planosParaTrocar,
+  proximaMensalidade,
+  situacaoDoPedido,
+  valeAteSeCancelarHoje,
+  veiculoDoPedido,
+  type AssinaturaDoCliente,
+  type CobrancaDoCliente,
+  type PedidoDoCliente,
+} from "@/domain/conta";
+import type { PlanoCotado } from "@/domain/tipos";
 
 describe("a senha da conta (RF47)", () => {
   it("aceita de 8 a 72 bytes, do jeito que a pessoa digitou", () => {
@@ -117,7 +129,9 @@ describe("entrar na área do cliente (RF47)", () => {
 const HOJE = "2026-12-26";
 
 const cobranca = (c: Partial<CobrancaDoCliente> = {}): CobrancaDoCliente => ({
+  id: "c1",
   tipo: "primeira",
+  forma: "pix",
   status: "pendente",
   conferir: null,
   vencimento: "2026-12-28",
@@ -126,8 +140,26 @@ const cobranca = (c: Partial<CobrancaDoCliente> = {}): CobrancaDoCliente => ({
   criada_em: "2026-12-26T12:00:00Z",
   plano_nome: "Essencial",
   mensalidade_centavos: 24_805,
+  cartao_bandeira: null,
+  cartao_final: null,
+  comprovante: null,
   link: "https://sandbox.asaas.com/i/primeira",
   ...c,
+});
+
+const assinatura = (a: Partial<AssinaturaDoCliente> = {}): AssinaturaDoCliente => ({
+  plano: "essencial",
+  plano_nome: "Essencial",
+  valor_centavos: 24_805,
+  primeiro_vencimento: "2027-01-26",
+  forma: "pix",
+  automatica: false,
+  cartao_bandeira: null,
+  cartao_final: null,
+  cancelada_em: null,
+  quem_cancelou: null,
+  vale_ate: null,
+  ...a,
 });
 
 const pedido = (p: Partial<PedidoDoCliente> = {}): PedidoDoCliente => ({
@@ -173,11 +205,33 @@ describe("em que pé está o pedido, para o cliente (RF47)", () => {
       pedido({ etapa_tipo: "ganha", cobrancas: [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z", link: null }), mensalidade] }),
       HOJE,
     );
-    expect(s).toEqual({ tipo: "ativa", plano: "Essencial", desde: "2026-12-26T13:00:00Z", proxima: mensalidade });
+    expect(s).toEqual({ tipo: "ativa", plano: "Essencial", desde: "2026-12-26T13:00:00Z", proxima: mensalidade, forma: null, automatica: false });
   });
 
   it("venda fechada pelo consultor, sem Pix: ativa, sem inventar plano nem data", () => {
-    expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha" }), HOJE)).toEqual({ tipo: "ativa", plano: null, desde: null, proxima: null });
+    expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha" }), HOJE)).toEqual({ tipo: "ativa", plano: null, desde: null, proxima: null, forma: null, automatica: false });
+  });
+
+  it("depois de trocar de plano, vale o plano da mensalidade, com a forma dela (RF50)", () => {
+    const s = situacaoDoPedido(
+      pedido({
+        etapa_tipo: "ganha",
+        cobrancas: [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z", link: null })],
+        assinatura: assinatura({ plano: "completo", plano_nome: "Completo", valor_centavos: 31_990, forma: "cartao", automatica: true }),
+      }),
+      HOJE,
+    );
+    expect(s).toMatchObject({ tipo: "ativa", plano: "Completo", forma: "cartao", automatica: true });
+  });
+
+  it("proteção cancelada vem antes de tudo: vale até o último dia pago, e depois valeu (RF49)", () => {
+    const vencida = cobranca({ tipo: "mensalidade", status: "vencida", vencimento: "2026-11-20" });
+    const cancelada = assinatura({ cancelada_em: "2026-12-26T15:00:00Z", quem_cancelou: "cliente", vale_ate: "2027-01-25" });
+    expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha", cobrancas: [vencida], assinatura: cancelada }), HOJE)).toEqual({
+      tipo: "cancelada", plano: "Essencial", vale_ate: "2027-01-25", vigente: true,
+    });
+    expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha", assinatura: { ...cancelada, vale_ate: HOJE } }), HOJE)).toMatchObject({ vigente: true });
+    expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha", assinatura: { ...cancelada, vale_ate: "2026-12-25" } }), HOJE)).toMatchObject({ vigente: false });
   });
 
   it("pagamento a conferir não vira proteção ativa, nem na etapa ganha", () => {
@@ -191,7 +245,7 @@ describe("em que pé está o pedido, para o cliente (RF47)", () => {
     const outubro = cobranca({ tipo: "mensalidade", status: "vencida", vencimento: "2026-11-20", valor_centavos: 24_805, link: "https://sandbox.asaas.com/i/nov" });
     const dezembro = cobranca({ tipo: "mensalidade", status: "vencida", vencimento: "2026-12-20", valor_centavos: 24_805, link: "https://sandbox.asaas.com/i/dez" });
     expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha", cobrancas: [dezembro, paga, outubro] }), HOJE)).toEqual({
-      tipo: "em_aberto", dias: 36, total_centavos: 49_610, quantas: 2, link: "https://sandbox.asaas.com/i/nov",
+      tipo: "em_aberto", dias: 36, total_centavos: 49_610, quantas: 2, link: "https://sandbox.asaas.com/i/nov", forma: "pix",
     });
   });
 
@@ -205,5 +259,49 @@ describe("o veículo do pedido (RF47)", () => {
     expect(veiculoDoPedido(pedido())).toBe("Fiat Argo 1.0, 2022");
     expect(veiculoDoPedido(pedido({ ano_modelo: null }))).toBe("Fiat Argo 1.0");
     expect(veiculoDoPedido(pedido({ marca: null, modelo: null }))).toBeNull();
+  });
+});
+
+describe("a página do pedido (RF48 a RF50)", () => {
+  const paga = cobranca({ id: "paga", status: "paga", forma: "cartao", cartao_bandeira: "VISA", cartao_final: "2220", paga_em: "2026-12-26T13:00:00Z", criada_em: "2026-12-26T12:30:00Z" });
+  const pixTrocado = cobranca({ id: "pix-velho", status: "cancelada", criada_em: "2026-12-26T12:00:00Z" });
+  const janeiro = cobranca({ id: "jan", tipo: "mensalidade", status: "paga", vencimento: "2027-01-26", paga_em: "2027-01-26T10:00:00Z", criada_em: "2026-12-26T13:01:00Z" });
+  const fevereiro = cobranca({ id: "fev", tipo: "mensalidade", status: "pendente", vencimento: "2027-02-26", criada_em: "2027-01-27T00:00:00Z" });
+  const marco = cobranca({ id: "mar", tipo: "mensalidade", status: "pendente", vencimento: "2027-03-26", criada_em: "2027-02-27T00:00:00Z" });
+
+  it("o histórico mostra a adesão paga e as mensalidades, da mais nova para a mais antiga, sem as tentativas trocadas", () => {
+    expect(pagamentosDoCliente([pixTrocado, janeiro, paga, fevereiro]).map((c) => c.id)).toEqual(["fev", "jan", "paga"]);
+  });
+
+  it("sem a adesão paga, fica só a tentativa mais recente em aberto", () => {
+    const antiga = cobranca({ id: "antiga", status: "vencida", vencimento: "2026-12-20", criada_em: "2026-12-18T10:00:00Z" });
+    const nova = cobranca({ id: "nova", criada_em: "2026-12-26T12:00:00Z" });
+    expect(pagamentosDoCliente([antiga, pixTrocado, nova]).map((c) => c.id)).toEqual(["nova"]);
+    expect(pagamentosDoCliente([pixTrocado])).toEqual([]);
+  });
+
+  it("a próxima mensalidade é a pendente de vencimento mais próximo", () => {
+    expect(proximaMensalidade([marco, janeiro, fevereiro])?.id).toBe("fev");
+    expect(proximaMensalidade([janeiro, paga])).toBeNull();
+  });
+
+  it("até quando vale se cancelar hoje: pelas mensalidades pagas; cancelada ou sem mensalidade, nada", () => {
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga] })).toBe("2027-01-25");
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga, janeiro, fevereiro] })).toBe("2027-02-25");
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura({ cancelada_em: "2027-01-10T10:00:00Z" }), cobrancas: [paga] })).toBeNull();
+    expect(valeAteSeCancelarHoje({ assinatura: null, cobrancas: [paga] })).toBeNull();
+  });
+
+  it("a troca mostra os planos da proposta mais recente com o valor dela, e o de hoje não conta como troca", () => {
+    const plano = (codigo: string, nome: string, mensalidade: number) => ({ plano: codigo, nome, mensalidade_final_centavos: mensalidade }) as PlanoCotado;
+    const resultado = { planos: [plano("essencial", "Essencial", 24_805), plano("completo", "Completo", 31_990)] };
+    expect(planosParaTrocar(resultado, assinatura())).toEqual([
+      { plano: "essencial", nome: "Essencial", mensalidade_centavos: 24_805, atual: true, seu: false },
+      { plano: "completo", nome: "Completo", mensalidade_centavos: 31_990, atual: false, seu: false },
+    ]);
+    // O mesmo plano com o valor de uma proposta nova dá para escolher, e aparece como o seu
+    expect(planosParaTrocar(resultado, assinatura({ valor_centavos: 23_000 }))[0]).toMatchObject({ atual: false, seu: true });
+    // Mensalidade antiga, sem o código do plano: vale o nome
+    expect(planosParaTrocar(resultado, assinatura({ plano: null, plano_nome: "Completo", valor_centavos: 31_990 }))[1]).toMatchObject({ atual: true });
   });
 });

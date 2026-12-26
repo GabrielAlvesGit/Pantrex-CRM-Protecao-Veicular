@@ -1,5 +1,6 @@
 import "server-only";
 import type { BancoDeCobrancas, CobrancaRecusada, VendaParaProgramar } from "@/application/cobranca";
+import type { BancoDaProtecao } from "@/application/protecao";
 import type { Assinatura, Cobranca } from "@/domain/cobranca";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
@@ -86,6 +87,31 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
   },
 };
 
+/** RF49 e RF50. Quem grava é o servidor, depois de conferir que o pedido é de quem pede. */
+export const bancoDaProtecao: BancoDaProtecao = {
+  async assinaturaDaVenda(negociacao) {
+    if (!UUID.test(negociacao)) return null;
+    return dados(await clienteSecreto().from("assinaturas").select("*").eq("negociacao_id", negociacao).maybeSingle<Assinatura>());
+  },
+
+  async cancelarProtecao(p) {
+    const { data, error } = await clienteSecreto().rpc("cancelar_protecao", { p });
+    if (error?.code === "PX004") return "ja_cancelada";
+    if (error?.code === "P0002") return "sem_assinatura";
+    if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+    return { vale_ate: (data as { vale_ate: string }).vale_ate };
+  },
+
+  async trocarPlano(p) {
+    const { data, error } = await clienteSecreto().rpc("trocar_plano", { p });
+    if (error?.code === "PX002") return "antiga";
+    if (error?.code === "PX004") return "cancelada";
+    if (error?.code === "P0002") return "sem_assinatura";
+    if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+    return (data as { resultado: "trocado" | "igual" }).resultado;
+  },
+};
+
 /** O que o aviso do Asaas fez, e o que o servidor ainda faz no Asaas depois dele */
 export interface AvisoRecebido {
   resultado: string;
@@ -123,9 +149,9 @@ export async function lerNegociacaoDaProposta(id: string) {
   return dados(
     await clienteSecreto()
       .from("negociacoes")
-      .select("id, numero, cliente_nome, asaas_cliente")
+      .select("id, numero, cliente_nome, asaas_cliente, conta_id")
       .eq("id", id)
-      .maybeSingle<{ id: string; numero: number; cliente_nome: string; asaas_cliente: string | null }>(),
+      .maybeSingle<{ id: string; numero: number; cliente_nome: string; asaas_cliente: string | null; conta_id: string | null }>(),
   );
 }
 

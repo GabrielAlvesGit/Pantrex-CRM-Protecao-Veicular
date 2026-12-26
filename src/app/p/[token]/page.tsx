@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
@@ -101,6 +102,16 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
                 <a href={paga.comprovante} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-4 print:hidden">
                   <Icone nome="recibo" className="size-4" /> Ver o comprovante
                 </a>
+              )}
+              {/* RF50: uma proposta mais nova, depois da venda, serve para trocar de plano na área do cliente */}
+              {ultima && !vencida && paga.cotacao_id !== proposta.id && negociacao?.conta_id && (
+                <p className="mt-2 text-noite print:hidden">
+                  Para trocar para um plano desta proposta,{" "}
+                  <Link href="/conta" className="font-semibold underline underline-offset-4">
+                    entre na área do cliente
+                  </Link>
+                  . A mensalidade nova vale a partir da próxima cobrança, sem adesão de novo.
+                </p>
               )}
             </div>
           ) : aConferir ? (

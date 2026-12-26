@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BotaoLink } from "@/components/ui/botao";
-import { Icone } from "@/components/ui/icone";
+import { Icone, type NomeDoIcone } from "@/components/ui/icone";
+import type { FormaDePagamento } from "@/domain/cobranca";
 import { situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido } from "@/domain/conta";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/formato";
 
@@ -13,8 +14,11 @@ const SITUACAO: Record<SituacaoDoPedido["tipo"], [nome: string, tom: string]> = 
   em_conferencia: ["Pagamento em conferência", "bg-aurora text-noite"],
   ativa: ["Proteção ativa", "bg-sucesso-claro text-sucesso"],
   em_aberto: ["Mensalidade em aberto", "bg-perigo-claro text-perigo"],
+  cancelada: ["Proteção cancelada", "bg-nevoa text-grafite"],
   encerrado: ["Encerrado", "bg-nevoa text-grafite"],
 };
+
+const ICONE_DA_FORMA: Record<FormaDePagamento, NomeDoIcone> = { pix: "pix", cartao: "cartao" };
 
 /** O dia de um instante, no calendário de São Paulo */
 const diaDe = (iso: string) => dataBr(hojeEmSaoPaulo(new Date(iso)));
@@ -30,7 +34,7 @@ export function CartaoDoPedido({ pedido, hoje }: { pedido: PedidoDoCliente; hoje
   const proposta = pedido.cotacao ? `/p/${pedido.cotacao.token}` : null;
   const conversar = (texto: string) =>
     pedido.whatsapp ? linkDoWhatsapp(pedido.whatsapp, `Oi, ${pedido.vendedor}! Sou cliente da Pantrex, pedido nº ${pedido.numero}. ${texto}`) : null;
-  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, conversar });
+  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, conversar, pagamentos: `/conta/pedidos/${pedido.numero}` });
 
   return (
     <article aria-labelledby={`pedido-${pedido.id}`} className="rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
@@ -66,10 +70,17 @@ interface Contexto {
   proposta: string | null;
   vendedor: string;
   conversar: (texto: string) => string | null;
+  /** A página com os pagamentos, o plano e o cancelamento */
+  pagamentos: string;
 }
 
 /** O que dizer em cada situação e o botão do próximo passo. Uma ação forte por pedido, no máximo. */
-function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar }: Contexto): { texto: ReactNode; acoes: ReactNode } {
+function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar, pagamentos }: Contexto): { texto: ReactNode; acoes: ReactNode } {
+  const verPagamentos = (rotulo: string) => (
+    <BotaoLink estilo="secundario" icone="recibo" href={pagamentos}>
+      {rotulo}
+    </BotaoLink>
+  );
   const verProposta = (rotulo: string, estilo: "destaque" | "secundario" = "destaque") =>
     proposta && <BotaoLink estilo={estilo} icone="cotacoes" href={proposta}>{rotulo}</BotaoLink>;
   const pedir = (texto: string, rotulo: string) => {
@@ -116,19 +127,20 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar }: Context
             {s.proxima && (
               <p>
                 Próxima mensalidade: <strong className="dinheiro text-noite">{reais(s.proxima.valor_centavos)}</strong>, com vencimento em{" "}
-                {dataBr(s.proxima.vencimento)}.
+                {dataBr(s.proxima.vencimento)}
+                {s.automatica ? ", cobrada no cartão sozinha." : "."}
               </p>
             )}
           </>
         ),
         acoes: (
           <>
-            {s.proxima?.link && (
-              <BotaoLink estilo="secundario" icone="pix" href={s.proxima.link} target="_blank" rel="noopener">
+            {s.proxima?.link && !s.automatica && (
+              <BotaoLink estilo="secundario" icone={ICONE_DA_FORMA[s.proxima.forma]} href={s.proxima.link} target="_blank" rel="noopener">
                 Pagar a próxima mensalidade
               </BotaoLink>
             )}
-            {verProposta("Ver a proposta", "secundario")}
+            {verPagamentos("Pagamentos e plano")}
           </>
         ),
       };
@@ -141,12 +153,33 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar }: Context
             para manter a proteção em dia.
           </p>
         ),
-        acoes: s.link ? (
-          <BotaoLink estilo="destaque" icone="pix" href={s.link} target="_blank" rel="noopener">
-            Pagar a mensalidade
-          </BotaoLink>
-        ) : (
-          pedir("Quero pagar a mensalidade em aberto.", `Pedir o link a ${vendedor}`)
+        acoes: (
+          <>
+            {s.link ? (
+              <BotaoLink estilo="destaque" icone={ICONE_DA_FORMA[s.forma]} href={s.link} target="_blank" rel="noopener">
+                Pagar a mensalidade
+              </BotaoLink>
+            ) : (
+              pedir("Quero pagar a mensalidade em aberto.", `Pedir o link a ${vendedor}`)
+            )}
+            {verPagamentos("Pagamentos e plano")}
+          </>
+        ),
+      };
+    case "cancelada":
+      return {
+        texto: (
+          <p>
+            A proteção do plano {s.plano} foi cancelada e {s.vigente ? "vale" : "valeu"} até{" "}
+            <strong className="dinheiro text-noite">{dataBr(s.vale_ate)}</strong>
+            {s.vigente ? ". Depois disso, o veículo fica sem cobertura." : "."} Para voltar, peça uma proposta nova a {vendedor}.
+          </p>
+        ),
+        acoes: (
+          <>
+            {pedir("Cancelei a minha proteção e quero voltar. Pode mandar uma proposta nova?", "Pedir uma proposta nova")}
+            {verPagamentos("Ver os pagamentos")}
+          </>
         ),
       };
     case "encerrado":

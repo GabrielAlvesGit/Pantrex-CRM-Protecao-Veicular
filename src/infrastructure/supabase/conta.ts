@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Contas, TipoDaConta } from "@/application/conta";
 import type { PedidoDoCliente } from "@/domain/conta";
+import type { Cotacao } from "@/domain/negociacao";
 import { clienteDaConta, clienteSecreto } from "./clientes";
 
 export interface Conta {
@@ -152,4 +153,32 @@ export async function lerMinhaConta(): Promise<PedidoDoCliente[]> {
   const { data, error } = await banco.rpc("minha_conta");
   if (error) throw new Error(`minha_conta: ${error.message}`);
   return ((data as { pedidos?: PedidoDoCliente[] } | null)?.pedidos ?? []) as PedidoDoCliente[];
+}
+
+/**
+ * RF48 a RF50. Um pedido da conta, pelo número, com a cotação mais recente dele, para o servidor
+ * calcular a troca de plano e cancelar. Lido com a chave do servidor e sempre preso à conta: o número
+ * de um pedido de outra pessoa não devolve nada. A cotação nunca vai inteira para a tela.
+ */
+export async function pedidoDaConta(contaId: string, numero: number): Promise<{ id: string; numero: number; cotacao: Cotacao | null } | null> {
+  if (!Number.isSafeInteger(numero) || numero < 1) return null;
+  const banco = clienteSecreto();
+  const pedido = await banco
+    .from("negociacoes")
+    .select("id, numero")
+    .eq("conta_id", contaId)
+    .eq("numero", numero)
+    .maybeSingle<{ id: string; numero: number }>();
+  if (pedido.error) throw new Error(`pedido da conta: ${pedido.error.message}`);
+  if (!pedido.data) return null;
+  // A mais recente, como o banco a define (privado.ultima_cotacao): a de maior número
+  const cotacao = await banco
+    .from("cotacoes")
+    .select("*")
+    .eq("negociacao_id", pedido.data.id)
+    .order("numero", { ascending: false })
+    .limit(1)
+    .maybeSingle<Cotacao>();
+  if (cotacao.error) throw new Error(`cotação do pedido: ${cotacao.error.message}`);
+  return { ...pedido.data, cotacao: cotacao.data };
 }
