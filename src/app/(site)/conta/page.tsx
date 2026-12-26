@@ -12,9 +12,13 @@ import { CartaoDoPedido } from "./pedido";
 
 export const metadata: Metadata = { title: "Área do cliente", robots: { index: false } };
 
-/** RF47. A área do cliente: cada pedido com a situação e o próximo passo, sem precisar chamar ninguém. */
-export default async function AreaDoCliente() {
+/**
+ * RF47. A área do cliente: cada pedido com a situação e o próximo passo, sem precisar chamar ninguém.
+ * `?pedido=N` chega do fim da conversa e confirma o pedido que acabou de entrar, se ele for desta conta.
+ */
+export default async function AreaDoCliente({ searchParams }: PageProps<"/conta">) {
   const conta = await exigirConta();
+  const { pedido: recemEnviado } = await searchParams;
   let pedidos: PedidoDoCliente[] | null = null;
   try {
     pedidos = await lerMinhaConta();
@@ -23,6 +27,7 @@ export default async function AreaDoCliente() {
   }
   const primeiroNome = conta.nome.trim().split(/\s+/)[0];
   const hoje = hojeEmSaoPaulo();
+  const enviado = typeof recemEnviado === "string" ? pedidos?.find((p) => String(p.numero) === recemEnviado) : undefined;
 
   return (
     <>
@@ -30,6 +35,11 @@ export default async function AreaDoCliente() {
         Veja em que pé está cada cotação, pague a sua proteção e fale com o seu consultor quando quiser.
       </TituloDaPagina>
       <section className="relative mx-auto -mt-12 max-w-3xl space-y-6 px-3 pb-16 md:-mt-16">
+        {enviado && (
+          <Aviso tom="sucesso" titulo={`Pedido nº ${enviado.numero} enviado`} className="shadow-lg shadow-noite/5">
+            <p>Ele já aparece aqui embaixo, com o próximo passo. {enviado.vendedor} também fala com você pelo WhatsApp.</p>
+          </Aviso>
+        )}
         {pedidos === null ? (
           <Aviso tom="perigo" titulo="Os seus pedidos não carregaram agora." className="shadow-lg shadow-noite/5">
             <p>Atualize a página em alguns instantes. Nada do que você já fez se perdeu.</p>

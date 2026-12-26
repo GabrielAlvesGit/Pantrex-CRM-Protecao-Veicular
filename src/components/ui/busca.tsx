@@ -17,6 +17,8 @@ interface Comum {
   erro?: string;
   dica?: string;
   disabled?: boolean;
+  /** A lista abre em cima do campo, quando ele fica no pé da tela, como no fim de uma conversa */
+  paraCima?: boolean;
 }
 
 /** Lista longa em que se acha digitando: marcas e modelos da FIPE. Só vale o que está na lista. */
@@ -87,8 +89,8 @@ export function Sugestoes({ name, valor, aoMudar, opcoes, ...comum }: Comum & {
   );
 }
 
-/** O campo e a lista que abre embaixo dele. Vale para mouse, dedo e teclado. */
-function CampoComLista({ rotulo, icone, erro, ajuda, dica, disabled, name, itens, aberta: pediu, texto, filtro, vazio, nota, aoAbrir, aoFechar, aoDigitar, aoEscolher }: Comum & {
+/** O campo e a lista que abre embaixo dele (ou em cima). Vale para mouse, dedo e teclado. */
+function CampoComLista({ rotulo, icone, erro, ajuda, dica, disabled, paraCima, name, itens, aberta: pediu, texto, filtro, vazio, nota, aoAbrir, aoFechar, aoDigitar, aoEscolher }: Comum & {
   ajuda?: string;
   name?: string;
   itens: ItemDaBusca[];
@@ -170,7 +172,7 @@ function CampoComLista({ rotulo, icone, erro, ajuda, dica, disabled, name, itens
             id={`${id}-lista`}
             role="listbox"
             aria-label={`Opções de ${rotulo}`}
-            className="lista-aberta absolute inset-x-0 top-full z-10 max-h-72 overflow-y-auto scrollbar-thin"
+            className={`lista-aberta absolute inset-x-0 z-10 overflow-y-auto scrollbar-thin ${paraCima ? "bottom-full max-h-[min(18rem,50dvh)]" : "top-full max-h-72"}`}
           >
             {visiveis.map((item, i) => (
               <li

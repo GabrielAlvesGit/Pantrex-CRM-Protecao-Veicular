@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useListaDaFipe } from "@/app/painel/negociacoes/use-fipe";
 import { origemAnotada } from "@/components/site/anotar-origem";
@@ -63,7 +64,9 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
   const feita = useRef(-1);
   const espera = useRef<number | undefined>(undefined);
   const interagiu = useRef(false);
-  const fim = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const log = useRef<HTMLOListElement>(null);
+  const cartao = useRef<HTMLDivElement>(null);
   const isca = useRef<HTMLInputElement>(null);
 
   // A conversa começa no navegador: robô que só lê a página e prévia de link não entram no funil
@@ -100,13 +103,35 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
     desistir,
   );
 
-  // Desce junto com a conversa, mas só depois que a pessoa começou: ao abrir, a página fica no topo
+  // A conversa rola dentro do cartão, e a última fala fica sempre à vista. A página só rola o necessário
+  // para o cartão inteiro aparecer, e só depois que a pessoa começou: ao abrir, ela fica no topo
   const quantas = respostas.length + Number(digitando) + Number(enviando) + Number(!!aviso) + Number(!!pronto) + Number(recusou);
   useEffect(() => {
     if (!interagiu.current) return;
-    const suave = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    fim.current?.scrollIntoView({ block: "nearest", behavior: suave ? "smooth" : "auto" });
-  }, [quantas]);
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    log.current?.scrollTo({ top: log.current.scrollHeight, behavior });
+    cartao.current?.scrollIntoView({ block: "nearest", behavior });
+  }, [quantas, atual, entrarNaConta]);
+
+  // Quando o rodapé cresce (um aviso embaixo do campo, a lista de anos) ou a tela muda de tamanho, a
+  // conversa continua no fim. Quem subiu para reler fica onde está
+  useEffect(() => {
+    const el = log.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let noFim = true;
+    const aoRolar = () => {
+      noFim = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    };
+    const observador = new ResizeObserver(() => {
+      if (noFim) el.scrollTop = el.scrollHeight;
+    });
+    el.addEventListener("scroll", aoRolar, { passive: true });
+    observador.observe(el);
+    return () => {
+      observador.disconnect();
+      el.removeEventListener("scroll", aoRolar);
+    };
+  }, []);
 
   const mostrarDigitando = () => {
     interagiu.current = true;
@@ -176,8 +201,10 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
       ...(cotaVeiculo ? { tipo, fipe_marca: valorDe("marca"), fipe_modelo: valorDe("modelo"), fipe_ano: valorDe("ano") } : {}),
     }).catch(() => ({ erro: "Não deu para enviar agora. Confira a internet e tente de novo." }));
     setEnviando(false);
-    if ("pronto" in r) setPronto(r.pronto);
-    else setAviso({ erro: r.erro, recomecar: "recomecar" in r && r.recomecar });
+    if (!("pronto" in r)) return setAviso({ erro: r.erro, recomecar: "recomecar" in r && r.recomecar });
+    setPronto(r.pronto);
+    // RF47: quem tem conta acompanha pela área do cliente, que já abre com o pedido novo
+    if (r.pronto.naConta) router.replace(`/conta?pedido=${r.pronto.numero}`);
   };
 
   const recomecar = () => {
@@ -206,10 +233,17 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
   const nome = primeiroNome(valorDe("nome"));
   const naConta = !!valorDe("email") && logada?.email === valorDe("email");
   const idDaConversa = inicio.estado === "pronta" ? inicio.conversa : "";
+  // Com a conversa andando, o cartão cabe na tela, abaixo do cabeçalho, e ela rola por dentro. Até 768 px,
+  // ele para acima do botão dos cookies, que fica no canto. Antes de começar, o cartão tem a altura do que
+  // mostra: numa tela baixa, a pergunta do de acordo não fica cortada
+  const comecou = respostas.length > 0 || recusou;
 
   return (
-    <div className="mx-auto max-w-2xl rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
-      <header className="flex items-center gap-3 border-b border-linha px-4 py-3 md:px-6">
+    <div
+      ref={cartao}
+      className={`mx-auto flex max-w-2xl scroll-mt-20 scroll-mb-18 flex-col rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5 md:scroll-mb-4 ${comecou ? "max-h-[max(26rem,calc(100dvh-9.5rem))] md:max-h-[max(26rem,calc(100dvh-6.5rem))]" : ""}`}
+    >
+      <header className="flex shrink-0 items-center gap-3 border-b border-linha px-4 py-3 md:px-6">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-indigo-fundo">
           <Image src="/marca/simbolo-claro.svg" alt="" width={24} height={24} unoptimized />
         </span>
@@ -230,7 +264,12 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
         </div>
       </header>
 
-      <ol role="log" aria-label="Conversa com a Pantrex" className="space-y-3 px-4 py-5 md:px-6">
+      <ol
+        ref={log}
+        role="log"
+        aria-label="Conversa com a Pantrex"
+        className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-5 scrollbar-thin md:px-6"
+      >
         <DoBot>
           {pedeVeiculo
             ? "Oi! Em poucas perguntas, a gente monta a sua cotação aqui mesmo, com os preços de hoje."
@@ -275,7 +314,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
         )}
       </ol>
 
-      <div ref={fim} className="min-h-20 scroll-mb-4 rounded-b-cartao border-t border-linha bg-nevoa/50 px-4 py-4 md:px-6">
+      <div className="min-h-20 shrink-0 rounded-b-cartao border-t border-linha bg-nevoa/50 px-4 py-4 md:px-6">
         {inicio.estado === "erro" ? (
           <div className="space-y-3">
             <p role="alert" className="font-medium text-perigo">{inicio.erro}</p>
@@ -363,11 +402,11 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
                 ))}
               </div>
             ) : fipeFora ? null : atual === "marca" ? (
-              <Busca key="marca" rotulo="Marca" icone="escudo" dica="Digite para achar, como chevrolet" vazio="Nada com esse nome. Confira como se escreve ou siga sem o veículo."
+              <Busca key="marca" paraCima rotulo="Marca" icone="escudo" dica="Digite para achar, como chevrolet" vazio="Nada com esse nome. Confira como se escreve ou siga sem o veículo."
                 itens={marcas.itens} carregando={marcas.carregando} escolhido={null}
                 aoEscolher={(m) => responderCom({ pergunta: "marca", valor: m.code, texto: m.name })} />
             ) : atual === "modelo" ? (
-              <Busca key="modelo" rotulo="Modelo" icone={tipo || "carro"} dica="Digite uma parte do nome" vazio="Nada com esse nome. Tente só uma parte, ou siga sem o veículo."
+              <Busca key="modelo" paraCima rotulo="Modelo" icone={tipo || "carro"} dica="Digite uma parte do nome" vazio="Nada com esse nome. Tente só uma parte, ou siga sem o veículo."
                 itens={modelos.itens} carregando={modelos.carregando} escolhido={null}
                 aoEscolher={(m) => responderCom({ pergunta: "modelo", valor: m.code, texto: m.name })} />
             ) : (
@@ -503,7 +542,7 @@ function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }
               ? `${vendedor} vai conferir os valores do seu veículo e chamar você no WhatsApp.`
               : `${vendedor} vai chamar você no WhatsApp${pedeVeiculo ? " com os planos e os valores" : ""}.`}
       </DoBot>
-      {naConta && <DoBot>O pedido também está na sua área do cliente: lá você vê a proposta, paga e acompanha, quando quiser.</DoBot>}
+      {naConta && <DoBot>Abrindo a sua área do cliente: lá você vê a proposta, paga e acompanha, quando quiser.</DoBot>}
     </>
   );
 }
@@ -519,7 +558,7 @@ function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
         </BotaoLink>
       )}
       {naConta && (
-        <BotaoLink estilo={proposta ? "secundario" : "destaque"} icone="cliente" href="/conta">
+        <BotaoLink estilo={proposta ? "secundario" : "destaque"} icone="cliente" href={`/conta?pedido=${numero}`}>
           Abrir a minha área
         </BotaoLink>
       )}
@@ -716,7 +755,7 @@ function Anos({ itens, carregando, aoEscolher }: { itens: { code: string; name: 
   if (carregando) return <p className="text-grafite">Buscando os anos na tabela FIPE…</p>;
   if (!itens.length) return <p className="text-grafite">Não achei os anos desse modelo na tabela FIPE. Corrija o modelo ou siga sem o veículo.</p>;
   return (
-    <div role="group" aria-label="Ano do modelo" className="flex max-h-56 flex-wrap gap-2 overflow-y-auto p-0.5 scrollbar-thin">
+    <div role="group" aria-label="Ano do modelo" className="flex max-h-40 flex-wrap gap-2 overflow-y-auto p-0.5 scrollbar-thin">
       {itens.map((a) => (
         <button
           key={a.code}
