@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
-import { noMeioDaFrase, pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
+import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
@@ -94,25 +94,30 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
               <p className="flex items-center gap-2 font-semibold">
                 <Icone nome="visto" /> Pagamento recebido{paga.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}`}
               </p>
+              {/* O link da proposta circula: o comprovante e o cartão ficam só na área do cliente e no painel */}
               <p>
-                Plano {paga.plano_nome} contratado, pago {noMeioDaFrase(paga)}. O {primeiroNome} vai
+                Plano {paga.plano_nome} contratado, pago {paga.forma === "cartao" ? "no cartão" : "no Pix"}. O {primeiroNome} vai
                 falar com você sobre os próximos passos.
               </p>
-              {paga.comprovante && (
-                <a href={paga.comprovante} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-4 print:hidden">
-                  <Icone nome="recibo" className="size-4" /> Ver o comprovante
-                </a>
-              )}
               {/* RF50: uma proposta mais nova, depois da venda, serve para trocar de plano na área do cliente */}
-              {ultima && !vencida && paga.cotacao_id !== proposta.id && negociacao?.conta_id && (
-                <p className="mt-2 text-noite print:hidden">
-                  Para trocar para um plano desta proposta,{" "}
-                  <Link href="/conta" className="font-semibold underline underline-offset-4">
-                    entre na área do cliente
-                  </Link>
-                  . A mensalidade nova vale a partir da próxima cobrança, sem adesão de novo.
-                </p>
-              )}
+              {negociacao?.conta_id &&
+                (ultima && !vencida && paga.cotacao_id !== proposta.id ? (
+                  <p className="mt-2 text-noite print:hidden">
+                    Para trocar para um plano desta proposta,{" "}
+                    <Link href="/conta" className="font-semibold underline underline-offset-4">
+                      entre na área do cliente
+                    </Link>
+                    . A mensalidade nova vale a partir da próxima cobrança, sem adesão de novo.
+                  </p>
+                ) : (
+                  <p className="mt-2 text-noite print:hidden">
+                    O comprovante e as mensalidades ficam na{" "}
+                    <Link href="/conta" className="font-semibold underline underline-offset-4">
+                      área do cliente
+                    </Link>
+                    .
+                  </p>
+                ))}
             </div>
           ) : aConferir ? (
             <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
