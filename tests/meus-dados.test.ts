@@ -65,10 +65,16 @@ function falsos(o: Opcoes = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("o que o servidor aceita nos dados da conta (RF58)", () => {
-  it("o nome e o celular passam pelas mesmas regras da conversa em que a conta nasceu", () => {
-    expect(regraDosMeusDados.parse({ nome: " Juliana  Prado ", celular: "(11) 97777-6666" })).toEqual({ nome: "Juliana Prado", celular: "11977776666" });
-    expect(regraDosMeusDados.safeParse({ nome: "", celular: "11977776666" }).success).toBe(false);
-    expect(regraDosMeusDados.safeParse({ nome: "Juliana Prado", celular: "123" }).success).toBe(false);
+  it("o nome e o celular passam pelas mesmas regras da conversa em que a conta nasceu, e pedem a senha de hoje", () => {
+    expect(regraDosMeusDados.parse({ nome: " Juliana  Prado ", celular: "(11) 97777-6666", senha_atual: "a de hoje" })).toEqual({
+      nome: "Juliana Prado",
+      celular: "11977776666",
+      senha_atual: "a de hoje",
+    });
+    expect(regraDosMeusDados.safeParse({ nome: "", celular: "11977776666", senha_atual: "a de hoje" }).success).toBe(false);
+    expect(regraDosMeusDados.safeParse({ nome: "Juliana Prado", celular: "123", senha_atual: "a de hoje" }).success).toBe(false);
+    // O celular é por onde o consultor manda o link de nova senha: sem a senha de hoje, nada muda
+    expect(regraDosMeusDados.safeParse({ nome: "Juliana Prado", celular: "11977776666", senha_atual: "" }).success).toBe(false);
   });
 
   it("o e-mail novo chega limpo e precisa da senha de hoje", () => {
@@ -85,39 +91,49 @@ describe("o que o servidor aceita nos dados da conta (RF58)", () => {
 });
 
 describe("o nome e o celular (RF58)", () => {
+  const comSenha = (dados: { nome: string; celular: string }) => ({ ...dados, senha_atual: "a de hoje" });
+
+  it("confere a senha de hoje antes de tudo: errada, nada muda no login, nos pedidos nem no Asaas", async () => {
+    for (const senha of ["senha_errada", "muitas_tentativas"] as const) {
+      const f = falsos({ senha, pedidos: 2, clientes: ["cus_1"] });
+      expect(await mudarMeusDados(f.portas, conta, comSenha({ nome: conta.nome, celular: "11977776666" }))).toEqual({ situacao: "erro", motivo: senha });
+      expect(f.passos).toEqual(["conferir juliana@cliente.com"]);
+    }
+  });
+
   it("nada mudou em lugar nenhum: diz que já são os dados, sem gravar no login nem chamar o Asaas", async () => {
     const f = falsos();
-    expect(await mudarMeusDados(f.portas, conta, { nome: conta.nome, celular: conta.celular })).toEqual({ situacao: "igual" });
-    expect(f.passos).toEqual(["pedidos"]);
+    expect(await mudarMeusDados(f.portas, conta, comSenha({ nome: conta.nome, celular: conta.celular }))).toEqual({ situacao: "igual" });
+    expect(f.passos).toEqual(["conferir juliana@cliente.com", "pedidos"]);
     expect(f.gravados).toEqual([]);
   });
 
   it("mudou o celular: o login grava só ele; os pedidos e o Asaas recebem os dois, uma vez por cliente de lá", async () => {
     const f = falsos({ pedidos: 2, clientes: ["cus_1", "cus_1", "cus_2"] });
     const novos = { nome: conta.nome, celular: "11977776666" };
-    expect(await mudarMeusDados(f.portas, conta, novos)).toEqual({ situacao: "salvo", pedidos: 2 });
+    expect(await mudarMeusDados(f.portas, conta, comSenha(novos))).toEqual({ situacao: "salvo", pedidos: 2 });
     expect(f.gravados).toEqual([{ celular: "11977776666" }]);
     expect(f.levados).toEqual([novos]);
     expect(f.noAsaas).toEqual([{ cliente: "cus_1", dados: novos }, { cliente: "cus_2", dados: novos }]);
-    expect(f.passos).toEqual(["gravar", "pedidos", "asaas cus_1", "asaas cus_2"]);
+    expect(f.passos).toEqual(["conferir juliana@cliente.com", "gravar", "pedidos", "asaas cus_1", "asaas cus_2"]);
   });
 
   it("o login já estava certo, mas um pedido ficou para trás numa tentativa que caiu: acerta o pedido", async () => {
     const f = falsos({ pedidos: 1 });
-    expect(await mudarMeusDados(f.portas, conta, { nome: conta.nome, celular: conta.celular })).toEqual({ situacao: "salvo", pedidos: 1 });
+    expect(await mudarMeusDados(f.portas, conta, comSenha({ nome: conta.nome, celular: conta.celular }))).toEqual({ situacao: "salvo", pedidos: 1 });
     expect(f.gravados).toEqual([]);
   });
 
   it("conta sem pedido: salva no login do mesmo jeito", async () => {
     const f = falsos();
-    expect(await mudarMeusDados(f.portas, conta, { nome: "Juliana Prado Lima", celular: conta.celular })).toEqual({ situacao: "salvo", pedidos: 0 });
+    expect(await mudarMeusDados(f.portas, conta, comSenha({ nome: "Juliana Prado Lima", celular: conta.celular }))).toEqual({ situacao: "salvo", pedidos: 0 });
     expect(f.gravados).toEqual([{ nome: "Juliana Prado Lima" }]);
   });
 
   it("o Asaas fora do ar não desfaz nada: os dados ficam salvos, e a falha vai para o log", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const f = falsos({ pedidos: 1, clientes: ["cus_1"], asaasFora: true });
-    expect(await mudarMeusDados(f.portas, conta, { nome: "Juliana Prado Lima", celular: conta.celular })).toEqual({ situacao: "salvo", pedidos: 1 });
+    expect(await mudarMeusDados(f.portas, conta, comSenha({ nome: "Juliana Prado Lima", celular: conta.celular }))).toEqual({ situacao: "salvo", pedidos: 1 });
     expect(log).toHaveBeenCalledWith("Cliente do Asaas sem os dados novos:", "Asaas fora do ar");
   });
 });

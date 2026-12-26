@@ -185,8 +185,11 @@ export async function entrarNaArea(contas: Contas, dados: { email: string; senha
 // ------------------------------------------------------------------ os dados da conta (RF58)
 const senhaAtual = z.string().min(1, "Digite a sua senha atual.").max(200, "Confira a senha: ela tem até 72 caracteres.");
 
-/** RF58. O nome e o celular, pelas mesmas regras da conversa em que a conta nasceu */
-export const regraDosMeusDados = z.object({ nome: lido(lerNome), celular: lido(lerCelular) });
+/**
+ * RF58. O nome e o celular, pelas mesmas regras da conversa em que a conta nasceu, com a senha de hoje:
+ * o celular é por onde o consultor manda o link de nova senha (revisão de segurança, 26/12)
+ */
+export const regraDosMeusDados = z.object({ nome: lido(lerNome), celular: lido(lerCelular), senha_atual: senhaAtual });
 /** RF58. O e-mail novo, com a senha de hoje: quem pega o celular aberto não leva a conta para outro e-mail */
 export const regraDoEmailNovo = z.object({ email, senha_atual: senhaAtual });
 /** RF58. A senha nova, com a de hoje */
@@ -242,11 +245,19 @@ async function levarAoAsaas(asaas: CadastroNoAsaas, clientes: string[], mudanca:
 
 /**
  * RF58. O cliente muda o nome e o celular: no login, em todos os pedidos da conta, com o histórico de
- * cada um, e no Asaas. Os pedidos recebem os dados inteiros, mesmo quando o login já estava igual: um
- * pedido que ficou para trás numa tentativa que caiu no meio se acerta agora, e o banco só escreve no
- * pedido que está diferente.
+ * cada um, e no Asaas. Pede a senha de hoje antes de tudo: o consultor manda o link de nova senha
+ * para o celular do pedido, e quem pegasse a área aberta trocaria o número e levaria a conta. Os
+ * pedidos recebem os dados inteiros, mesmo quando o login já estava igual: um pedido que ficou para
+ * trás numa tentativa que caiu no meio se acerta agora, e o banco só escreve no que está diferente.
  */
-export async function mudarMeusDados(portas: PortasDosDados, conta: DadosDaConta, novos: { nome: string; celular: string }): Promise<MudancaNosDados> {
+export async function mudarMeusDados(
+  portas: PortasDosDados,
+  conta: DadosDaConta,
+  dados: { nome: string; celular: string; senha_atual: string },
+): Promise<MudancaNosDados> {
+  const senha = await portas.contas.conferirSenha(conta.email, dados.senha_atual);
+  if (senha !== "ok") return { situacao: "erro", motivo: senha };
+  const novos = { nome: dados.nome, celular: dados.celular };
   const noLogin: MudancaNaConta = {
     ...(novos.nome !== conta.nome && { nome: novos.nome }),
     ...(novos.celular !== conta.celular && { celular: novos.celular }),

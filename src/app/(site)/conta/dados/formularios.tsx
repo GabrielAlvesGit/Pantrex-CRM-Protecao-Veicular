@@ -11,17 +11,19 @@ import { salvarMeusDados, trocarMeuEmail, trocarMinhaSenha } from "./acoes";
 
 type Acao = (anterior: Retorno, dados: FormData) => Promise<Retorno>;
 
-/**
- * Um bloco da página: os campos, o botão e a confirmação embaixo dele, que some quando a pessoa mexe
- * de novo. `limpar`: depois de salvo, os campos voltam vazios, para a senha não ficar na tela.
- */
-function Bloco({ id, titulo, texto, acao, botao, limpar = false, children }: {
+// Os campos que voltam vazios depois de salvo: a senha não fica na tela
+const LIMPAR_DADOS = ["senha_atual"];
+const LIMPAR_EMAIL = ["email", "senha_atual"];
+const LIMPAR_SENHA = ["senha_atual", "senha"];
+
+/** Um bloco da página: os campos, o botão e a confirmação embaixo dele, que some quando a pessoa mexe de novo */
+function Bloco({ id, titulo, texto, acao, botao, limpar, children }: {
   id: string;
   titulo: string;
   texto: ReactNode;
   acao: Acao;
   botao: string;
-  limpar?: boolean;
+  limpar: string[];
   children: (erros: Record<string, string>) => ReactNode;
 }) {
   const { retorno, erros, enviando, form } = useFormulario(acao);
@@ -30,7 +32,11 @@ function Bloco({ id, titulo, texto, acao, botao, limpar = false, children }: {
   const { ref } = form;
 
   useEffect(() => {
-    if (limpar && retorno.ok) ref.current?.reset();
+    if (!retorno.ok) return;
+    for (const nome of limpar) {
+      const campo = ref.current?.elements.namedItem(nome);
+      if (campo instanceof HTMLInputElement) campo.value = "";
+    }
   }, [limpar, retorno, ref]);
 
   return (
@@ -61,9 +67,10 @@ export function NomeECelular({ nome, celular }: { nome: string; celular: string 
     <Bloco
       id="nome-e-celular"
       titulo="Nome e celular"
-      texto="O seu consultor fala com você por este celular, e o nome sai nas suas propostas."
+      texto="O seu consultor fala com você por este celular, e o nome sai nas suas propostas. Para salvar, confirme com a sua senha atual."
       acao={salvarMeusDados}
       botao="Salvar nome e celular"
+      limpar={LIMPAR_DADOS}
     >
       {(erros) => (
         <>
@@ -79,6 +86,7 @@ export function NomeECelular({ nome, celular }: { nome: string; celular: string 
             onBlur={(e) => (e.target.value = celularBr(limparCelular(e.target.value)))}
             erro={erros.celular}
           />
+          <CampoDeSenha rotulo="Senha atual" icone="senha" name="senha_atual" autoComplete="current-password" maxLength={72} erro={erros.senha_atual} />
         </>
       )}
     </Bloco>
@@ -98,7 +106,7 @@ export function EmailDeAcesso({ email }: { email: string }) {
       }
       acao={trocarMeuEmail}
       botao="Trocar o e-mail"
-      limpar
+      limpar={LIMPAR_EMAIL}
     >
       {(erros) => (
         <>
@@ -119,7 +127,7 @@ export function SenhaDaArea({ email }: { email: string }) {
       texto="Depois da troca, a sua conta fecha nos outros aparelhos em que estiver aberta."
       acao={trocarMinhaSenha}
       botao="Trocar a senha"
-      limpar
+      limpar={LIMPAR_SENHA}
     >
       {(erros) => (
         <>

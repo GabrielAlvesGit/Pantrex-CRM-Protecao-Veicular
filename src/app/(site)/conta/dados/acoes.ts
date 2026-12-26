@@ -48,15 +48,19 @@ async function devolverSenha(conta: string) {
   await Promise.all([contarAcesso("senhas", ip, -1), contarAcesso("senhasDaConta", conta, -1)]);
 }
 
-/** RF58. O nome e o celular: valem na conta, em todos os pedidos dela e no Asaas */
+/**
+ * RF58. O nome e o celular: valem na conta, em todos os pedidos dela e no Asaas. Pede a senha de hoje,
+ * porque o celular é por onde o consultor manda o link de nova senha
+ */
 export async function salvarMeusDados(_: Retorno, formulario: FormData): Promise<Retorno> {
   const conta = await exigirConta();
   const { dados, erros } = validar(regraDosMeusDados, Object.fromEntries(formulario));
   if (erros) return { erros };
-  const espera = await contarAcesso("dadosDaConta", conta.id);
+  const espera = Math.max(await limiteDaSenha(conta.id), await contarAcesso("dadosDaConta", conta.id));
   if (espera) return esperar(espera);
   try {
     const r = await mudarMeusDados(portas, conta, dados);
+    if (r.situacao !== "erro" || r.motivo !== "senha_errada") await devolverSenha(conta.id);
     if (r.situacao === "igual") return { ok: "Nada mudou: esses já são os seus dados." };
     if (r.situacao === "erro") return erroDaConta(r.motivo);
     refresh();
