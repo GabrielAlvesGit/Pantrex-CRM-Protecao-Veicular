@@ -150,7 +150,6 @@ export function PagarNoCartao({ valor_centavos, pagar }: {
           rotulo="Código de segurança"
           inputMode="numeric"
           autoComplete="cc-csc"
-          placeholder="123"
           maxLength={4}
           ajuda="Os 3 ou 4 números do verso."
         />

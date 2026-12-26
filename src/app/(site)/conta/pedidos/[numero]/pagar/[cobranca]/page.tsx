@@ -7,6 +7,7 @@ import { TituloDaPagina } from "@/components/site/titulo-da-pagina";
 import { Aviso } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
+import { ComOrdinais } from "@/components/ui/ordinais";
 import { diasDeAtraso, noMeioDaFrase, type Cobranca } from "@/domain/cobranca";
 import { caminhoDoPagamento } from "@/domain/conta";
 import { asaas } from "@/infrastructure/asaas";
@@ -62,7 +63,7 @@ export default async function PagarACobranca({ params }: PageProps<"/conta/pedid
     <Moldura numero={numero}>
       <section aria-labelledby="titulo-cobranca" className="rounded-cartao border border-linha bg-papel p-5 shadow-lg shadow-noite/5 md:p-6">
         <h2 id="titulo-cobranca" className="font-titulo text-2xl font-bold">
-          {c.tipo === "primeira" ? "Adesão e 1ª mensalidade" : "Mensalidade"}
+          {c.tipo === "primeira" ? <ComOrdinais>Adesão e 1ª mensalidade</ComOrdinais> : "Mensalidade"}
         </h2>
         {c.plano_nome && <p className="mt-1 text-grafite">Plano {c.plano_nome}</p>}
         <p className="dinheiro mt-4 text-4xl font-bold">{reais(c.valor_centavos)}</p>
