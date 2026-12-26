@@ -87,7 +87,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
   const semVeiculo = respostas.some((r) => r.semVeiculo);
   // RF47: sem o e-mail, ou já logada com ele, a senha não aparece
   const emailDado = respostas.find((r) => r.pergunta === "email")?.valor;
-  const semSenha = emailDado !== undefined && (!emailDado || logada?.email === emailDado);
+  const semSenha = emailDado !== undefined && logada?.email === emailDado;
   const atual = proximaPergunta(respostas.map((r) => r.pergunta), pedeVeiculo, semVeiculo, semSenha);
   const valorDe = (p: Pergunta) => respostas.find((r) => r.pergunta === p && !r.semVeiculo)?.valor ?? "";
   const textoDe = (p: Pergunta) => respostas.find((r) => r.pergunta === p && !r.semVeiculo)?.texto ?? "";
@@ -159,7 +159,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
     const conversa = inicio.conversa;
     const registro = responder({ conversa, pergunta: r.pergunta, ...dados });
     // Quem não vê a senha passa por ela: marca logo depois do e-mail, na ordem, para não contar como parada
-    const pulaSenha = r.pergunta === "email" && (!r.valor || logada?.email === r.valor);
+    const pulaSenha = r.pergunta === "email" && logada?.email === r.valor;
     (pulaSenha ? registro.then(() => responder({ conversa, pergunta: "senha" })) : registro).catch(() => undefined);
   };
 
@@ -362,8 +362,7 @@ export function ConversaDoCliente({ endereco, pedeVeiculo, conta }: { endereco: 
         ) : atual === "email" ? (
           <CampoDaConversa key="email" rotulo="E-mail" inicial={inicial("email")} ler={lerEmail} type="email" inputMode="email" autoComplete="email" maxLength={160}
             placeholder="voce@exemplo.com"
-            aoResponder={(valor) => responderCom({ pergunta: "email", valor, texto: valor || "Prefiro não deixar" })}
-            pular={() => responderCom({ pergunta: "email", valor: "", texto: "Prefiro não deixar" })} />
+            aoResponder={(valor) => responderCom({ pergunta: "email", valor, texto: valor })} />
         ) : atual === "senha" ? (
           <CampoDaSenha
             key={entrarNaConta ? "entrar" : "criar"}
@@ -442,7 +441,7 @@ function fala(p: Pergunta, nome: string, pedeVeiculo: boolean, fipeFora: boolean
     case "celular":
       return `Prazer, ${nome}! Qual é o seu celular com DDD? É por ele que o consultor chama você no WhatsApp.`;
     case "email":
-      return "Quer deixar também o seu e-mail? É opcional.";
+      return "Qual é o seu e-mail? É com ele que você entra na área do cliente para acompanhar a cotação.";
     case "senha":
       return entrarNaConta
         ? "Este e-mail já tem conta na Pantrex. Digite a senha dela para entrar."
@@ -504,7 +503,7 @@ function Resumo({ pedeVeiculo, semVeiculo, textoDe, naConta }: { pedeVeiculo: bo
   const linhas: [string, string][] = [
     ["Nome", textoDe("nome")],
     ["Celular", textoDe("celular")],
-    ["E-mail", textoDe("email") === "Prefiro não deixar" ? "Não deixou" : textoDe("email")],
+    ["E-mail", textoDe("email")],
     ...(naConta ? [["Conta", "Na sua área do cliente"] as [string, string]] : []),
     ...(pedeVeiculo
       ? [["Veículo", semVeiculo ? "O consultor completa com você" : `${textoDe("marca")} ${textoDe("modelo")}, ${textoDe("ano")}`] as [string, string]]
@@ -573,12 +572,11 @@ function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
 }
 
 /** Uma resposta escrita: confere na hora, com a mesma regra que o servidor usa */
-function CampoDaConversa({ rotulo, inicial, ler, aoResponder, pular, ...input }: {
+function CampoDaConversa({ rotulo, inicial, ler, aoResponder, ...input }: {
   rotulo: string;
   inicial: string;
   ler: (texto: string) => Leitura;
   aoResponder: (valor: string) => void;
-  pular?: () => void;
 } & Pick<React.ComponentProps<"input">, "type" | "inputMode" | "autoComplete" | "placeholder" | "maxLength">) {
   const [texto, setTexto] = useState(inicial);
   const [erro, setErro] = useState<string | null>(null);
@@ -617,7 +615,6 @@ function CampoDaConversa({ rotulo, inicial, ler, aoResponder, pular, ...input }:
         </button>
       </div>
       {erro && <p id={`${id}-erro`} role="alert" className="px-2 text-sm font-medium text-perigo">{erro}</p>}
-      {pular && <Botao estilo="discreto" onClick={pular}>Pular</Botao>}
     </form>
   );
 }

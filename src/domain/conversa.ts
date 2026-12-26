@@ -47,7 +47,7 @@ export const perguntasDo = (pedeVeiculo: boolean, pedeSenha = true): Pergunta[] 
 
 /**
  * O que perguntar agora. Quem segue sem o veículo (ou fica sem a tabela FIPE) pula o resto dele, e
- * quem não pede a senha (não deixou o e-mail, ou já entrou na conta com ele) pula a senha.
+ * quem já entrou na conta com o e-mail que deu pula a senha.
  * Null: tudo respondido, falta só conferir e enviar.
  */
 export function proximaPergunta(respondidas: readonly Pergunta[], pedeVeiculo: boolean, semVeiculo: boolean, semSenha = false): Pergunta | null {
@@ -79,11 +79,12 @@ export function lerCelular(texto: string): Leitura {
   return { valor: numeros };
 }
 
-/** O e-mail é opcional: vazio volta como valor vazio. O servidor confere de novo, com a regra completa. */
+/** O e-mail é obrigatório (26/12): é com ele que o cliente entra na área do cliente. O servidor confere de novo. */
 export function lerEmail(texto: string): Leitura {
   const email = limparTexto(texto).toLowerCase();
+  if (!email) return { erro: "Digite o seu e-mail." };
   if (email.length > 160) return { erro: "Use até 160 letras." };
-  if (email && !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)) return { erro: "Confira o e-mail: falta alguma parte, como o @ ou o .com." };
+  if (!/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)) return { erro: "Confira o e-mail: falta alguma parte, como o @ ou o .com." };
   return { valor: email };
 }
 

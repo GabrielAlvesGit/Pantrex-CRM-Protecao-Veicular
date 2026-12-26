@@ -175,7 +175,7 @@ export async function enviar(recebido: unknown): Promise<Envio> {
     const veiculo = await veiculoDaFipe(campos);
     // RF47: o pedido entra na conta logada quando o e-mail é o dela. A sessão vem do cookie da área do
     // cliente, conferida pelo Supabase, e nunca de algo que a tela mande
-    const logada = dados.email ? await obterConta().catch(() => null) : null;
+    const logada = await obterConta().catch(() => null);
     const naConta = logada !== null && logada.email === dados.email;
     const pedido = await receberFormulario({
       conversa: dados.conversa, cliente_nome: dados.nome, cliente_celular: dados.celular, cliente_email: dados.email, uf: dados.uf, ...veiculo,

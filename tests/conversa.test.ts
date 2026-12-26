@@ -73,8 +73,10 @@ describe("as respostas", () => {
     expect(lerCelular("")).toEqual({ erro: "Digite o seu celular com DDD." });
   });
 
-  it("o e-mail é opcional, mas precisa estar inteiro", () => {
-    expect(lerEmail("")).toEqual({ valor: "" });
+  it("o e-mail é obrigatório, porque é o login da área do cliente, e precisa estar inteiro", () => {
+    expect(lerEmail("")).toEqual({ erro: "Digite o seu e-mail." });
+    expect(lerEmail("   ")).toEqual({ erro: "Digite o seu e-mail." });
+    expect(lerEmail("\u200b")).toEqual({ erro: "Digite o seu e-mail." });
     expect(lerEmail(" Maria@Exemplo.com.br ")).toEqual({ valor: "maria@exemplo.com.br" });
     expect(lerEmail("maria@exemplo")).toHaveProperty("erro");
     expect(lerEmail("maria exemplo.com")).toHaveProperty("erro");
@@ -219,10 +221,10 @@ describe("o que o servidor aceita da conversa", () => {
     expect(regraDaResposta.safeParse({ conversa, pergunta: "nome", nome: "a".repeat(5000) }).success).toBe(false);
   });
 
-  const envio = { conversa, nome: "Mariana Costa", celular: "(11) 98700-1122", email: "", uf: "SP" };
+  const envio = { conversa, nome: "Mariana Costa", celular: "(11) 98700-1122", email: "Mariana@Exemplo.com", uf: "SP" };
 
-  it("o envio limpa o celular e aceita sem e-mail", () => {
-    expect(validar(regraDoEnvio, envio).dados).toMatchObject({ nome: "Mariana Costa", celular: "11987001122", email: null });
+  it("o envio limpa o celular e o e-mail", () => {
+    expect(validar(regraDoEnvio, envio).dados).toMatchObject({ nome: "Mariana Costa", celular: "11987001122", email: "mariana@exemplo.com" });
   });
 
   it("o estado precisa existir, inclusive contra nomes de dentro do JavaScript", () => {
@@ -230,9 +232,14 @@ describe("o que o servidor aceita da conversa", () => {
     expect(validar(regraDoEnvio, { ...envio, uf: "constructor" }).erros?.uf).toBe("Escolha o estado.");
   });
 
-  it("o e-mail, se vier, precisa estar inteiro", () => {
+  it("o envio sem e-mail é recusado no servidor, mesmo vindo de fora da tela (26/12)", () => {
+    expect(validar(regraDoEnvio, { ...envio, email: "" }).erros?.email).toBe("Digite o seu e-mail.");
+    expect(validar(regraDoEnvio, { ...envio, email: "   " }).erros?.email).toBe("Digite o seu e-mail.");
+    expect(validar(regraDoEnvio, { ...envio, email: null }).erros?.email).toBeDefined();
+    const semEmail: Record<string, unknown> = { ...envio };
+    delete semEmail.email;
+    expect(validar(regraDoEnvio, semEmail).erros?.email).toBeDefined();
     expect(validar(regraDoEnvio, { ...envio, email: "mariana@" }).erros?.email).toMatch(/falta alguma parte/);
-    expect(validar(regraDoEnvio, { ...envio, email: "Mariana@Exemplo.com" }).dados?.email).toBe("mariana@exemplo.com");
   });
 });
 

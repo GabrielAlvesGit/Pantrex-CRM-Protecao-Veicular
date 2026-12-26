@@ -34,9 +34,8 @@ export const regraDoEnvio = z.object({
   conversa,
   nome: lido(lerNome),
   celular: lido(lerCelular),
-  email: lido(lerEmail)
-    .transform((v) => v || null)
-    .pipe(z.email("Confira o e-mail: falta alguma parte, como o @ ou o .com.").nullable()),
+  // Obrigatório desde 26/12: é o login da área do cliente
+  email: lido(lerEmail).pipe(z.email("Confira o e-mail: falta alguma parte, como o @ ou o .com.")),
   // Object.hasOwn: "constructor" também está "em" qualquer objeto
   uf: z.string().refine((uf) => Object.hasOwn(ESTADOS, uf), "Escolha o estado."),
 });
