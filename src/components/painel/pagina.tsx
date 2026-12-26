@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icone, type NomeDoIcone } from "@/components/ui/icone";
+import { ComOrdinais } from "@/components/ui/ordinais";
 import { BotaoDoTutorial } from "@/components/ui/tutorial";
 
 /**
@@ -25,7 +26,7 @@ export function Pagina({ titulo, icone, descricao, acoes, cheia, children }: {
               </span>
             )}
             <div className="min-w-0">
-              <h1 className="text-3xl font-bold text-balance wrap-anywhere md:text-4xl">{titulo}</h1>
+              <h1 className="text-3xl font-bold text-balance wrap-anywhere md:text-4xl">{typeof titulo === "string" ? <ComOrdinais>{titulo}</ComOrdinais> : titulo}</h1>
               {descricao && <div className="mt-2 max-w-2xl text-grafite">{descricao}</div>}
             </div>
           </div>

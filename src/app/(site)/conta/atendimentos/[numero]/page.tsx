@@ -7,6 +7,7 @@ import { SeloDaSituacao } from "@/components/atendimento/selo";
 import { TituloDaPagina } from "@/components/site/titulo-da-pagina";
 import { Aviso } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
+import { ComOrdinais } from "@/components/ui/ordinais";
 import { Toasts } from "@/components/ui/toast";
 import { MOTIVOS, podeEscrever, type Conversa } from "@/domain/atendimento";
 import { primeiroNome } from "@/domain/conversa";
@@ -51,7 +52,7 @@ export default async function AtendimentoDoCliente({ params }: PageProps<"/conta
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-linha px-5 py-4 md:px-6">
           <div className="min-w-0">
             <h2 id="titulo-conversa" className="font-titulo text-2xl font-bold wrap-anywhere">
-              {a.titulo}
+              <ComOrdinais>{a.titulo}</ComOrdinais>
             </h2>
             <p className="text-grafite">Com {a.vendedor}, da Pantrex</p>
           </div>
