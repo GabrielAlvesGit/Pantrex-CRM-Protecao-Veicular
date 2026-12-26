@@ -35,7 +35,7 @@ export const regraDeEntrar = z.object({
 
 /** A senha nova pelo link que o consultor mandou. O código é o que veio depois do # do link. */
 export const regraDaNovaSenha = z.object({
-  codigo: z.string().regex(/^[\w-]{20,200}$/, "Este link não está completo. Peça um novo ao seu consultor pelo WhatsApp."),
+  codigo: z.string().regex(/^[\w-]{20,200}$/, "Este link não está completo. Peça um novo ao seu consultor."),
   senha: lido(lerSenha),
 });
 

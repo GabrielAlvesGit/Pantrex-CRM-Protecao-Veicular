@@ -140,7 +140,6 @@ export interface Pronto {
   numero: number;
   /** O primeiro nome de quem vai atender */
   vendedor: string;
-  whatsapp: string | null;
   cliente: string;
   /** O fim do link da proposta (/p/...), quando a cotação saiu com planos */
   proposta: string | null;
@@ -185,7 +184,6 @@ export async function enviar(recebido: unknown): Promise<Envio> {
       pronto: {
         numero: pedido.numero,
         vendedor: pedido.vendedor,
-        whatsapp: pedido.whatsapp,
         cliente: primeiroNome(dados.nome),
         proposta: cotacao?.status === "ok" ? cotacao.token : null,
         comVeiculo: "marca" in veiculo,

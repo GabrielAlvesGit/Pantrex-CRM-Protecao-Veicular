@@ -50,7 +50,7 @@ export async function entrar(_: Retorno, formulario: FormData): Promise<Retorno>
   redirect(destinoDaArea(formulario.get("para")) ?? "/conta");
 }
 
-const PECA_OUTRO = "Peça um link novo ao seu consultor pelo WhatsApp.";
+const PECA_OUTRO = "Peça um link novo ao seu consultor.";
 
 /**
  * RF47. A senha nova pelo link do consultor. O código só vale uma vez: a regra da senha é conferida
@@ -85,7 +85,7 @@ export async function sair() {
 
 // ------------------------------------------------------------------ a proteção (RF49 e RF50)
 const SEM_PEDIDO = "Não achamos este pedido na sua conta. Atualize a página.";
-const FALE_COM_O_VENDEDOR = "Tente de novo em alguns minutos ou fale com o seu vendedor pelo WhatsApp.";
+const FALE_COM_O_VENDEDOR = "Tente de novo em alguns minutos ou fale com o seu consultor pelo botão do pedido.";
 const OCUPADA = "Outra mudança desta proteção está sendo feita agora. Espere um instante e tente de novo.";
 const MOTIVOS_DO_CLIENTE = motivosDoCancelamento("cliente") as [MotivoDoCancelamento, ...MotivoDoCancelamento[]];
 
@@ -113,7 +113,7 @@ export async function cancelarMinhaProtecao(numero: number, motivo: string, deta
     );
     if (c.situacao === "erro") {
       if (c.motivo === "ja_cancelada") return { erro: "Esta proteção já estava cancelada. Atualize a página." };
-      if (c.motivo === "sem_assinatura") return { erro: "A mensalidade deste pedido ainda não começou. Para cancelar, fale com o seu vendedor." };
+      if (c.motivo === "sem_assinatura") return { erro: "A mensalidade deste pedido ainda não começou. Para cancelar, fale com o seu consultor." };
       if (c.motivo === "ocupada") return { erro: OCUPADA };
       if (c.motivo === "devolvido_sem_cancelar") {
         refresh();
@@ -154,11 +154,11 @@ const VENCIDA_NA_TROCA =
   "Há uma mensalidade vencida no valor do plano que você pediu. Pague essa mensalidade primeiro: com ela paga, esse plano passa a valer, e depois dá para pedir outra troca.";
 
 const SEM_TROCA: Record<SemTroca, string> = {
-  sem_assinatura: "A mensalidade deste pedido ainda não começou. Para trocar de plano, fale com o seu vendedor.",
-  cancelada: "Esta proteção foi cancelada. Para voltar, peça uma proposta nova ao seu vendedor.",
+  sem_assinatura: "A mensalidade deste pedido ainda não começou. Para trocar de plano, fale com o seu consultor.",
+  cancelada: "Esta proteção foi cancelada. Para voltar, peça uma proposta nova ao seu consultor.",
   sem_plano: "Este plano não está na proposta mais recente. Atualize a página e escolha de novo.",
   antiga: "Chegou uma proposta mais nova. Atualize a página e escolha de novo.",
-  vencida: "A proposta mais recente venceu. Peça uma nova ao seu vendedor para trocar de plano.",
+  vencida: "A proposta mais recente venceu. Peça uma nova ao seu consultor para trocar de plano.",
   vencida_na_troca: VENCIDA_NA_TROCA,
   em_atraso: "Há uma mensalidade vencida neste pedido. Pague essa mensalidade primeiro: com ela paga, dá para trocar de plano aqui.",
   ocupada: OCUPADA,
@@ -239,7 +239,7 @@ export async function corrigirMeuVeiculo(numero: number, escolha: unknown): Prom
     const veiculo = await veiculoPelosCodigos(codigos.data);
     if (!veiculo) return { erro: "A tabela FIPE não confirmou esse veículo agora. Confira a escolha e tente de novo em alguns instantes." };
     const r = await corrigirVeiculoDoCliente({ conta: conta.id, numero, ...veiculo });
-    if (!r.mudou) return { erro: `Esse já é o veículo do pedido. Se os dados estão certos, fale com ${r.vendedor} pelo WhatsApp.` };
+    if (!r.mudou) return { erro: `Esse já é o veículo do pedido. Se os dados estão certos, fale com ${r.vendedor} pelo botão do pedido.` };
     const cotacao = await cotarPeloSite(
       { fontes: fontesDoServidor, gravador: gravadorDeCotacao, sortearToken: () => randomBytes(18).toString("base64url") },
       { negociacao: r.negociacao, autor: r.autor, chave: randomUUID(), hoje: hojeEmSaoPaulo(), origem: "area" },
@@ -252,9 +252,9 @@ export async function corrigirMeuVeiculo(numero: number, escolha: unknown): Prom
     const feito = r.corrigido ? "Veículo corrigido" : "Veículo informado";
     if (cotacao?.status === "ok") return { ok: `${feito}, e a proposta saiu. Veja os planos e os preços no pedido.` };
     if (cotacao?.status === "fora_da_tabela") {
-      return { ok: `${feito}, mas ele também não tem plano na nossa tabela de preços. ${r.vendedor} fala com você pelo WhatsApp.` };
+      return { ok: `${feito}, mas ele também não tem plano na nossa tabela de preços. Fale com ${r.vendedor} pelo botão do pedido para ver o que dá para fazer.` };
     }
-    return { ok: `${feito}. ${r.vendedor} confere e manda a proposta pelo WhatsApp.` };
+    return { ok: `${feito}. ${r.vendedor} confere e prepara a proposta: ela aparece aqui, no pedido.` };
   } catch (e) {
     if (e instanceof ErroDoBanco && e.codigo === "P0002") return { erro: SEM_PEDIDO };
     // Mostrado na janela da correção: atualizar a página agora a fecharia sem dizer o motivo

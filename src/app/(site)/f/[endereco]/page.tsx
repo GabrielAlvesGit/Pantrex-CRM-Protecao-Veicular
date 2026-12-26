@@ -35,7 +35,7 @@ export default async function Formulario({ params }: PageProps<"/f/[endereco]">)
   return (
     <>
       <TituloDaPagina titulo={formulario.titulo}>
-        {formulario.texto || "Responda umas perguntas rápidas. Um consultor da sua região chama você no WhatsApp."}
+        {formulario.texto || "Responda umas perguntas rápidas. Um consultor da sua região acompanha você até a proteção."}
       </TituloDaPagina>
       {/* O cartão sobe só sobre a margem de baixo do título: no celular, a primeira mensagem aparece antes */}
       <section className="relative mx-auto -mt-12 max-w-3xl px-3 pb-12 md:-mt-16 md:px-6 md:pb-20">

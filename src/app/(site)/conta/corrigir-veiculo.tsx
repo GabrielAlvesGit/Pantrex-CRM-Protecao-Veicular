@@ -110,7 +110,7 @@ function Formulario({ modo, vendedor, acao, aoFechar }: { modo: Modo; vendedor: 
 
       {fipeFora ? (
         <Aviso tom="atencao" titulo="A tabela FIPE não respondeu agora">
-          <p>Tente de novo em alguns minutos, ou fale com {vendedor} pelo WhatsApp.</p>
+          <p>Tente de novo em alguns minutos, ou fale com {vendedor} pelo botão do pedido.</p>
         </Aviso>
       ) : (
         tipo && (

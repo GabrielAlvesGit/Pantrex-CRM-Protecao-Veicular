@@ -15,7 +15,7 @@ import { ehDoVeiculo, lerCelular, lerEmail, lerNome, perguntasDo, primeiroNome, 
 import { TIPOS_DE_VEICULO } from "@/domain/negociacao";
 import type { TipoDeVeiculo } from "@/domain/tipos";
 import { CAMINHO_DO_TIPO } from "@/lib/fipe";
-import { celularBr, ESTADOS, linkDoWhatsapp } from "@/lib/formato";
+import { celularBr, ESTADOS } from "@/lib/formato";
 import { conta as pedirConta, enviar, iniciar, responder, type PedidoDeConta, type Pronto } from "./acoes";
 
 const TIPOS = Object.entries(TIPOS_DE_VEICULO) as [TipoDeVeiculo, string][];
@@ -439,7 +439,7 @@ function fala(p: Pergunta, nome: string, pedeVeiculo: boolean, fipeFora: boolean
     case "nome":
       return "Como você se chama?";
     case "celular":
-      return `Prazer, ${nome}! Qual é o seu celular com DDD? É por ele que o consultor chama você no WhatsApp.`;
+      return `Prazer, ${nome}! Qual é o seu celular com DDD? O consultor usa só para falar com você sobre a cotação.`;
     case "email":
       return "Qual é o seu e-mail? É com ele que você entra na área do cliente para acompanhar a cotação.";
     case "senha":
@@ -534,21 +534,26 @@ function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }
       </DoBot>
       <DoBot>
         {proposta
-          ? `A sua cotação já saiu, com os planos e os preços de hoje. ${vendedor} vai atender você e tirar as dúvidas pelo WhatsApp.`
+          ? `A sua cotação já saiu, com os planos e os preços de hoje. ${vendedor} vai atender você e tirar as dúvidas.`
           : foraDaTabela
-            ? `O seu veículo não tem plano na nossa tabela de preços. ${vendedor} confere os dados com você pelo WhatsApp: se algum estiver errado, a cotação é refeita.`
+            ? `O seu veículo não tem plano na nossa tabela de preços. ${vendedor} confere os dados com você: se algum estiver errado, a cotação é refeita.`
             : comVeiculo
-              ? `${vendedor} vai conferir os valores do seu veículo e chamar você no WhatsApp.`
-              : `${vendedor} vai chamar você no WhatsApp${pedeVeiculo ? " com os planos e os valores" : ""}.`}
+              ? `${vendedor} vai conferir os valores do seu veículo e preparar a proposta.`
+              : `${vendedor} vai falar com você${pedeVeiculo ? " com os planos e os valores" : ""}.`}
       </DoBot>
-      {naConta && <DoBot>Abrindo a sua área do cliente: lá você vê a proposta, paga e acompanha, quando quiser.</DoBot>}
+      <DoBot>
+        {naConta
+          ? `Abrindo a sua área do cliente: lá você vê a proposta, paga e conversa com ${vendedor}, quando quiser.`
+          : proposta
+            ? `Para contratar, abra a cotação e toque em Quero este plano: lá você cria o acesso à sua área e paga pelo Pix ou pelo cartão.`
+            : `${vendedor} fala com você pelo celular que você informou.`}
+      </DoBot>
     </>
   );
 }
 
 function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
-  const { vendedor, whatsapp, numero, proposta, naConta } = pronto;
-  const mensagem = `Oi, ${vendedor}! Acabei de enviar o pedido nº ${numero} pelo site da Pantrex.`;
+  const { numero, proposta, naConta } = pronto;
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
       {proposta && (
@@ -559,11 +564,6 @@ function AcoesDoFinal({ pronto }: { pronto: Pronto }) {
       {naConta && (
         <BotaoLink estilo={proposta ? "secundario" : "destaque"} icone="cliente" href={`/conta?pedido=${numero}`}>
           Abrir a minha área
-        </BotaoLink>
-      )}
-      {whatsapp && (
-        <BotaoLink estilo={proposta || naConta ? "secundario" : "destaque"} icone="conversa" href={linkDoWhatsapp(whatsapp, mensagem)} target="_blank" rel="noopener">
-          Chamar {vendedor} no WhatsApp
         </BotaoLink>
       )}
       {!proposta && <BotaoLink estilo="secundario" href="/planos">Conhecer os planos</BotaoLink>}

@@ -23,7 +23,7 @@ export function FormularioDaNovaSenha() {
   if (!/^[\w-]{20,200}$/.test(codigo))
     return (
       <Aviso tom="atencao" titulo="Este link não está completo." className="mt-6">
-        <p>Peça um novo ao seu consultor pelo WhatsApp. Ele chega com o endereço inteiro.</p>
+        <p>Peça um novo ao seu consultor. Ele chega com o endereço inteiro.</p>
       </Aviso>
     );
 

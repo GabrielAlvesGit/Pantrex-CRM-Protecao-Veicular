@@ -27,7 +27,7 @@ export default async function EntrarNaArea({ searchParams }: PageProps<"/conta/e
           Ainda não tem conta? Ela nasce na cotação: <Link href={COTACAO_DO_SITE} className={LINK}>na conversa do site</Link>, depois do
           e-mail, ou na proposta do seu consultor, ao tocar em Quero este plano.
         </p>
-        <p>Esqueceu a senha? Peça ao seu consultor pelo WhatsApp: ele manda um link para você criar outra.</p>
+        <p>Esqueceu a senha? Peça ao seu consultor: ele manda um link para você criar outra.</p>
       </div>
     </TelaDeEntrada>
   );
