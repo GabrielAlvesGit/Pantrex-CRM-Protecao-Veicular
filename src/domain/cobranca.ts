@@ -8,7 +8,10 @@ export type TipoDeCobranca = "primeira" | "mensalidade";
 
 export type SituacaoDaCobranca = "pendente" | "paga" | "vencida" | "cancelada" | "estornada";
 
-/** RF48. No cartão, o cliente digita os dados na página segura do Asaas, nunca no sistema */
+/**
+ * RF48 e RF57. No cartão, o cliente digita os dados na Pantrex, e o servidor manda direto ao Asaas:
+ * o cartão não é gravado em lugar nenhum. Do cartão, ficam só a bandeira e os 4 últimos números
+ */
 export type FormaDePagamento = "pix" | "cartao";
 
 export const FORMAS_DE_PAGAMENTO: readonly FormaDePagamento[] = ["pix", "cartao"];
@@ -41,7 +44,7 @@ export interface Cobranca {
   pix_copia_e_cola: string | null;
   /** O QR Code em PNG, em base64, como o Asaas manda */
   pix_imagem: string | null;
-  /** A página de pagamento do Asaas: mostra o Pix ou recebe o cartão */
+  /** A página de pagamento do Asaas. Fica só no banco: o cliente paga na Pantrex (RF57) */
   link: string | null;
   /** Do cartão, só a bandeira (VISA) e os 4 últimos números: "Visa final 2220" */
   cartao_bandeira: string | null;

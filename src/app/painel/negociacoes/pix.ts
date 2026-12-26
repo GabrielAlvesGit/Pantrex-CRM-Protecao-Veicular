@@ -37,7 +37,6 @@ const MOTIVO: Record<SemCobranca, string> = {
   ja_pago: "O pagamento desta negociação já foi recebido.",
   precisa_cpf: "Informe o CPF de quem vai pagar.",
   sem_qr: "O Asaas não mandou o QR Code do Pix. Tente de novo em alguns minutos. Se continuar, confira a chave Pix em Pagamentos, no menu Configuração.",
-  sem_link: "O Asaas não mandou a página de pagamento. Tente de novo em alguns minutos.",
 };
 
 function explicarFalha(e: unknown, padrao = "Não deu para gerar o Pix agora. Tente de novo."): Retorno {
@@ -150,7 +149,6 @@ export async function cobrar(negociacao: string, plano: string, cpf: string, eta
         autor: perfil.id,
         avancar: !r.data.etapa,
         ip: null,
-        volta: null,
       },
     );
     if (g.situacao === "erro") return g.motivo === "precisa_cpf" ? { erros: { cpf: MOTIVO.precisa_cpf } } : { erro: MOTIVO[g.motivo] };

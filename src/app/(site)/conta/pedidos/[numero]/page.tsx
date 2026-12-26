@@ -19,6 +19,7 @@ import {
   type SituacaoDaCobranca,
 } from "@/domain/cobranca";
 import {
+  caminhoDoPagamento,
   pagamentosDoCliente,
   planosParaTrocar,
   proximaMensalidade,
@@ -119,7 +120,13 @@ export default async function PaginaDoPedido({ params }: PageProps<"/conta/pedid
           {pagamentos.length ? (
             <ul className="mt-4 divide-y divide-linha border-y border-linha">
               {pagamentos.map((c) => (
-                <Pagamento key={c.id} c={c} hoje={hoje} automatica={c.tipo === "mensalidade" && c.forma === "cartao" && a?.automatica === true} />
+                <Pagamento
+                  key={c.id}
+                  c={c}
+                  numero={numero}
+                  hoje={hoje}
+                  automatica={c.tipo === "mensalidade" && c.forma === "cartao" && a?.automatica === true}
+                />
               ))}
             </ul>
           ) : (
@@ -319,8 +326,8 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, falar }: {
   );
 }
 
-/** Uma linha do histórico: o que foi cobrado, como, quando e, se for o caso, o comprovante ou o link para pagar */
-function Pagamento({ c, hoje, automatica }: { c: CobrancaDoCliente; hoje: string; automatica: boolean }) {
+/** Uma linha do histórico: o que foi cobrado, como, quando e, se for o caso, o comprovante ou onde pagar */
+function Pagamento({ c, numero, hoje, automatica }: { c: CobrancaDoCliente; numero: number; hoje: string; automatica: boolean }) {
   // O aviso de vencida do Asaas chega um pouco depois do dia: a tela não espera por ele
   const venceu = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje);
   const contestada = c.status === "paga" && c.contestada_em !== null;
@@ -342,8 +349,9 @@ function Pagamento({ c, hoje, automatica }: { c: CobrancaDoCliente; hoje: string
           ? `Vence em ${dataBr(c.vencimento)}`
           : `Vencimento em ${dataBr(c.vencimento)}`;
   const aberta = c.status === "pendente" || c.status === "vencida";
-  // No cartão cobrado sozinho, o Asaas tenta no vencimento; o link só serve se a cobrança não passou
-  const pagar = aberta && c.link && (!automatica || venceu) ? c.link : null;
+  // No cartão cobrado sozinho, o Asaas tenta no vencimento; pagar aqui só serve se a cobrança não passou.
+  // A adesão com o prazo vencido não se paga mais: sai outra, na proposta (RF57)
+  const pagar = aberta && (!automatica || venceu) && !(c.tipo === "primeira" && venceu) ? caminhoDoPagamento(numero, c.id) : null;
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 py-4">
@@ -372,7 +380,7 @@ function Pagamento({ c, hoje, automatica }: { c: CobrancaDoCliente; hoje: string
           </a>
         )}
         {pagar && (
-          <BotaoLink estilo={venceu ? "destaque" : "secundario"} icone={c.forma === "cartao" ? "cartao" : "pix"} href={pagar} target="_blank" rel="noopener">
+          <BotaoLink estilo={venceu ? "destaque" : "secundario"} icone={c.forma === "cartao" ? "cartao" : "pix"} href={pagar}>
             Pagar
           </BotaoLink>
         )}

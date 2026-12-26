@@ -91,7 +91,7 @@ describe("montagem do plano pelo cliente", () => {
   it("só monta antes de qualquer dinheiro", () => {
     const pode: SituacaoDoPedido[] = [
       { tipo: "proposta_pronta", ate: "2026-12-21" }, { tipo: "proposta_vencida" }, { tipo: "pix_vencido" },
-      { tipo: "aguardando", vencimento: "2026-12-21", link: null },
+      { tipo: "aguardando", vencimento: "2026-12-21" },
     ];
     const naoPode: SituacaoDoPedido[] = [
       { tipo: "em_analise" }, { tipo: "fora_da_tabela" }, { tipo: "em_conferencia" }, { tipo: "encerrado" },

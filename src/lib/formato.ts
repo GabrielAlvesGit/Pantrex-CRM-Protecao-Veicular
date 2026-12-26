@@ -74,6 +74,13 @@ export function celularBr(numeros: string): string {
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : numeros;
 }
 
+/** 123.456.789-01, enquanto a pessoa digita */
+export function cpfComMascara(texto: string): string {
+  const n = texto.replace(/\D/g, "").slice(0, 11);
+  const inicio = [n.slice(0, 3), n.slice(3, 6), n.slice(6, 9)].filter(Boolean).join(".");
+  return n.length > 9 ? `${inicio}-${n.slice(9)}` : inicio;
+}
+
 export const limparPlaca = (texto: string) => texto.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 export const linkDoWhatsapp = (celular: string, mensagem?: string) =>

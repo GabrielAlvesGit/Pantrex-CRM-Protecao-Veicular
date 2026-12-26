@@ -107,15 +107,19 @@ function montar(
 ) {
   const chamadas: string[] = [];
   const gravados: CobrancaParaGravar[] = [];
+  const clientes: Parameters<Asaas["criarCliente"]>[0][] = [];
   let existentes = opcoes.existentes ?? [];
   const asaas: Asaas = {
     acharCliente: async (referencia) => (chamadas.push(`achar cliente ${referencia}`), opcoes.clienteDaNegociacao ?? null),
-    criarCliente: async (c) => (chamadas.push(`criar cliente ${c.nome} ${c.cpf} ${c.referencia}`), "cus_novo"),
+    criarCliente: async (c) => (clientes.push(c), chamadas.push(`criar cliente ${c.nome} ${c.cpf} ${c.referencia}`), "cus_novo"),
     trocarCpf: async (id, cpf) => void chamadas.push(`trocar cpf ${id} ${cpf}`),
     criarCobranca: async (p) => (
-      chamadas.push(`criar ${p.forma} ${p.cliente} ${p.valor_centavos} ${p.vencimento}${p.volta ? ` volta ${p.volta}` : ""}`),
+      chamadas.push(`criar ${p.forma} ${p.cliente} ${p.valor_centavos} ${p.vencimento}`),
       { id: "pay_novo", link: opcoes.semLink ? null : "https://sandbox.asaas.com/i/novo" }
     ),
+    // RF57: o pagamento no cartão tem os testes dele (cartao.test.ts)
+    situacaoNoAsaas: async () => "PENDING",
+    pagarComCartao: async () => ({ status: "CONFIRMED" }),
     lerQrCode: async (id) => {
       chamadas.push(`ler qr ${id}`);
       if (opcoes.qrFalha) throw new Error("sem chave Pix");
@@ -155,7 +159,7 @@ function montar(
     reservar: async (negociacao, operacao) => (chamadas.push(`reservar ${negociacao} ${operacao}`), opcoes.ocupada ? null : "res-1"),
     liberar: async (negociacao, reserva) => void chamadas.push(`liberar ${negociacao} ${reserva}`),
   };
-  return { asaas, banco, chamadas, gravados };
+  return { asaas, banco, chamadas, gravados, clientes };
 }
 
 const pedido = (parte: Partial<Parameters<typeof gerarCobranca>[1]> = {}): Parameters<typeof gerarCobranca>[1] => ({
@@ -169,11 +173,10 @@ const pedido = (parte: Partial<Parameters<typeof gerarCobranca>[1]> = {}): Param
   autor: null,
   avancar: true,
   ip: null,
-  volta: null,
   ...parte,
 });
 
-const NO_CARTAO = { forma: "cartao", ip: "200.10.20.30", volta: "https://pantrex-crm.vercel.app/p/abc" } as const;
+const NO_CARTAO = { forma: "cartao", ip: "200.10.20.30" } as const;
 
 describe("gerar a cobrança no Pix (RF44)", () => {
   it("cobra a adesão e a 1ª mensalidade do retrato, vence em 2 dias e cria o cliente com o CPF", async () => {
@@ -301,32 +304,41 @@ describe("gerar a cobrança no Pix (RF44)", () => {
 });
 
 describe("a cobrança no cartão (RF48)", () => {
-  it("sai sem os dados do cartão: devolve a página do Asaas, não lê QR Code e guarda o IP de quem pediu", async () => {
+  it("sai sem os dados do cartão, que o cliente digita depois na Pantrex: não lê QR Code e guarda o IP de quem pediu", async () => {
     const { asaas, banco, chamadas, gravados } = montar();
     const r = await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO));
-    expect(r).toMatchObject({ situacao: "gerada", nova: true, cobranca: { forma: "cartao", valor_centavos: 54_805, link: "https://sandbox.asaas.com/i/novo" } });
-    expect(chamadas).toEqual([
-      "achar cliente neg-1",
-      "criar cliente Carlos Mendes 52998224725 neg-1",
-      "criar cartao cus_novo 54805 2026-12-27 volta https://pantrex-crm.vercel.app/p/abc",
-    ]);
+    expect(r).toMatchObject({ situacao: "gerada", nova: true, cobranca: { forma: "cartao", valor_centavos: 54_805 } });
+    expect(chamadas).toEqual(["achar cliente neg-1", "criar cliente Carlos Mendes 52998224725 neg-1", "criar cartao cus_novo 54805 2026-12-27"]);
     expect(gravados[0]).toMatchObject({ forma: "cartao", ip: "200.10.20.30", pix_copia_e_cola: null, pix_imagem: null });
     // O IP fica no banco, longe da tela
     expect(r.situacao === "gerada" && "ip" in r.cobranca).toBe(false);
   });
 
-  it("no Pix, nem o IP nem a volta seguem, mesmo se vierem", async () => {
+  it("no Pix, o IP não segue, mesmo se vier", async () => {
     const { asaas, banco, chamadas, gravados } = montar();
-    await gerarCobranca({ asaas, banco }, pedido({ ip: "200.10.20.30", volta: "https://pantrex-crm.vercel.app/p/abc" }));
+    await gerarCobranca({ asaas, banco }, pedido({ ip: "200.10.20.30" }));
     expect(chamadas).toContain("criar pix cus_novo 54805 2026-12-27");
     expect(gravados[0]?.ip).toBeNull();
   });
 
-  it("sem a página do Asaas não há onde digitar o cartão: a cobrança é desfeita e nada é gravado", async () => {
+  it("não depende da página do Asaas: sem ela, a cobrança no cartão sai do mesmo jeito (RF57)", async () => {
     const { asaas, banco, chamadas, gravados } = montar({ semLink: true });
-    expect(await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO))).toEqual({ situacao: "erro", motivo: "sem_link" });
-    expect(chamadas.at(-1)).toBe("cancelar pay_novo");
-    expect(gravados).toEqual([]);
+    expect(await gerarCobranca({ asaas, banco }, pedido(NO_CARTAO))).toMatchObject({ situacao: "gerada", nova: true, cobranca: { forma: "cartao", link: null } });
+    expect(chamadas).not.toContain("cancelar pay_novo");
+    expect(gravados).toHaveLength(1);
+  });
+
+  it("o cliente nasce no Asaas com o e-mail e o celular do pedido, quando vêm (RF57)", async () => {
+    const { asaas, banco, clientes } = montar();
+    await gerarCobranca(
+      { asaas, banco },
+      pedido({ ...NO_CARTAO, negociacao: { ...NEGOCIACAO, cliente_email: "carlos@example.com", cliente_celular: "11987654321" } }),
+    );
+    expect(clientes).toEqual([{ nome: "Carlos Mendes", cpf: "52998224725", referencia: "neg-1", email: "carlos@example.com", celular: "11987654321" }]);
+    // Sem eles, o cadastro sai do mesmo jeito
+    const sem = montar();
+    await gerarCobranca({ asaas: sem.asaas, banco: sem.banco }, pedido());
+    expect(sem.clientes[0]).toMatchObject({ email: null, celular: null });
   });
 
   it("trocar do Pix para o cartão, no mesmo plano, tira o Pix do Asaas antes: o cliente não paga os dois", async () => {

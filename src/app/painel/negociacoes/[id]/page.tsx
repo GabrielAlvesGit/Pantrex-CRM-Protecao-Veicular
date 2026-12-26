@@ -10,7 +10,7 @@ import { contarPagamento, lerPagamentoDoHistorico } from "@/domain/cobranca";
 import { contarVeiculo, lerVeiculoDoHistorico } from "@/domain/conta";
 import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
 import { atendimentosDaEquipe } from "@/infrastructure/supabase/atendimentos";
-import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerNumeroDaVenda } from "@/infrastructure/supabase/cobrancas";
+import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerVendaDoCaso } from "@/infrastructure/supabase/cobrancas";
 import { temPedidoDeOutroConsultor } from "@/infrastructure/supabase/conta";
 import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, lerPipelines, type Evento } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao, type Perfil } from "@/infrastructure/supabase/sessao";
@@ -33,7 +33,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
   if (!negociacao) notFound();
   // RF45: o caso de inadimplência nasce de uma venda e não tem cotação
   const caso = negociacao.venda_id;
-  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, numeroDaVenda, soPeloAdministrador, atendimentos] = await Promise.all([
+  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, vendaDoCaso, soPeloAdministrador, atendimentos] = await Promise.all([
     caso ? [] : lerCotacoesDaNegociacao(id),
     lerEventos(id),
     lerPipelines(),
@@ -41,7 +41,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
     lerCobrancas(id),
     caso ? null : lerAssinatura(id),
     caso ? [] : lerCasosDaVenda(id),
-    caso ? lerNumeroDaVenda(caso) : null,
+    caso ? lerVendaDoCaso(caso) : null,
     negociacao.conta_id && !caso ? linkSoPeloAdministrador(perfil, negociacao.conta_id) : false,
     // RF46: as conversas com o cliente. Se a leitura falhar, o resto da negociação abre do mesmo jeito
     caso
@@ -120,7 +120,17 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
       <div className="grid items-start gap-12 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-12">
           {caso ? (
-            <MensalidadesDoCaso caso={negociacao} cobrancas={cobrancas} venda={{ id: caso, numero: numeroDaVenda }} perfil={perfil} />
+            <MensalidadesDoCaso
+              caso={negociacao}
+              cobrancas={cobrancas}
+              venda={{
+                id: caso,
+                numero: vendaDoCaso?.numero ?? null,
+                conta_id: vendaDoCaso?.conta_id ?? null,
+                proposta: vendaDoCaso?.proposta ?? null,
+              }}
+              perfil={perfil}
+            />
           ) : (
             <>
               {/* O pagamento vem antes da cotação quando já existe; sem ele, depois dela, para gerar o primeiro Pix */}
@@ -202,7 +212,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
 
           <DeOndeVeio
             negociacao={negociacao}
-            venda={caso ? { id: caso, numero: numeroDaVenda } : null}
+            venda={caso ? { id: caso, numero: vendaDoCaso?.numero ?? null } : null}
             // O nome do formulário como era quando o pedido chegou, guardado no evento: renomear depois não muda a origem
             formulario={negociacao.formulario_id ? (eventos.find((e) => e.tipo === "criada")?.detalhe ?? null) : null}
           />

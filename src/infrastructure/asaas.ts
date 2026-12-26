@@ -11,6 +11,8 @@ export class ErroDoAsaas extends Error {
     public status: number,
     public descricao: string,
     public codigo?: string,
+    /** A descrição veio do próprio Asaas, escrita para quem paga. False: só o status */
+    public explicada = false,
   ) {
     super(`asaas: ${status} ${descricao}`);
   }
@@ -60,7 +62,11 @@ export function tokenConfere(recebido: string | null): boolean {
   return timingSafeEqual(resumo(recebido), resumo(esperado));
 }
 
-async function pedir<T>(metodo: "GET" | "POST" | "PUT" | "DELETE", caminho: string, corpo?: object): Promise<T> {
+/**
+ * O corpo do pedido nunca vai para o registro nem para a mensagem de erro: no cartão, ele leva o
+ * número, a validade e o código de segurança. O erro traz só o que o Asaas respondeu.
+ */
+async function pedir<T>(metodo: "GET" | "POST" | "PUT" | "DELETE", caminho: string, corpo?: object, espera = 15_000): Promise<T> {
   const resposta = await fetch(`${ENDERECO}${caminho}`, {
     method: metodo,
     headers: {
@@ -70,7 +76,7 @@ async function pedir<T>(metodo: "GET" | "POST" | "PUT" | "DELETE", caminho: stri
       ...(corpo ? { "Content-Type": "application/json" } : {}),
     },
     body: corpo ? JSON.stringify(corpo) : undefined,
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(espera),
     cache: "no-store",
   });
   const texto = await resposta.text();
@@ -82,7 +88,7 @@ async function pedir<T>(metodo: "GET" | "POST" | "PUT" | "DELETE", caminho: stri
   }
   if (!resposta.ok) {
     const erro = (lido as { errors?: { code?: string; description?: string }[] } | null)?.errors?.[0];
-    throw new ErroDoAsaas(resposta.status, erro?.description ?? `o Asaas respondeu ${resposta.status}`, erro?.code);
+    throw new ErroDoAsaas(resposta.status, erro?.description ?? `o Asaas respondeu ${resposta.status}`, erro?.code, Boolean(erro?.description));
   }
   return lido as T;
 }
@@ -137,6 +143,12 @@ export interface AvisoNoAsaas {
   penalizedRequestsCount?: number;
 }
 
+/** Só os números, com o DDD, e só se for um celular ou fixo do Brasil */
+const telefone = (v: string | null) => {
+  const n = (v ?? "").replace(/\D/g, "");
+  return /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(n) ? n : null;
+};
+
 const paraOSistema = (p: Pagamento): PagamentoDoAsaas => ({
   id: p.id,
   value: p.value,
@@ -159,34 +171,63 @@ export const asaas: Asaas = {
     await pedir("PUT", `/customers/${encodeURIComponent(cliente)}`, { cpfCnpj: cpf });
   },
 
-  async criarCliente({ nome, cpf, referencia }) {
-    // Só o necessário para o Pix. Sem notificação: quem fala com o cliente é o vendedor
-    const c = await pedir<{ id: string }>("POST", "/customers", { name: nome, cpfCnpj: cpf, externalReference: referencia, notificationDisabled: true });
-    return c.id;
+  async criarCliente({ nome, cpf, referencia, email, celular }) {
+    // Sem notificação do Asaas: quem fala com o cliente é a Pantrex
+    const base = { name: nome, cpfCnpj: cpf, externalReference: referencia, notificationDisabled: true };
+    const fone = telefone(celular);
+    const contato = { ...(email && { email }), ...(fone && { mobilePhone: fone }) };
+    if (Object.keys(contato).length) {
+      try {
+        return (await pedir<{ id: string }>("POST", "/customers", { ...base, ...contato })).id;
+      } catch (e) {
+        // O Asaas recusou o e-mail ou o celular: o cadastro sai sem eles, e o pagamento não para por isso
+        if (!(e instanceof ErroDoAsaas && e.status === 400 && /mail|phone|telefone|celular/i.test(`${e.codigo ?? ""} ${e.descricao}`))) throw e;
+        console.warn("Cliente no Asaas sem o contato:", e.descricao);
+      }
+    }
+    return (await pedir<{ id: string }>("POST", "/customers", base)).id;
   },
 
-  async criarCobranca({ cliente, forma, valor_centavos, vencimento, descricao, referencia, volta }) {
-    // No cartão vai só o valor: o cliente digita o cartão na página do Asaas, e o número não passa por aqui
-    const corpo = {
+  async criarCobranca({ cliente, forma, valor_centavos, vencimento, descricao, referencia }) {
+    // No cartão vai só o valor: o cliente digita o cartão depois, na Pantrex (RF57)
+    const p = await pedir<Pagamento>("POST", "/payments", {
       customer: cliente,
       billingType: FORMA_NO_ASAAS[forma],
       value: reaisParaOAsaas(valor_centavos),
       dueDate: vencimento,
       description: descricao,
       externalReference: referencia,
-    };
-    if (volta) {
-      try {
-        const p = await pedir<Pagamento>("POST", "/payments", { ...corpo, callback: { successUrl: volta, autoRedirect: true } });
-        return { id: p.id, link: p.invoiceUrl ?? null };
-      } catch (e) {
-        // O Asaas só leva de volta a um site cadastrado na conta. Sem ele, a cobrança sai sem a volta
-        if (!(e instanceof ErroDoAsaas && e.status === 400)) throw e;
-        console.warn("Cobrança sem a volta para a proposta:", e.descricao);
-      }
-    }
-    const p = await pedir<Pagamento>("POST", "/payments", corpo);
+    });
     return { id: p.id, link: p.invoiceUrl ?? null };
+  },
+
+  async situacaoNoAsaas(pagamento) {
+    const p = await pedir<{ status: string; deleted?: boolean }>("GET", `/payments/${encodeURIComponent(pagamento)}`);
+    return p.deleted ? "DELETED" : p.status;
+  },
+
+  async pagarComCartao(pagamento, cartao, titular) {
+    const corpo = {
+      creditCard: { holderName: cartao.nome, number: cartao.numero, expiryMonth: cartao.mes, expiryYear: cartao.ano, ccv: cartao.cvv },
+      creditCardHolderInfo: {
+        name: titular.nome,
+        email: titular.email,
+        cpfCnpj: titular.cpf,
+        postalCode: titular.cep,
+        addressNumber: titular.numero_endereco,
+        phone: titular.celular,
+        mobilePhone: titular.celular,
+      },
+    };
+    try {
+      // A operadora do cartão pode demorar a responder: a espera é maior que a dos outros pedidos
+      const p = await pedir<{ status: string }>("POST", `/payments/${encodeURIComponent(pagamento)}/payWithCreditCard`, corpo, 30_000);
+      return { status: p.status };
+    } catch (e) {
+      // 400: o Asaas recusou, e nada foi cobrado. O motivo dele vai para o cliente só se veio escrito
+      if (e instanceof ErroDoAsaas && e.status === 400) return { recusa: e.explicada ? e.descricao : null };
+      throw e;
+    }
   },
 
   async lerQrCode(pagamento) {

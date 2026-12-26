@@ -4,9 +4,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
+import { pagarComCartao } from "@/app/(site)/conta/cartao";
+import { PagarNoCartao } from "@/components/pagamento/cartao";
+import { AcompanharPagamento, QrCodeDoPix } from "@/components/pagamento/pix";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
+import { caminhoDoPagamento } from "@/domain/conta";
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
@@ -16,9 +20,12 @@ import { dataBr, ESTADOS, hojeEmSaoPaulo, numeroDaCotacao, reais } from "@/lib/f
 import { CriarAreaDepois, FalarComOConsultor, type Area } from "./area";
 import { ContaDoPlano, Servicos } from "./plano";
 import { BotaoDeImprimir, MarcarVisualizacao } from "./interacoes";
-import { AcompanharPagamento, CopiarCodigo, QueroEstePlano, TrocarForma } from "./pix";
+import { AcessoParaOCartao, QueroEstePlano, TrocarForma } from "./pix";
 
 const lerProposta = cache(lerCotacaoPeloToken);
+
+// RF57: o cartão digitado aqui vai à operadora, que pode levar até 30 s para responder
+export const maxDuration = 60;
 
 export async function generateMetadata({ params }: PageProps<"/p/[token]">): Promise<Metadata> {
   const proposta = await lerProposta((await params).token);
@@ -63,9 +70,9 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
   const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
   // Sem o Asaas ligado, o botão só daria erro: a proposta fica só para consulta, e a conversa segue pela área do cliente
   const podePagar = !recebido && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
-  // RF56: o dono do pedido, logado, monta o plano com os adicionais na área dele, antes de pagar
-  const montar =
-    !recebido && ultima && negociacao?.conta_id && visitante?.id === negociacao.conta_id ? `/conta/pedidos/${negociacao.numero}/plano` : null;
+  // RF56 e RF57: o dono do pedido, logado, monta o plano na área dele e digita o cartão aqui mesmo
+  const dono = Boolean(negociacao?.conta_id && visitante?.id === negociacao.conta_id);
+  const montar = !recebido && ultima && dono && negociacao ? `/conta/pedidos/${negociacao.numero}/plano` : null;
 
   // RF51: o pagamento e as conversas com o consultor ficam na área do cliente do pedido. Pela proposta,
   // ela só nasce com o e-mail que o consultor anotou
@@ -84,9 +91,31 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
       : { href: visitante?.id === negociacao.conta_id ? conversas : `/conta/entrar?para=${encodeURIComponent(conversas)}` };
   const rotuloDeFalar = vencida ? "Pedir uma proposta nova" : `Falar com ${primeiroNome}`;
   const areaDoPagamento = (p: PlanoCotado, principal: boolean) => {
-    if (!podePagar) return null;
+    if (!podePagar || !negociacao) return null;
     if (pendente?.plano === p.plano) {
-      return pendente.forma === "cartao" ? <PagueComCartao cobranca={pendente} token={token} /> : <PagueComPix pix={pendente} token={token} />;
+      if (pendente.forma === "pix") return <PagueComPix pix={pendente} token={token} />;
+      const pagarAqui = caminhoDoPagamento(negociacao.numero, pendente.id);
+      return (
+        <PagueComCartao cobranca={pendente} token={token}>
+          {dono ? (
+            <PagarNoCartao valor_centavos={pendente.valor_centavos} pagar={pagarComCartao.bind(null, negociacao.numero, pendente.id)} />
+          ) : area !== "tem" ? (
+            <AcessoParaOCartao token={token} area={area} consultor={primeiroNome} />
+          ) : visitante ? (
+            // Logado com outra conta: o pedido é de outro e-mail
+            <p className="text-grafite">
+              Este pedido está na área do cliente de outro e-mail. Saia da sua conta e entre com o e-mail do pedido para pagar no cartão.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-grafite">Para digitar o cartão, entre na sua área do cliente. É nela que ficam o comprovante e as próximas mensalidades.</p>
+              <BotaoLink icone="cliente" href={`/conta/entrar?para=${encodeURIComponent(pagarAqui)}`}>
+                Entrar e pagar no cartão
+              </BotaoLink>
+            </div>
+          )}
+        </PagueComCartao>
+      );
     }
     const conta = primeiraCobranca(resultado, p.plano);
     if (!conta) return null;
@@ -333,26 +362,8 @@ function PagueComPix({ pix, token }: { pix: Cobranca; token: string }) {
         <strong className="dinheiro">{reais(pix.valor_centavos)}</strong>, a adesão e a 1ª mensalidade do plano {pix.plano_nome}. Vence em{" "}
         <strong className="dinheiro">{dataBr(pix.vencimento)}</strong>.
       </p>
-      <div className="mt-5 grid items-start gap-6 sm:grid-cols-[auto_1fr]">
-        {pix.pix_imagem && (
-          <Image
-            src={`data:image/png;base64,${pix.pix_imagem}`}
-            alt="QR Code do Pix"
-            width={184}
-            height={184}
-            unoptimized
-            className="order-2 rounded-campo border border-linha sm:order-1"
-          />
-        )}
-        <div className="order-1 min-w-0 sm:order-2">
-          <p className="mb-3 text-grafite">No app do seu banco, escolha pagar com Pix e leia o QR Code. Ou copie o código:</p>
-          {pix.pix_copia_e_cola && <CopiarCodigo codigo={pix.pix_copia_e_cola} />}
-          {pix.link && (
-            <a href={pix.link} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center gap-1.5 font-semibold text-indigo-forte underline-offset-4 hover:underline">
-              <Icone nome="externo" className="size-4" /> Abrir a página de pagamento do Asaas
-            </a>
-          )}
-        </div>
+      <div className="mt-5">
+        <QrCodeDoPix codigo={pix.pix_copia_e_cola} imagem={pix.pix_imagem} />
       </div>
       <p className="mt-5 text-sm text-grafite">Assim que o pagamento cair, esta página mostra a confirmação. Não precisa mandar comprovante.</p>
       {pix.plano && (
@@ -366,10 +377,10 @@ function PagueComPix({ pix, token }: { pix: Cobranca; token: string }) {
 }
 
 /**
- * RF48. A cobrança no cartão, no lugar do botão. O cliente digita o cartão na página segura do
- * Asaas, que o traz de volta para cá depois de pagar; a página confere sozinha quando é aprovado.
+ * RF48 e RF57. A cobrança no cartão, no lugar do botão. O cliente digita o cartão aqui mesmo, logado
+ * na área do cliente: o servidor manda direto ao Asaas, e a página mostra quando o pagamento cai.
  */
-function PagueComCartao({ cobranca, token }: { cobranca: Cobranca; token: string }) {
+function PagueComCartao({ cobranca, token, children }: { cobranca: Cobranca; token: string; children: React.ReactNode }) {
   return (
     <section id="cartao" aria-labelledby="titulo-cartao" className="rounded-cartao border-2 border-indigo p-5 md:p-6 print:hidden">
       <h3 id="titulo-cartao" className="flex items-center gap-2 text-xl font-bold">
@@ -379,22 +390,13 @@ function PagueComCartao({ cobranca, token }: { cobranca: Cobranca; token: string
         <strong className="dinheiro">{reais(cobranca.valor_centavos)}</strong>, a adesão e a 1ª mensalidade do plano {cobranca.plano_nome}. Dá
         para pagar até <strong className="dinheiro">{dataBr(cobranca.vencimento)}</strong>.
       </p>
-      <p className="mt-3 text-grafite">Você digita os dados na página segura do Asaas. A Pantrex não vê nem guarda o número do cartão.</p>
-      {cobranca.link && (
-        <a
-          href={cobranca.link}
-          className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-sol px-6 font-semibold text-noite hover:bg-sol-claro"
-        >
-          <Icone nome="cartao" /> Digitar os dados do cartão
-        </a>
-      )}
+      <div className="mt-5">{children}</div>
       <p className="mt-5 text-sm text-grafite">Assim que o cartão for aprovado, esta página mostra a confirmação. Não precisa mandar comprovante.</p>
       {cobranca.plano && (
         <div className="mt-3 border-t border-linha pt-3">
           <TrocarForma token={token} plano={cobranca.plano} para="pix" />
         </div>
       )}
-      <AcompanharPagamento />
     </section>
   );
 }

@@ -30,6 +30,13 @@ const LIMITES = {
   montagens: { p_limite: 300, p_janela: "10 minutes", p_bloqueio: "10 minutes" },
   /** RF56: cada proposta que o cliente gera na montagem, que também cancela a cobrança da anterior. Por conta */
   cotacoes: { p_limite: 12, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
+  /**
+   * RF57: cada cartão digitado vai à operadora. Quem paga erra um número ou dois; quem testa cartões
+   * roubados tenta dezenas. Por IP, com folga para o celular, que divide o IP com muita gente
+   */
+  cartoes: { p_limite: 20, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
+  /** RF57: o mesmo, por conta do cliente, de qualquer rede */
+  cartoesDaConta: { p_limite: 8, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
 } as const;
 
 /** Na Vercel, o x-real-ip é escrito por ela: quem acessa não consegue inventar outro. */

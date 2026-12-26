@@ -2,6 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Contas, Ligacao, PedidoDaProposta, TipoDaConta } from "@/application/conta";
+import type { Cobranca } from "@/domain/cobranca";
 import type { PedidoDoCliente } from "@/domain/conta";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import type { VeiculoAchado } from "@/infrastructure/fipe";
@@ -209,6 +210,42 @@ export async function pedidoDaConta(contaId: string, numero: number): Promise<{ 
     .maybeSingle<Cotacao>();
   if (cotacao.error) throw new Error(`cotação do pedido: ${cotacao.error.message}`);
   return { ...pedido.data, cotacao: cotacao.data };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** RF57. Uma cobrança de um pedido da conta, com o que o servidor precisa para ela ser paga na Pantrex */
+export interface CobrancaParaPagar {
+  cobranca: Cobranca;
+  pedido: { id: string; numero: number; cliente_celular: string };
+  /** O link da proposta mais recente: a adesão com o prazo vencido se paga de novo por ela */
+  proposta: string | null;
+}
+
+/**
+ * RF57. A cobrança, achada pelo pedido e pelo id dela, sempre presa à conta: o id de uma cobrança de
+ * outra pessoa, ou de outro pedido, não devolve nada. Lida com a chave do servidor: o id da cobrança
+ * no Asaas, o Pix e o celular não vão inteiros para a tela.
+ */
+export async function cobrancaParaPagar(contaId: string, numero: number, cobrancaId: string): Promise<CobrancaParaPagar | null> {
+  if (!Number.isSafeInteger(numero) || numero < 1 || !UUID.test(cobrancaId)) return null;
+  const banco = clienteSecreto();
+  const pedido = await banco
+    .from("negociacoes")
+    .select("id, numero, cliente_celular")
+    .eq("conta_id", contaId)
+    .eq("numero", numero)
+    .maybeSingle<CobrancaParaPagar["pedido"]>();
+  if (pedido.error) throw new Error(`pedido da cobrança: ${pedido.error.message}`);
+  if (!pedido.data) return null;
+  const [cobranca, cotacao] = await Promise.all([
+    banco.from("cobrancas").select("*").eq("id", cobrancaId).eq("negociacao_id", pedido.data.id).maybeSingle<Cobranca>(),
+    banco.from("cotacoes").select("token").eq("negociacao_id", pedido.data.id).order("numero", { ascending: false }).limit(1).maybeSingle<{ token: string }>(),
+  ]);
+  if (cobranca.error) throw new Error(`cobrança para pagar: ${cobranca.error.message}`);
+  if (cotacao.error) throw new Error(`proposta da cobrança: ${cotacao.error.message}`);
+  if (!cobranca.data) return null;
+  return { cobranca: cobranca.data, pedido: pedido.data, proposta: cotacao.data?.token ?? null };
 }
 
 /** RF56. O pedido inteiro, quem atende e a proposta mais recente: só para o servidor montar o plano */

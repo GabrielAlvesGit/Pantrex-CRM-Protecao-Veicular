@@ -222,6 +222,18 @@ export async function lerNegociacaoDaProposta(id: string) {
   return { ...resto, tem_email: cliente_email !== null };
 }
 
+/** RF57. O e-mail e o celular do pedido, só para o cadastro do cliente no Asaas. Nunca vão para a tela */
+export async function contatoDoPedido(id: string): Promise<{ cliente_email: string | null; cliente_celular: string | null }> {
+  const contato = dados(
+    await clienteSecreto()
+      .from("negociacoes")
+      .select("cliente_email, cliente_celular")
+      .eq("id", id)
+      .maybeSingle<{ cliente_email: string | null; cliente_celular: string | null }>(),
+  );
+  return contato ?? { cliente_email: null, cliente_celular: null };
+}
+
 // ------------------------------------------------------------ painel (as políticas do banco valem)
 /** As cobranças da negociação e, num caso de inadimplência, as mensalidades que entraram nele */
 export async function lerCobrancas(negociacao: string): Promise<Cobranca[]> {
@@ -261,9 +273,19 @@ export async function lerCasosDaVenda(venda: string): Promise<{ id: string; nume
   );
 }
 
-export async function lerNumeroDaVenda(venda: string): Promise<number | null> {
+/**
+ * RF45 e RF57. A venda de onde o caso nasceu: o número e, para a mensalidade se pagar na Pantrex, a conta
+ * do cliente ou, sem ela, a proposta mais recente, onde ele cria o acesso
+ */
+export async function lerVendaDoCaso(venda: string): Promise<{ numero: number; conta_id: string | null; proposta: string | null } | null> {
   const banco = await clienteDaSessao();
-  return dados(await banco.from("negociacoes").select("numero").eq("id", venda).maybeSingle<{ numero: number }>())?.numero ?? null;
+  const [negociacao, cotacao] = await Promise.all([
+    banco.from("negociacoes").select("numero, conta_id").eq("id", venda).maybeSingle<{ numero: number; conta_id: string | null }>(),
+    banco.from("cotacoes").select("token").eq("negociacao_id", venda).order("numero", { ascending: false }).limit(1).maybeSingle<{ token: string }>(),
+  ]);
+  const lida = dados(negociacao);
+  const ultima = dados(cotacao);
+  return lida && { ...lida, proposta: ultima?.token ?? null };
 }
 
 export interface AvisoDoAsaas {

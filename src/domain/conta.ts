@@ -19,8 +19,12 @@ export function lerSenha(texto: string): Leitura {
 }
 
 // ------------------------------------------------------------------ a área do cliente (RF47)
-/** Para onde o login leva quando o link pede: as conversas de um pedido ou um atendimento, e nada mais */
-const DESTINOS = /^\/conta\/(?:pedidos\/[1-9]\d{0,14}\/atendimentos(?:\?assunto=[a-z_]{1,30})?|atendimentos\/[1-9]\d{0,14})$/;
+/**
+ * Para onde o login leva quando o link pede: as conversas de um pedido, um atendimento ou o pagamento
+ * de uma cobrança (RF57), e nada mais
+ */
+const DESTINOS =
+  /^\/conta\/(?:pedidos\/[1-9]\d{0,14}\/(?:atendimentos(?:\?assunto=[a-z_]{1,30})?|pagar\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|atendimentos\/[1-9]\d{0,14})$/;
 
 /**
  * RF51. A proposta leva quem tem área à conversa com o consultor, passando pelo login. Só um endereço
@@ -30,9 +34,12 @@ export function destinoDaArea(para: unknown): string | null {
   return typeof para === "string" && DESTINOS.test(para) ? para : null;
 }
 
+/** RF57. Onde o cliente paga uma cobrança na Pantrex, no Pix ou no cartão, sem ir para o Asaas */
+export const caminhoDoPagamento = (numero: number, cobranca: string) => `/conta/pedidos/${numero}/pagar/${cobranca}`;
+
 export type TipoDaEtapa = "aberta" | "ganha" | "perdida";
 
-/** Uma cobrança como a área do cliente recebe: sem os dados do Pix, com o link só enquanto vale pagar */
+/** Uma cobrança como a área do cliente recebe: sem os dados do Pix. Paga-se na Pantrex (RF57) */
 export interface CobrancaDoCliente extends CobrancaNoCard {
   id: string;
   forma: FormaDePagamento;
@@ -43,7 +50,6 @@ export interface CobrancaDoCliente extends CobrancaNoCard {
   cartao_final: string | null;
   /** O comprovante do Asaas, só nas pagas */
   comprovante: string | null;
-  link: string | null;
   /** O cliente contestou o pagamento no banco do cartão */
   contestada_em: string | null;
 }
@@ -97,7 +103,7 @@ export type SituacaoDoPedido =
   | { tipo: "proposta_pronta"; ate: string }
   | { tipo: "proposta_vencida" }
   | { tipo: "pix_vencido" }
-  | { tipo: "aguardando"; vencimento: string; link: string | null }
+  | { tipo: "aguardando"; vencimento: string }
   | { tipo: "em_conferencia" }
   | {
       tipo: "ativa";
@@ -108,7 +114,8 @@ export type SituacaoDoPedido =
       forma: FormaDePagamento | null;
       automatica: boolean;
     }
-  | { tipo: "em_aberto"; dias: number; total_centavos: number; quantas: number; link: string | null; forma: FormaDePagamento }
+  /** cobranca: a mensalidade em aberto mais antiga, a primeira a pagar */
+  | { tipo: "em_aberto"; dias: number; total_centavos: number; quantas: number; cobranca: string | null; forma: FormaDePagamento }
   | { tipo: "cancelada"; plano: string; vale_ate: string; vigente: boolean }
   | { tipo: "encerrado" };
 
@@ -137,7 +144,7 @@ export function situacaoDoPedido(
       dias: selo.dias,
       total_centavos: selo.total_centavos,
       quantas: selo.quantas,
-      link: vencida?.link ?? null,
+      cobranca: vencida?.id ?? null,
       forma: vencida?.forma ?? "pix",
     };
   }
@@ -154,10 +161,7 @@ export function situacaoDoPedido(
   }
   if (selo?.tipo === "conferir") return { tipo: "em_conferencia" };
   if (pedido.etapa_tipo === "perdida") return { tipo: "encerrado" };
-  if (selo?.tipo === "aguardando") {
-    const pix = cobrancas.filter((c) => c.tipo === "primeira" && c.status === "pendente").sort((a, b) => b.criada_em.localeCompare(a.criada_em))[0];
-    return { tipo: "aguardando", vencimento: selo.vencimento, link: pix?.link ?? null };
-  }
+  if (selo?.tipo === "aguardando") return { tipo: "aguardando", vencimento: selo.vencimento };
   if (cotacao?.status === "fora_da_tabela") return { tipo: "fora_da_tabela" };
   if (!cotacao || cotacao.status !== "ok" || !cotacao.valida_ate) return { tipo: "em_analise" };
   if (cotacao.valida_ate < hoje) return { tipo: "proposta_vencida" };

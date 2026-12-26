@@ -7,18 +7,17 @@ import { areaComContaLogada, areaComSenha, regraDaAreaNova, regraDeEntrar, type 
 import { gerarCobranca, type SemCobranca } from "@/application/cobranca";
 import { FORMAS_DE_PAGAMENTO, lerCpf, type FormaDePagamento } from "@/domain/cobranca";
 import { asaas, ErroDoAsaas } from "@/infrastructure/asaas";
-import { linkDaProposta } from "@/infrastructure/site";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
-import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
+import { bancoDeCobrancas, contatoDoPedido, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
 import { contas, lerPedidoDaProposta, obterConta, vincularContaPelaProposta } from "@/infrastructure/supabase/conta";
 import { lerCotacaoPeloToken } from "@/infrastructure/supabase/repositorios";
 import { hojeEmSaoPaulo } from "@/lib/formato";
 
 /**
- * ok: a página volta do servidor com a cobrança no lugar. No cartão, "link" é a página do Asaas.
+ * ok: a página volta do servidor com a cobrança no lugar: o QR Code do Pix, ou o formulário do cartão.
  * precisaArea: o pedido ainda não tem área do cliente, e a página estava velha: ela é atualizada.
  */
-export type PedidoDeCobranca = { ok: true; link?: string } | { ok: false; erro: string; noCpf?: true; precisaArea?: true };
+export type PedidoDeCobranca = { ok: true } | { ok: false; erro: string; noCpf?: true; precisaArea?: true };
 
 const NAO_SAIU = "O pagamento não saiu agora. Tente de novo em alguns minutos ou fale com o seu consultor.";
 const SEM_PROPOSTA = "Não achamos esta proposta. Confira o link com o seu consultor.";
@@ -31,7 +30,6 @@ const MOTIVO: Record<SemCobranca, string> = {
   ja_pago: "O pagamento desta proposta já foi recebido.",
   precisa_cpf: "Informe o CPF de quem vai pagar.",
   sem_qr: NAO_SAIU,
-  sem_link: NAO_SAIU,
 };
 
 /** O IP de quem pede, só se for um IP de verdade: o Asaas pede o do cliente para cobrar o cartão todo mês */
@@ -43,7 +41,8 @@ function ipDoCliente(cabecalhos: Headers): string | null {
 /**
  * RF44 e RF48. O cliente escolheu o plano e a forma de pagamento na proposta. Daqui só chegam o
  * link, o plano, a forma e o CPF: o valor sai do retrato gravado da cotação, no servidor. O CPF vai
- * para o Asaas e não fica no sistema. No cartão, o cliente digita os dados na página do Asaas.
+ * para o Asaas e não fica no sistema. No cartão, a cobrança sai sem o cartão: o cliente digita os
+ * dados em seguida, na própria proposta (RF57).
  */
 export async function quererPlano(token: unknown, plano: unknown, cpf: unknown, forma: unknown = "pix"): Promise<PedidoDeCobranca> {
   if (typeof token !== "string" || typeof plano !== "string" || plano.length > 80) return { ok: false, erro: MOTIVO.sem_plano };
@@ -70,11 +69,13 @@ export async function quererPlano(token: unknown, plano: unknown, cpf: unknown, 
       if (!esperando) return { ok: false, erro: "Antes de pagar, crie o acesso à sua área do cliente.", precisaArea: true };
     }
     const noCartao = forma === "cartao";
+    // O cadastro do cliente no Asaas sai completo, com o e-mail e o celular do pedido
+    const contato = negociacao.asaas_cliente ? {} : await contatoDoPedido(negociacao.id);
 
     const r = await gerarCobranca(
       { asaas, banco: bancoDeCobrancas },
       {
-        negociacao,
+        negociacao: { ...negociacao, ...contato },
         cotacao,
         ultima: await ehACotacaoMaisRecente(cotacao.negociacao_id, cotacao.id),
         plano,
@@ -84,12 +85,10 @@ export async function quererPlano(token: unknown, plano: unknown, cpf: unknown, 
         autor: null,
         avancar: true,
         ip: noCartao ? ipDoCliente(cabecalhos) : null,
-        // Pago o cartão, o Asaas traz o cliente de volta para a proposta, que mostra a confirmação
-        volta: noCartao ? linkDaProposta(token) : null,
       },
     );
     if (r.situacao === "erro") return { ok: false, erro: MOTIVO[r.motivo], ...(r.motivo === "precisa_cpf" && { noCpf: true as const }) };
-    return noCartao && r.cobranca.link ? { ok: true, link: r.cobranca.link } : { ok: true };
+    return { ok: true };
   } catch (e) {
     console.error("Cobrança da proposta não saiu:", e instanceof Error ? e.message : e);
     // O Asaas confere o CPF de novo e pode recusar um que passou aqui

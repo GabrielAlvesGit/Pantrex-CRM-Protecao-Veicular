@@ -5,7 +5,7 @@ import { Icone, type NomeDoIcone } from "@/components/ui/icone";
 import type { Assunto } from "@/domain/atendimento";
 import type { FormaDePagamento } from "@/domain/cobranca";
 import {
-  correcaoDoVeiculo, podeMontarPlano, situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido,
+  caminhoDoPagamento, correcaoDoVeiculo, podeMontarPlano, situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido,
 } from "@/domain/conta";
 import { dataBr, hojeEmSaoPaulo, plural, reais } from "@/lib/formato";
 import { corrigirMeuVeiculo } from "./acoes";
@@ -32,9 +32,9 @@ const diaDe = (iso: string) => dataBr(hojeEmSaoPaulo(new Date(iso)));
 
 /**
  * RF47. Um pedido na área do cliente: em que pé está e o próximo passo, com o botão para dar esse passo.
- * Antes de pagar, o cliente monta o plano com os adicionais (RF56); pagar abre a proposta (Pix ou
- * cartão) ou a página de pagamento do Asaas; o resto é com o consultor, pelos atendimentos do pedido
- * (RF46), que já abrem com o assunto escrito.
+ * Antes de pagar, o cliente monta o plano com os adicionais (RF56); pagar abre a proposta ou a página
+ * de pagar da área, no Pix ou no cartão, sem sair da Pantrex (RF57); o resto é com o consultor, pelos
+ * atendimentos do pedido (RF46), que já abrem com o assunto escrito.
  */
 export function CartaoDoPedido({ pedido, hoje, novidades = 0 }: { pedido: PedidoDoCliente; hoje: string; novidades?: number }) {
   const s = situacaoDoPedido(pedido, hoje);
@@ -47,7 +47,15 @@ export function CartaoDoPedido({ pedido, hoje, novidades = 0 }: { pedido: Pedido
   const modo = correcaoDoVeiculo(pedido);
   const corrigir = modo && <CorrigirVeiculo modo={modo} vendedor={pedido.vendedor} acao={corrigirMeuVeiculo.bind(null, pedido.numero)} />;
   const montar = podeMontarPlano(s) ? `/conta/pedidos/${pedido.numero}/plano` : null;
-  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, falar, pagamentos: `/conta/pedidos/${pedido.numero}`, corrigir, montar });
+  const { texto, acoes } = passoDe(s, {
+    proposta,
+    vendedor: pedido.vendedor,
+    falar,
+    pagamentos: `/conta/pedidos/${pedido.numero}`,
+    pagar: (cobranca) => caminhoDoPagamento(pedido.numero, cobranca),
+    corrigir,
+    montar,
+  });
 
   return (
     <article aria-labelledby={`pedido-${pedido.id}`} className="rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
@@ -87,6 +95,8 @@ interface Contexto {
   falar: (assunto?: Assunto) => string;
   /** A página com os pagamentos, o plano e o cancelamento */
   pagamentos: string;
+  /** Onde se paga uma cobrança, na Pantrex (RF57) */
+  pagar: (cobranca: string) => string;
   /** O botão de corrigir ou informar o veículo, quando o cliente pode (RF47, 26/12) */
   corrigir: ReactNode;
   /** A montagem do plano com os adicionais, quando o cliente pode (RF56) */
@@ -94,7 +104,7 @@ interface Contexto {
 }
 
 /** O que dizer em cada situação e o botão do próximo passo. Uma ação forte por pedido, no máximo. */
-function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, corrigir, montar }: Contexto): { texto: ReactNode; acoes: ReactNode } {
+function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, pagar, corrigir, montar }: Contexto): { texto: ReactNode; acoes: ReactNode } {
   const verPagamentos = (rotulo: string) => (
     <BotaoLink estilo="secundario" icone="recibo" href={pagamentos}>
       {rotulo}
@@ -217,8 +227,8 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, c
         ),
         acoes: (
           <>
-            {s.proxima?.link && !s.automatica && (
-              <BotaoLink estilo="secundario" icone={ICONE_DA_FORMA[s.proxima.forma]} href={s.proxima.link} target="_blank" rel="noopener">
+            {s.proxima && !s.automatica && (
+              <BotaoLink estilo="secundario" icone={ICONE_DA_FORMA[s.proxima.forma]} href={pagar(s.proxima.id)}>
                 Pagar a próxima mensalidade
               </BotaoLink>
             )}
@@ -237,8 +247,8 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, c
         ),
         acoes: (
           <>
-            {s.link ? (
-              <BotaoLink estilo="destaque" icone={ICONE_DA_FORMA[s.forma]} href={s.link} target="_blank" rel="noopener">
+            {s.cobranca ? (
+              <BotaoLink estilo="destaque" icone={ICONE_DA_FORMA[s.forma]} href={pagar(s.cobranca)}>
                 Pagar a mensalidade
               </BotaoLink>
             ) : (

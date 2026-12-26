@@ -5,6 +5,11 @@ export function linkDaProposta(token: string): string {
   return new URL(`/p/${token}`, process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString();
 }
 
+/** RF57. Um endereço da área do cliente, completo, para mandar pelo WhatsApp: o pagamento de uma cobrança */
+export function linkDaArea(caminho: string): string {
+  return new URL(caminho, process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString();
+}
+
 /**
  * RF47. O link de nova senha da área do cliente. O código vai depois do #, que o navegador não manda
  * ao servidor: nem a prévia do link no WhatsApp nem o registro de acessos chegam a vê-lo.

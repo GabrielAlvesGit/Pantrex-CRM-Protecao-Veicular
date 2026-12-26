@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { destinoDaArea } from "@/domain/conta";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
 import { COOKIE_DA_CONTA, cookieOptions, cookieOptionsDaConta } from "@/infrastructure/supabase/cookies";
 
@@ -67,9 +68,12 @@ async function doCliente(pedido: NextRequest, fechada: boolean) {
   const { logado, resposta } = temConta ? await renovar(pedido, cookieOptionsDaConta) : { logado: false, resposta: NextResponse.next() };
   if (logado || !fechada || pedido.method === "POST") return resposta;
 
+  // O link que o consultor mandou (a conversa, o pagamento) volta depois do login. Só os da própria área
+  const voltar = destinoDaArea(pedido.nextUrl.pathname + pedido.nextUrl.search);
   const destino = pedido.nextUrl.clone();
   destino.pathname = "/conta/entrar";
   destino.search = "";
+  if (voltar) destino.searchParams.set("para", voltar);
   return NextResponse.redirect(destino);
 }
 

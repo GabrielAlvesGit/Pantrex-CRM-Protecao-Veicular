@@ -230,13 +230,16 @@ describe("a área do cliente pela proposta (RF51)", () => {
     }
   });
 
-  it("o login volta só para uma conversa da própria área", () => {
-    for (const bom of ["/conta/pedidos/12/atendimentos", "/conta/pedidos/12/atendimentos?assunto=proposta_nova", "/conta/atendimentos/7"])
+  it("o login volta só para uma conversa ou um pagamento da própria área", () => {
+    const pagar = "/conta/pedidos/12/pagar/3f1c9a52-8d4e-4b7a-9c21-5e6f7a8b9c0d";
+    for (const bom of ["/conta/pedidos/12/atendimentos", "/conta/pedidos/12/atendimentos?assunto=proposta_nova", "/conta/atendimentos/7", pagar])
       expect(destinoDaArea(bom)).toBe(bom);
     for (const ruim of [
       "//golpe.com/conta/atendimentos/7", "https://golpe.com", "/conta", "/painel", "/conta/pedidos/0/atendimentos",
       "/conta/pedidos/12/atendimentos?assunto=x&para=//golpe.com", "/conta/atendimentos/7\n", "/conta/../painel",
       "/conta/atendimentos/7#x", null, 7, ["/conta/atendimentos/7"],
+      // RF57: só o id de uma cobrança, inteiro
+      "/conta/pedidos/12/pagar/x", `${pagar}?para=//golpe.com`, `${pagar}/..`, "/conta/pedidos/12/pagar/",
     ])
       expect(destinoDaArea(ruim)).toBeNull();
   });
@@ -259,7 +262,6 @@ const cobranca = (c: Partial<CobrancaDoCliente> = {}): CobrancaDoCliente => ({
   cartao_bandeira: null,
   cartao_final: null,
   comprovante: null,
-  link: "https://sandbox.asaas.com/i/primeira",
   contestada_em: null,
   ...c,
 });
@@ -322,16 +324,14 @@ describe("em que pé está o pedido, para o cliente (RF47)", () => {
   });
 
   it("Pix gerado: aguarda o pagamento até o vencimento; passou dele, o Pix venceu", () => {
-    expect(situacaoDoPedido(pedido({ cobrancas: [cobranca()] }), HOJE)).toEqual({
-      tipo: "aguardando", vencimento: "2026-12-28", link: "https://sandbox.asaas.com/i/primeira",
-    });
+    expect(situacaoDoPedido(pedido({ cobrancas: [cobranca()] }), HOJE)).toEqual({ tipo: "aguardando", vencimento: "2026-12-28" });
     expect(situacaoDoPedido(pedido({ cobrancas: [cobranca({ vencimento: "2026-12-25" })] }), HOJE)).toEqual({ tipo: "pix_vencido" });
   });
 
   it("Pix pago: a proteção está ativa, com o plano pago e a próxima mensalidade", () => {
-    const mensalidade = cobranca({ tipo: "mensalidade", vencimento: "2027-01-26", valor_centavos: 24_805, link: "https://sandbox.asaas.com/i/m1" });
+    const mensalidade = cobranca({ id: "m1", tipo: "mensalidade", vencimento: "2027-01-26", valor_centavos: 24_805 });
     const s = situacaoDoPedido(
-      pedido({ etapa_tipo: "ganha", cobrancas: [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z", link: null }), mensalidade] }),
+      pedido({ etapa_tipo: "ganha", cobrancas: [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z" }), mensalidade] }),
       HOJE,
     );
     expect(s).toEqual({ tipo: "ativa", plano: "Essencial", desde: "2026-12-26T13:00:00Z", proxima: mensalidade, forma: null, automatica: false });
@@ -345,7 +345,7 @@ describe("em que pé está o pedido, para o cliente (RF47)", () => {
     const s = situacaoDoPedido(
       pedido({
         etapa_tipo: "ganha",
-        cobrancas: [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z", link: null })],
+        cobrancas: [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z" })],
         assinatura: assinatura({ plano: "completo", plano_nome: "Completo", valor_centavos: 31_990, forma: "cartao", automatica: true }),
       }),
       HOJE,
@@ -369,12 +369,12 @@ describe("em que pé está o pedido, para o cliente (RF47)", () => {
     expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha", cobrancas: [aConferir] }), HOJE)).toEqual({ tipo: "em_conferencia" });
   });
 
-  it("mensalidade vencida vem antes de tudo, com o total, os dias e o link da mais antiga", () => {
+  it("mensalidade vencida vem antes de tudo, com o total, os dias e a mais antiga para pagar na Pantrex (RF57)", () => {
     const paga = cobranca({ status: "paga", paga_em: "2026-10-20T13:00:00Z" });
-    const outubro = cobranca({ tipo: "mensalidade", status: "vencida", vencimento: "2026-11-20", valor_centavos: 24_805, link: "https://sandbox.asaas.com/i/nov" });
-    const dezembro = cobranca({ tipo: "mensalidade", status: "vencida", vencimento: "2026-12-20", valor_centavos: 24_805, link: "https://sandbox.asaas.com/i/dez" });
+    const outubro = cobranca({ id: "nov", tipo: "mensalidade", status: "vencida", vencimento: "2026-11-20", valor_centavos: 24_805 });
+    const dezembro = cobranca({ id: "dez", tipo: "mensalidade", status: "vencida", vencimento: "2026-12-20", valor_centavos: 24_805 });
     expect(situacaoDoPedido(pedido({ etapa_tipo: "ganha", cobrancas: [dezembro, paga, outubro] }), HOJE)).toEqual({
-      tipo: "em_aberto", dias: 36, total_centavos: 49_610, quantas: 2, link: "https://sandbox.asaas.com/i/nov", forma: "pix",
+      tipo: "em_aberto", dias: 36, total_centavos: 49_610, quantas: 2, cobranca: "nov", forma: "pix",
     });
   });
 

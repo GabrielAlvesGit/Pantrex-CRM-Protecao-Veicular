@@ -22,9 +22,10 @@ import {
   type Reembolso,
   type SituacaoDaCobranca,
 } from "@/domain/cobranca";
+import { caminhoDoPagamento } from "@/domain/conta";
 import { primeiroNome } from "@/domain/conversa";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
-import { linkDaProposta } from "@/infrastructure/site";
+import { linkDaArea, linkDaProposta } from "@/infrastructure/site";
 import type { Perfil } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/formato";
 import { aceitar, acertarDiferenca, cancelarAProtecao, cobrar, prepararPix, programar, simular } from "../pix";
@@ -122,15 +123,24 @@ function PagamentosAConferir({ negociacao, lista, hoje }: { negociacao: string; 
   );
 }
 
-/** A mensagem da mensalidade em aberto, com o link do Asaas, que mostra o Pix */
-function cobrancaPeloWhatsapp(n: Negociacao, c: Cobranca, vendedor: string) {
-  if (!c.link) return null;
+/**
+ * RF57. Onde o cliente paga a mensalidade, sem sair da Pantrex: na área do cliente, pelo número do
+ * pedido da venda; sem área ainda, pela proposta, onde ele cria o acesso. Null: não há onde mandar.
+ */
+type OndePagar = { area: number } | { proposta: string } | null;
+
+/** A mensagem da mensalidade em aberto, com o link da Pantrex onde ela se paga no Pix ou no cartão */
+function cobrancaPeloWhatsapp(n: Negociacao, c: Cobranca, vendedor: string, onde: OndePagar) {
+  if (!onde) return null;
+  const forma = c.forma === "cartao" ? "no cartão" : "pelo Pix";
+  const devida = `A mensalidade de ${reais(c.valor_centavos)} da sua proteção, com vencimento em ${dataBr(c.vencimento)}, está em aberto.`;
   return linkDoWhatsapp(
     n.cliente_celular,
     [
       `Olá, ${primeiroNome(n.cliente_nome)}! Aqui é ${vendedor}, da Pantrex.`,
-      `A mensalidade de ${reais(c.valor_centavos)} da sua proteção, com vencimento em ${dataBr(c.vencimento)}, está em aberto. Dá para pagar ${c.forma === "cartao" ? "no cartão" : "pelo Pix"} neste link:`,
-      c.link,
+      ...("area" in onde
+        ? [`${devida} Dá para pagar ${forma} pela sua área do cliente, neste link:`, linkDaArea(caminhoDoPagamento(onde.area, c.id))]
+        : [`${devida} Para pagar ${forma}, crie o acesso à sua área do cliente pela sua proposta:`, linkDaProposta(onde.proposta)]),
     ].join("\n\n"),
   );
 }
@@ -160,11 +170,12 @@ function Simular({ negociacao, c, hoje }: { negociacao: string; c: Cobranca; hoj
 }
 
 /** As mensalidades, da mais nova para a mais antiga, com o que dá para fazer em cada uma */
-function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
+function Mensalidades({ negociacao, lista, perfil, hoje, onde, automatica = false }: {
   negociacao: Negociacao;
   lista: Cobranca[];
   perfil: Perfil;
   hoje: string;
+  onde: OndePagar;
   /** O Asaas cobra o cartão sozinho no vencimento */
   automatica?: boolean;
 }) {
@@ -174,7 +185,7 @@ function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
         const atraso = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje) ? diasDeAtraso(c.vencimento, hoje) : 0;
         // No cartão cobrado sozinho, só vale mandar o link se a cobrança não passou
         const sozinha = automatica && c.forma === "cartao" && c.status === "pendente" && !atraso;
-        const whatsapp = (c.status === "pendente" || c.status === "vencida") && !sozinha ? cobrancaPeloWhatsapp(negociacao, c, perfil.nome) : null;
+        const whatsapp = (c.status === "pendente" || c.status === "vencida") && !sozinha ? cobrancaPeloWhatsapp(negociacao, c, perfil.nome, onde) : null;
         return (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
             <span>
@@ -299,18 +310,13 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
               </p>
               <p className="mt-1 text-grafite">
                 Vence em {dataBr(pendente.vencimento)}.{" "}
-                {pendente.forma === "cartao" ? "O cliente digita o cartão na página do Asaas, pela proposta. " : ""}Quando o pagamento cair, a
+                {pendente.forma === "cartao" ? "O cliente digita o cartão na proposta, na própria Pantrex. " : ""}Quando o pagamento cair, a
                 negociação vai sozinha para a venda.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {pixPeloWhatsapp && <LinkDoWhatsapp href={pixPeloWhatsapp} destaque />}
               {pendente.pix_copia_e_cola && <BotaoDeCopiarPix codigo={pendente.pix_copia_e_cola} />}
-              {pendente.link && (
-                <a href={pendente.link} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 px-2 font-semibold text-indigo-forte underline-offset-4 hover:underline">
-                  <Icone nome="externo" /> Abrir no Asaas
-                </a>
-              )}
             </div>
             <div className="flex flex-wrap items-center gap-3 border-t border-linha pt-4">
               <BotaoDeCobrar
@@ -359,7 +365,14 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
             )}
             {mensalidades.length > 0 && (
               <div className="mt-4">
-                <Mensalidades negociacao={negociacao} lista={mensalidades} perfil={perfil} hoje={hoje} automatica={assinatura?.automatica} />
+                <Mensalidades
+                  negociacao={negociacao}
+                  lista={mensalidades}
+                  perfil={perfil}
+                  hoje={hoje}
+                  onde={negociacao.conta_id ? { area: negociacao.numero } : cotacoes[0] ? { proposta: cotacoes[0].token } : null}
+                  automatica={assinatura?.automatica}
+                />
               </div>
             )}
           </div>
@@ -452,7 +465,7 @@ function Mensalidade({ negociacao, assinatura: a, cobrancas, hoje, reembolso }: 
 export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
   caso: Negociacao;
   cobrancas: Cobranca[];
-  venda: { id: string; numero: number | null };
+  venda: { id: string; numero: number | null; conta_id: string | null; proposta: string | null };
   perfil: Perfil;
 }) {
   const hoje = hojeEmSaoPaulo();
@@ -508,7 +521,16 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
             <Icone nome="visto" /> Tudo em dia.
           </p>
         )}
-        {doCaso.length > 0 && <Mensalidades negociacao={caso} lista={doCaso} perfil={perfil} hoje={hoje} />}
+        {doCaso.length > 0 && (
+          // A mensalidade é da venda: paga-se na área do cliente, pelo pedido dela, ou pela proposta da venda
+          <Mensalidades
+            negociacao={caso}
+            lista={doCaso}
+            perfil={perfil}
+            hoje={hoje}
+            onde={venda.conta_id && venda.numero ? { area: venda.numero } : venda.proposta ? { proposta: venda.proposta } : null}
+          />
+        )}
       </div>
     </section>
   );

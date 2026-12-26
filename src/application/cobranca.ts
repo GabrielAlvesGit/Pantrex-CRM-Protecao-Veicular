@@ -1,3 +1,4 @@
+import type { DadosDoCartao, TitularDoCartao } from "@/domain/cartao";
 import { mesQueVem, primeiraCobranca, vencimentoDoPix, type Cobranca, type FormaDePagamento } from "@/domain/cobranca";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import { hojeEmSaoPaulo } from "@/lib/formato";
@@ -9,13 +10,11 @@ export interface Asaas {
    * pelo CPF: na proposta, quem pede pode digitar o de outra pessoa.
    */
   acharCliente(referencia: string): Promise<{ id: string; cpf: string | null } | null>;
-  criarCliente(c: { nome: string; cpf: string; referencia: string }): Promise<string>;
+  /** Com o e-mail e o celular do pedido, quando houver: o cadastro no Asaas fica completo */
+  criarCliente(c: { nome: string; cpf: string; referencia: string; email: string | null; celular: string | null }): Promise<string>;
   /** Uma tentativa anterior criou o cliente com outro CPF: fica o último informado */
   trocarCpf(cliente: string, cpf: string): Promise<void>;
-  /**
-   * A cobrança da venda. No cartão, sem os dados do cartão: o cliente digita na página segura do
-   * Asaas (o link). "volta": para onde o Asaas leva o cliente depois de pagar.
-   */
+  /** A cobrança da venda. No cartão, sem os dados do cartão: o cliente digita depois, na Pantrex (RF57) */
   criarCobranca(p: {
     cliente: string;
     forma: FormaDePagamento;
@@ -23,8 +22,15 @@ export interface Asaas {
     vencimento: string;
     descricao: string;
     referencia: string;
-    volta: string | null;
   }): Promise<{ id: string; link: string | null }>;
+  /** Como a cobrança está no Asaas agora: PENDING, OVERDUE, CONFIRMED, RECEIVED... DELETED: apagada */
+  situacaoNoAsaas(pagamento: string): Promise<string>;
+  /**
+   * RF57. Paga a cobrança com o cartão que o cliente digitou na Pantrex. Os dados vão direto ao Asaas
+   * e não ficam em lugar nenhum: nem no banco, nem no registro, nem no erro. recusa: o Asaas respondeu
+   * que não, com o motivo dele quando houver. Sem resposta, sobe como erro: o cartão pode ter passado.
+   */
+  pagarComCartao(pagamento: string, cartao: DadosDoCartao, titular: TitularParaOAsaas): Promise<{ status: string } | { recusa: string | null }>;
   lerQrCode(pagamento: string): Promise<{ copia_e_cola: string; imagem: string }>;
   /** O cartão com que a cobrança foi paga. O token serve só para o Asaas cobrar o mesmo cartão: nunca é gravado */
   lerCartao(pagamento: string): Promise<CartaoDoPagamento>;
@@ -58,6 +64,14 @@ export interface Asaas {
    * não deu para ver se a devolução saiu.
    */
   devolverPagamento(pagamento: string, descricao: string): Promise<"devolvido" | "sem_confirmacao">;
+}
+
+/** O titular como o Asaas pede: o que ele digitou, mais o nome, o e-mail e o celular */
+export interface TitularParaOAsaas extends TitularDoCartao {
+  nome: string;
+  email: string;
+  /** Só os números, com o DDD */
+  celular: string;
 }
 
 export interface CartaoDoPagamento {
@@ -169,9 +183,9 @@ export type CobrancaPronta = Pick<
 
 /**
  * Por que a cobrança não saiu. Cada tela explica com as palavras de quem está lá. sem_qr: o Asaas
- * não mandou o QR Code do Pix. sem_link: não mandou a página para pagar com o cartão.
+ * não mandou o QR Code do Pix.
  */
-export type SemCobranca = "sem_plano" | "antiga" | "vencida" | "ja_pago" | "precisa_cpf" | "sem_qr" | "sem_link";
+export type SemCobranca = "sem_plano" | "antiga" | "vencida" | "ja_pago" | "precisa_cpf" | "sem_qr";
 
 export type ResultadoDaCobranca = { situacao: "gerada"; cobranca: CobrancaPronta; nova: boolean } | { situacao: "erro"; motivo: SemCobranca };
 
@@ -195,7 +209,9 @@ async function cancelarTodos(deps: { asaas: Asaas; banco: BancoDeCobrancas }, pi
 export async function gerarCobranca(
   deps: { asaas: Asaas; banco: BancoDeCobrancas },
   pedido: {
-    negociacao: Pick<Negociacao, "id" | "numero" | "cliente_nome"> & { asaas_cliente: string | null };
+    /** O e-mail e o celular entram no cadastro do Asaas, quando ele é criado */
+    negociacao: Pick<Negociacao, "id" | "numero" | "cliente_nome"> &
+      Partial<Pick<Negociacao, "cliente_email" | "cliente_celular">> & { asaas_cliente: string | null };
     cotacao: Pick<Cotacao, "id" | "status" | "retrato">;
     /** Só a cotação mais recente da negociação gera cobrança: uma antiga pode ter outro preço */
     ultima: boolean;
@@ -210,8 +226,6 @@ export async function gerarCobranca(
     avancar: boolean;
     /** No cartão: o IP de quem pediu (o cliente, na proposta) */
     ip: string | null;
-    /** No cartão: para onde o Asaas leva o cliente depois de pagar */
-    volta: string | null;
   },
 ): Promise<ResultadoDaCobranca> {
   const { asaas, banco } = deps;
@@ -242,7 +256,15 @@ export async function gerarCobranca(
     // Um cliente no Asaas por negociação. Achado pelo CPF, a cobrança iria para o cadastro de outra pessoa
     const achado = await asaas.acharCliente(negociacao.id);
     if (achado && achado.cpf !== cpf) await asaas.trocarCpf(achado.id, cpf);
-    cliente = achado?.id ?? (await asaas.criarCliente({ nome: negociacao.cliente_nome, cpf, referencia: negociacao.id }));
+    cliente =
+      achado?.id ??
+      (await asaas.criarCliente({
+        nome: negociacao.cliente_nome,
+        cpf,
+        referencia: negociacao.id,
+        email: negociacao.cliente_email ?? null,
+        celular: negociacao.cliente_celular ?? null,
+      }));
   }
   if (!cliente) return erro("precisa_cpf");
 
@@ -254,7 +276,6 @@ export async function gerarCobranca(
     vencimento,
     descricao: `Pantrex, plano ${conta.plano_nome}: adesão e 1ª mensalidade (pedido ${negociacao.numero})`,
     referencia: negociacao.id,
-    volta: forma === "cartao" ? pedido.volta : null,
   });
 
   // Daqui em diante, se algo falhar, a cobrança criada no Asaas é desfeita
@@ -267,10 +288,6 @@ export async function gerarCobranca(
       await desfazer();
       return erro("sem_qr");
     }
-  } else if (!criada.link) {
-    // Sem a página do Asaas, não há onde digitar o cartão
-    await desfazer();
-    return erro("sem_link");
   }
 
   const gravar: CobrancaParaGravar = {
@@ -315,6 +332,52 @@ export async function gerarCobranca(
   const outra = (await banco.pixDaNegociacao(negociacao.id)).find((c) => c.status === "pendente");
   if (!outra) throw new Error("banco: a cobrança pendente sumiu entre duas leituras");
   return { situacao: "gerada", cobranca: outra, nova: false };
+}
+
+// ------------------------------------------------------------------ o cartão digitado na Pantrex (RF57)
+/**
+ * O que aconteceu com o cartão. aprovado e em_analise: o aviso do Asaas confirma o pagamento em
+ * seguida, e a tela acompanha. fechada: a cobrança não está mais em aberto no Asaas. sem_resposta: o
+ * Asaas não respondeu, e o cartão pode ter passado; antes de tentar de novo, a tela confere.
+ */
+export type PagamentoNoCartao =
+  | { situacao: "aprovado" | "em_analise" | "ja_pago" | "fechada" | "sem_resposta" }
+  | { situacao: "recusado"; motivo: string | null };
+
+const PAGA_NO_ASAAS = new Set(["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"]);
+const EM_ABERTO_NO_ASAAS = new Set(["PENDING", "OVERDUE"]);
+const EM_ANALISE_NO_ASAAS = "AWAITING_RISK_ANALYSIS";
+
+/**
+ * RF57. Paga no cartão uma cobrança que espera, com os dados que o cliente digitou na Pantrex. O Asaas
+ * não deixa repetir com segurança: a situação é conferida antes, e de novo quando ele não responde,
+ * para nunca cobrar duas vezes nem dizer que falhou o que passou. O cartão não é gravado em lugar
+ * nenhum; a cobrança fica paga quando chega o aviso do Asaas, como no Pix.
+ */
+export async function pagarNoCartao(
+  asaas: Pick<Asaas, "situacaoNoAsaas" | "pagarComCartao">,
+  pedido: { pagamento: string; cartao: DadosDoCartao; titular: TitularParaOAsaas },
+): Promise<PagamentoNoCartao> {
+  const antes = await asaas.situacaoNoAsaas(pedido.pagamento);
+  if (PAGA_NO_ASAAS.has(antes)) return { situacao: "ja_pago" };
+  if (antes === EM_ANALISE_NO_ASAAS) return { situacao: "em_analise" };
+  if (!EM_ABERTO_NO_ASAAS.has(antes)) return { situacao: "fechada" };
+
+  let resposta: Awaited<ReturnType<Asaas["pagarComCartao"]>>;
+  try {
+    resposta = await asaas.pagarComCartao(pedido.pagamento, pedido.cartao, pedido.titular);
+  } catch {
+    // Sem resposta, o cartão pode ter passado: só a situação de agora diz
+    const depois = await asaas.situacaoNoAsaas(pedido.pagamento).catch(() => null);
+    if (depois && PAGA_NO_ASAAS.has(depois)) return { situacao: "aprovado" };
+    if (depois === EM_ANALISE_NO_ASAAS) return { situacao: "em_analise" };
+    return { situacao: "sem_resposta" };
+  }
+  if ("recusa" in resposta) return { situacao: "recusado", motivo: resposta.recusa };
+  if (PAGA_NO_ASAAS.has(resposta.status)) return { situacao: "aprovado" };
+  if (resposta.status === EM_ANALISE_NO_ASAAS) return { situacao: "em_analise" };
+  // O Asaas respondeu sem cobrar: a cobrança segue esperando
+  return { situacao: "recusado", motivo: null };
 }
 
 /**

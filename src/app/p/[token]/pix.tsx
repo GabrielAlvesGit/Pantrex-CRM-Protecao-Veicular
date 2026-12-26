@@ -1,27 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { Botao } from "@/components/ui/botao";
 import { Entrada } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
 import { lerCpf, type FormaDePagamento, type PrimeiraCobranca } from "@/domain/cobranca";
-import { reais } from "@/lib/formato";
+import { cpfComMascara, reais } from "@/lib/formato";
 import { quererPlano, type PedidoDeCobranca } from "./acoes";
 import { PassoDaArea, SemEmailNoPedido, type Area } from "./area";
-
-/** 123.456.789-01, enquanto a pessoa digita */
-function comMascara(texto: string) {
-  const n = texto.replace(/\D/g, "").slice(0, 11);
-  const inicio = [n.slice(0, 3), n.slice(3, 6), n.slice(6, 9)].filter(Boolean).join(".");
-  return n.length > 9 ? `${inicio}-${n.slice(9)}` : inicio;
-}
 
 const SEM_SERVIDOR = "Não deu para falar com o servidor. Confira a internet e tente de novo.";
 
 /**
- * Pede a cobrança e segue: no cartão, para a página segura do Asaas, onde o cliente digita o cartão;
- * no Pix, a página volta do servidor com o QR Code no lugar do botão.
+ * Pede a cobrança, e a página volta do servidor com ela no lugar do botão: no Pix, o QR Code; no
+ * cartão, o formulário para digitar o cartão ali mesmo (RF57).
  */
 function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean; precisaArea?: boolean }) => void) {
   const router = useRouter();
@@ -37,8 +30,7 @@ function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean; precisaAre
           if (r.precisaArea) router.refresh();
           return aoFalhar({ texto: r.erro, noCpf: r.noCpf, precisaArea: r.precisaArea });
         }
-        if (r.link) window.location.assign(r.link);
-        else router.refresh();
+        router.refresh();
       } catch {
         aoFalhar({ texto: SEM_SERVIDOR });
       }
@@ -189,7 +181,7 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, abrir = false
               placeholder="000.000.000-00"
               maxLength={14}
               value={cpf}
-              onChange={(e) => setCpf(comMascara(e.target.value))}
+              onChange={(e) => setCpf(cpfComMascara(e.target.value))}
               erro={erro?.noCpf ? erro.texto : undefined}
               ajuda="Vai só para o Asaas, que emite a cobrança. A Pantrex não guarda o seu CPF."
             />
@@ -202,14 +194,14 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, abrir = false
                 {forma === "pix" ? "Gerando o Pix…" : "Pagar no Pix"}
               </Botao>
               <Botao estilo="secundario" icone="cartao" ocupado={forma === "cartao"} disabled={ocupado} onClick={() => pagar("cartao")}>
-                {forma === "cartao" ? "Abrindo o cartão…" : "Pagar no cartão"}
+                {forma === "cartao" ? "Preparando o cartão…" : "Pagar no cartão"}
               </Botao>
               <Botao estilo="discreto" disabled={ocupado} onClick={fechar}>
                 Agora não
               </Botao>
             </div>
             <p className="text-sm text-grafite">
-              No cartão, você digita os dados na página segura do Asaas. A Pantrex não vê nem guarda o número do cartão.
+              No cartão, você digita os dados aqui mesmo. Eles vão direto para o Asaas, que processa o pagamento: a Pantrex não guarda o número do cartão.
             </p>
           </div>
         </form>
@@ -233,59 +225,33 @@ export function TrocarForma({ token, plano, para }: { token: string; plano: stri
           cobrar(() => quererPlano(token, plano, "", para), para);
         }}
       >
-        {para === "cartao" ? (ocupado ? "Abrindo o cartão…" : "Prefiro pagar no cartão") : ocupado ? "Gerando o Pix…" : "Prefiro pagar no Pix"}
+        {para === "cartao" ? (ocupado ? "Preparando o cartão…" : "Prefiro pagar no cartão") : ocupado ? "Gerando o Pix…" : "Prefiro pagar no Pix"}
       </Botao>
       {erro && <p role="alert" className="font-medium text-perigo">{erro}</p>}
     </div>
   );
 }
 
-/** O código do Pix para colar no app do banco: no celular, é o caminho mais curto */
-export function CopiarCodigo({ codigo }: { codigo: string }) {
-  const [copiado, setCopiado] = useState<boolean | null>(null);
-
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(codigo);
-      setCopiado(true);
-    } catch {
-      setCopiado(false);
-    }
+/**
+ * RF57. A cobrança no cartão espera, mas o pedido ainda não tem área do cliente: o cartão se digita
+ * logado, então o acesso vem antes. Pronto o acesso, a página volta do servidor com o formulário.
+ */
+export function AcessoParaOCartao({ token, area, consultor }: { token: string; area: Exclude<Area, "tem">; consultor: string }) {
+  const router = useRouter();
+  if (area === "sem_email") {
+    return (
+      <SemEmailNoPedido
+        consultor={consultor}
+        contexto={`Para pagar no cartão aqui, entre na sua área do cliente. É nela que ficam o comprovante, as próximas mensalidades e as conversas com ${consultor}.`}
+      />
+    );
   }
-
-  useEffect(() => {
-    if (copiado === null) return;
-    const tempo = setTimeout(() => setCopiado(null), 4000);
-    return () => clearTimeout(tempo);
-  }, [copiado]);
-
   return (
-    <div>
-      <p className="dinheiro rounded-campo border border-linha bg-papel px-3 py-2.5 text-sm break-all text-grafite select-all" aria-label="Código Pix copia e cola">
-        {codigo}
+    <div className="space-y-4">
+      <p className="text-grafite">
+        Para digitar o cartão aqui, entre na sua área do cliente. É nela que ficam o comprovante, as próximas mensalidades e as conversas com {consultor}.
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Botao icone="copiar" onClick={copiar}>Copiar o código Pix</Botao>
-        <span role="status" className={`text-sm font-medium ${copiado === false ? "text-perigo" : "text-sucesso"}`}>
-          {copiado === true && <><Icone nome="visto" className="mr-1 inline size-4" />Código copiado. Cole no app do seu banco.</>}
-          {copiado === false && "Não deu para copiar. Selecione o código acima e copie."}
-        </span>
-      </div>
+      <PassoDaArea token={token} area={area} rotulos={{ criar: "Criar o acesso e pagar", entrar: "Entrar e pagar" }} aoEntrar={() => router.refresh()} />
     </div>
   );
-}
-
-/** Enquanto o Pix espera, a página confere a cada 6 segundos. Quando o pagamento cair, ela mostra. */
-export function AcompanharPagamento() {
-  const router = useRouter();
-  useEffect(() => {
-    const inicio = Date.now();
-    const vez = setInterval(() => {
-      // Meia hora aberta e sem pagar: a pessoa saiu. Recarregar a página volta a conferir
-      if (Date.now() - inicio > 30 * 60_000) return clearInterval(vez);
-      if (document.visibilityState === "visible") router.refresh();
-    }, 6000);
-    return () => clearInterval(vez);
-  }, [router]);
-  return null;
 }
