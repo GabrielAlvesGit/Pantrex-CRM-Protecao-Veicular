@@ -33,8 +33,24 @@ const fuso = { timeZone: "America/Sao_Paulo" } as const;
 export const dataHoraBr = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { ...fuso, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+/** A hora de um instante em São Paulo, como 14:05 */
+export const horaBr = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { ...fuso, hour: "2-digit", minute: "2-digit" });
+
 /** O dia de hoje em São Paulo, como AAAA-MM-DD, seja qual for o fuso do servidor. */
 export const hojeEmSaoPaulo = (agora = new Date()) => new Intl.DateTimeFormat("en-CA", fuso).format(agora);
+
+/** Quando foi, no calendário de São Paulo: "hoje às 14:05", "24/12 às 09:30" ou, de outro ano, "30/12/2025 às 18:00" */
+export function quandoBr(iso: string, hoje = hojeEmSaoPaulo()): string {
+  const dia = hojeEmSaoPaulo(new Date(iso));
+  if (dia === hoje) return `hoje às ${horaBr(iso)}`;
+  return `${dia.slice(0, 4) === hoje.slice(0, 4) ? dataBr(dia).slice(0, 5) : dataBr(dia)} às ${horaBr(iso)}`;
+}
+
+/** O mesmo, no meio da frase: "escreveu hoje às 14:05", "escreveu em 24/12 às 09:30" */
+export function quandoNaFrase(iso: string, hoje = hojeEmSaoPaulo()): string {
+  const quando = quandoBr(iso, hoje);
+  return quando.startsWith("hoje") ? quando : `em ${quando}`;
+}
 
 /** O primeiro instante do mês em São Paulo, para filtrar no banco. */
 export const inicioDoMes = (hoje: string) => `${hoje.slice(0, 7)}-01T00:00:00-03:00`;

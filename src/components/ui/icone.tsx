@@ -56,6 +56,7 @@ const DESENHOS = {
   caminhao: "M4.5 17h-2V6H14v11M14 9.5h4l3.5 3.5v4h-2M15.5 17h-7M6.5 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17.5 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
   cartao: "M3 6h18v12H3zM3 10h18M6.5 14.5h4",
   recibo: "M6 3h12v18l-3-1.8-3 1.8-3-1.8L6 21zM9 8h6M9 11.5h6M9 15h3.5",
+  atendimento: "M4 13v-1a8 8 0 0 1 16 0v1M4 13h3v5H5.5A1.5 1.5 0 0 1 4 16.5zM20 13h-3v5h1.5a1.5 1.5 0 0 0 1.5-1.5zM17 18c0 1.7-2 3-5 3",
 } as const;
 
 export type NomeDoIcone = keyof typeof DESENHOS;

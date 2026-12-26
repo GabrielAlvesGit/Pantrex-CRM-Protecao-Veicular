@@ -8,6 +8,7 @@ import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
 import { Toasts } from "@/components/ui/toast";
+import type { Assunto } from "@/domain/atendimento";
 import {
   contestacaoEncurta,
   DIAS_DE_ARREPENDIMENTO,
@@ -31,7 +32,7 @@ import {
 } from "@/domain/conta";
 import type { Cotacao } from "@/domain/negociacao";
 import { exigirConta, lerMinhaConta, pedidoDaConta } from "@/infrastructure/supabase/conta";
-import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, reais } from "@/lib/formato";
+import { dataBr, hojeEmSaoPaulo, reais } from "@/lib/formato";
 import { cancelarMinhaProtecao, desfazerMinhaTroca, trocarMeuPlano } from "../../acoes";
 
 export const metadata: Metadata = { title: "Pagamentos e plano", robots: { index: false } };
@@ -85,18 +86,18 @@ export default async function PaginaDoPedido({ params }: PageProps<"/conta/pedid
   const a = pedido.assinatura;
   const veiculo = veiculoDoPedido(pedido);
   const pagamentos = pagamentosDoCliente(pedido.cobrancas);
-  const conversar = (mensagem: string) =>
-    pedido.whatsapp ? linkDoWhatsapp(pedido.whatsapp, `Oi, ${pedido.vendedor}! Sou cliente da Pantrex, pedido nº ${pedido.numero}. ${mensagem}`) : null;
+  // RF46: pedir algo ao consultor abre os atendimentos do pedido, com o assunto já escrito
+  const falar = (assunto?: Assunto) => `/conta/pedidos/${numero}/atendimentos${assunto ? `?assunto=${assunto}` : ""}`;
 
   return (
-    <Moldura titulo={veiculo ?? `Pedido nº ${numero}`} pedido={numero}>
+    <Moldura titulo={veiculo ?? `Pedido nº ${numero}`} pedido={numero} falar={{ vendedor: pedido.vendedor, href: falar() }}>
       <section aria-labelledby="titulo-protecao" className="rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
         <div className="space-y-4 p-5 md:p-6">
           <h2 id="titulo-protecao" className="font-titulo text-2xl font-bold">
             Sua proteção
           </h2>
           {a ? (
-            <Protecao pedido={pedido} assinatura={a} cotacao={cotacao} hoje={hoje} conversar={conversar} />
+            <Protecao pedido={pedido} assinatura={a} cotacao={cotacao} hoje={hoje} falar={falar} />
           ) : (
             <p className="text-grafite">
               A mensalidade começa depois que o pagamento da adesão é confirmado. Acompanhe pelo{" "}
@@ -134,7 +135,7 @@ export default async function PaginaDoPedido({ params }: PageProps<"/conta/pedid
 }
 
 /** O título, a volta para os pedidos e o espaço dos cartões, iguais aos da área do cliente */
-function Moldura({ titulo, pedido, children }: { titulo: string; pedido?: number; children: React.ReactNode }) {
+function Moldura({ titulo, pedido, falar, children }: { titulo: string; pedido?: number; falar?: { vendedor: string; href: string }; children: React.ReactNode }) {
   return (
     <>
       <TituloDaPagina titulo={titulo}>
@@ -142,10 +143,15 @@ function Moldura({ titulo, pedido, children }: { titulo: string; pedido?: number
       </TituloDaPagina>
       <div className="relative mx-auto -mt-12 max-w-3xl space-y-6 px-3 pb-16 md:-mt-16">
         {children}
-        <div className="px-2">
+        <div className="flex flex-col gap-2 px-2 sm:flex-row sm:items-center sm:justify-between">
           <BotaoLink estilo="discreto" icone="voltar" href="/conta">
             Voltar para os pedidos
           </BotaoLink>
+          {falar && (
+            <BotaoLink estilo="discreto" icone="conversa" href={falar.href}>
+              Falar com {falar.vendedor}
+            </BotaoLink>
+          )}
         </div>
       </div>
       <Toasts />
@@ -154,23 +160,19 @@ function Moldura({ titulo, pedido, children }: { titulo: string; pedido?: number
 }
 
 /** O plano, a forma de pagamento e as duas ações: trocar de plano e cancelar */
-function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
+function Protecao({ pedido, assinatura: a, cotacao, hoje, falar }: {
   pedido: PedidoDoCliente;
   assinatura: AssinaturaDoCliente;
   cotacao: Cotacao | null;
   hoje: string;
-  conversar: (mensagem: string) => string | null;
+  /** Os atendimentos do pedido, com o assunto já escrito (RF46) */
+  falar: (assunto?: Assunto) => string;
 }) {
-  const pedirProposta = (mensagem: string) => {
-    const link = conversar(mensagem);
-    return (
-      link && (
-        <BotaoLink estilo="secundario" icone="conversa" href={link} target="_blank" rel="noopener">
-          Pedir uma proposta nova
-        </BotaoLink>
-      )
-    );
-  };
+  const pedirProposta = (assunto: Assunto) => (
+    <BotaoLink estilo="secundario" icone="conversa" href={falar(assunto)}>
+      Pedir uma proposta nova
+    </BotaoLink>
+  );
 
   if (a.cancelada_em) {
     const s = situacaoDoPedido(pedido, hoje);
@@ -198,7 +200,7 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
             {!devolvida && primeira?.forma === "cartao" ? " No cartão, o estorno pode levar até 10 dias úteis para aparecer na fatura." : ""}
           </p>
         ) : null}
-        <div className="flex flex-col gap-3 sm:flex-row">{pedirProposta("Cancelei a minha proteção e quero voltar. Pode mandar uma proposta nova?")}</div>
+        <div className="flex flex-col gap-3 sm:flex-row">{pedirProposta("voltar")}</div>
       </>
     );
   }
@@ -299,7 +301,7 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
             pedida={pedida}
           />
         ) : (
-          pedirProposta("Quero trocar de plano. Pode mandar uma proposta nova?")
+          pedirProposta("trocar_plano")
         )}
         {valeAte && (
           <CancelarProtecao
