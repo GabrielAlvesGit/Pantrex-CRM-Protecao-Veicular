@@ -55,7 +55,7 @@ Cada tela do painel tem um **Tutorial**, que mostra as partes dela.
 
 ![O Início do painel, com a lista Para fazer hoje](imagens/08-painel-inicio.png)
 
-**Funil.** Uma coluna por etapa. Arraste o cartão ou use **Mover**. O seletor troca a pipeline (Vendas, Reunião, No-show e Inadimplência), e os filtros separam por cotação e pela origem do link (UTM). No celular, o quadro corre para o lado.
+**Funil.** Uma coluna por etapa. Arraste o cartão ou use **Mover**. O seletor troca a pipeline (Vendas, Reunião e Inadimplência), e os filtros separam por cotação e pela origem do link (UTM). No celular, o quadro corre para o lado.
 
 ![O funil de Vendas](imagens/09-funil.png)
 

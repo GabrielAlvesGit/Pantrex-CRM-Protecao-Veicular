@@ -278,7 +278,7 @@ function contar(e: Evento): string {
       return `Movida para ${etapa}${motivo.length ? `. Motivo: ${motivo.join(": ")}` : ""}`;
     }
     case "pipeline": {
-      // "Reunião: No-show: Tentando remarcar", com o motivo no fim se a etapa for perdida
+      // "Vendas: Reunião: Agendada", com o motivo no fim se a etapa for perdida
       const [de = "", para = "", etapa = "", ...motivo] = (e.detalhe ?? "").split(": ");
       return `Levada de ${de} para ${para}, ${etapa}${motivo.length ? `. Motivo: ${motivo.join(": ")}` : ""}`;
     }

@@ -13,7 +13,7 @@ import { CobrarPeloPix, type AcoesDoPix } from "./cobrar-pelo-pix";
 /** "para" é a etapa de destino, que pode ser de outra pipeline */
 export type AcaoDeMover = (negociacao: string, para: string, motivo?: string) => Promise<Retorno>;
 
-/** Onde a etapa está e como contar a mudança: "foi para Cotação" ou "foi para No-show, Tentando remarcar" */
+/** Onde a etapa está e como contar a mudança: "foi para Cotação" ou "foi para Reunião, Agendada" */
 export function destinoNosGrupos(grupos: GrupoDeEtapas[], etapa: string, pipelineAtual: string) {
   for (const grupo of grupos) {
     const achada = grupo.etapas.find((e) => e.id === etapa);

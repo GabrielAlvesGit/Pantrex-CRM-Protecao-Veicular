@@ -33,7 +33,7 @@ O CRM responde três perguntas sobre cada cliente:
 
 **No painel (equipe)**
 - Início com os números do mês e a lista **Para fazer hoje**.
-- Várias pipelines configuráveis (Vendas, Reunião, No-show e Inadimplência), com movimentos automáticos ao cotar e ao enviar a proposta.
+- Várias pipelines configuráveis (Vendas, Reunião e Inadimplência), com movimentos automáticos ao cotar e ao enviar a proposta.
 - Negociação com cotação, histórico, Pix gerado pelo painel e cancelamento.
 - Atendimentos com os clientes, com selo dos que esperam resposta.
 - Inadimplência: a mensalidade vencida abre um caso sozinha, e o caso fecha quando tudo é pago.

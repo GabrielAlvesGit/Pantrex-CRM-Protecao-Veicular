@@ -84,7 +84,7 @@ export function EditorDaPipeline({ pipeline, modelo, contagem, formularios }: {
             defaultValue={pipeline?.nome ?? ""}
             maxLength={40}
             autoComplete="off"
-            ajuda="Aparece no seletor do Funil, como Vendas, Reunião ou No-show."
+            ajuda="Aparece no seletor do Funil, como Vendas ou Reunião."
             erro={erros.nome}
             className="max-w-md"
           />
