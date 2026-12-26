@@ -178,21 +178,33 @@ export async function criarAreaPelaProposta(token: unknown, recebido: unknown, m
   }
 }
 
-/** RF51. Quem já está logado na área do cliente liga o pedido à conta dela. O e-mail vem da sessão, nunca da tela. */
+/**
+ * RF51. Quem já está logado na área do cliente liga o pedido à conta dela. O e-mail vem da sessão, nunca
+ * da tela. Ele pode ter mudado pela área (RF58): o e-mail que não é o do pedido conta no limite da
+ * proposta, como ao criar o acesso, e ninguém testa e-mails trocando o da conta (revisão de segurança, 26/12)
+ */
 export async function continuarComMinhaConta(token: unknown): Promise<PedidoDeArea> {
   if (typeof token !== "string" || !TOKEN.test(token)) return { ok: false, erro: SEM_PROPOSTA };
   const conta = await obterConta().catch(() => null);
   if (!conta) return { ok: false, erro: "A sua sessão na área do cliente terminou. Digite o e-mail e a senha para entrar de novo.", recarregar: true };
   const espera = await contarAcesso("contas", ipDe(await headers()));
   if (espera > 0) return { ok: false, ...esperar(espera) };
+  const doLink = daProposta(token);
+  const esperaDoLink = await contarAcesso("propostas", doLink);
+  if (esperaDoLink > 0) return { ok: false, ...esperar(esperaDoLink) };
+  let emailErrado = false;
 
   try {
     const pedido = await pedidoDoLink(token);
     if (!pedido) return { ok: false, erro: SEM_PROPOSTA };
     const r = await areaComContaLogada({ contas, ligar: (email) => vincularContaPelaProposta(token, email) }, pedido, conta);
-    return r.situacao === "pronta" ? { ok: true } : { ok: false, ...NA_AREA[r.motivo] };
+    if (r.situacao === "pronta") return { ok: true };
+    emailErrado = r.motivo === "outro_email";
+    return { ok: false, ...NA_AREA[r.motivo] };
   } catch (e) {
     console.error("Área do cliente pela proposta não saiu:", e instanceof Error ? e.message : e);
     return { ok: false, erro: AREA_NAO_SAIU };
+  } finally {
+    if (!emailErrado) await contarAcesso("propostas", doLink, -1);
   }
 }
