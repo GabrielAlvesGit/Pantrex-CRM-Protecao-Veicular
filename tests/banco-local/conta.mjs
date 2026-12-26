@@ -76,7 +76,8 @@ for (const papel of ["anon", "authenticated"]) {
 }
 
 // ------------------------------------------------------------ a ordem das etapas, com a senha
-const formulario = await um(`select id, endereco, pede_veiculo from public.formularios order by criado_em limit 1`);
+// O de exemplo da cotação: os dois de exemplo nascem no mesmo instante, e a ordem pela data não decide
+const formulario = await um(`select id, endereco, pede_veiculo from public.formularios where endereco = 'cotacao'`);
 conferir("o formulário de exemplo pede o veículo", formulario?.pede_veiculo === true, formulario);
 const conversa = async () => (await um(`select public.iniciar_conversa($1) as c`, [formulario.endereco])).c;
 const etapa = (c, e, extra = {}) => tentar(`select public.registrar_etapa($1::jsonb)`, [JSON.stringify({ conversa: c, etapa: e, ...extra })]);

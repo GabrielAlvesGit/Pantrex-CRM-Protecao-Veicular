@@ -48,7 +48,8 @@ await db.query(
 );
 await db.query(`insert into public.perfis (id, nome, email, whatsapp, papel, base_id) values ($1, 'Vera Vendedora', 'v@x.example', '11999990000', 'vendedor', 'sp')`, [vendedor]);
 
-const formulario = await um(`select id, endereco from public.formularios order by criado_em limit 1`);
+// O de exemplo da cotação: os dois de exemplo nascem no mesmo instante, e a ordem pela data não decide
+const formulario = await um(`select id, endereco from public.formularios where endereco = 'cotacao'`);
 const etapa = (c, e, extra = {}) => tentar(`select public.registrar_etapa($1::jsonb)`, [JSON.stringify({ conversa: c, etapa: e, ...extra })]);
 const ARROW = { tipo: "caminhao", marca: "ARROW", modelo: "2 Urban Cargo 85 7m³", ano_modelo: 2027, valor_fipe_centavos: 25_000_000 };
 const STRADA = { tipo: "carro", marca: "Fiat", modelo: "Strada Freedom 1.3", ano_modelo: 2023, valor_fipe_centavos: 9_876_500 };
