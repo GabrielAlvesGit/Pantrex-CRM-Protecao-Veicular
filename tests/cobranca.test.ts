@@ -14,6 +14,7 @@ import {
   pagamentoQueFechou,
   pagosAConferir,
   pixQueFechou,
+  primeiraAindaPorVir,
   primeiraCobranca,
   reaisParaOAsaas,
   reembolsoDaVenda,
@@ -454,6 +455,17 @@ describe("o cancelamento (RF49)", () => {
     expect(contestacaoEncurta("2027-01-25", [adesao, paga("mensalidade", "2027-01-25"), fevereiro, marco], "2027-03-26")).toBe(false);
     expect(contestacaoEncurta("2027-01-25", [paga("primeira", "2026-12-27", { conferir: "dobro", ...contestada })], HOJE)).toBe(false);
     expect(contestacaoEncurta("2027-01-25", [adesao], HOJE)).toBe(false);
+  });
+
+  it("a tela diz quando vence a primeira mensalidade só até ela chegar do Asaas", () => {
+    const mensalidade = (vencimento: string) => ({ tipo: "mensalidade" as const, vencimento });
+    expect(primeiraAindaPorVir("2027-01-25", [adesao], HOJE)).toBe(true);
+    // Chegou, paga adiantada ou não: a lista mostra a data dela
+    expect(primeiraAindaPorVir("2027-01-25", [adesao, mensalidade("2027-01-25")], HOJE)).toBe(false);
+    // Uma de antes do primeiro vencimento não é a primeira
+    expect(primeiraAindaPorVir("2027-01-25", [adesao, mensalidade("2026-12-01")], HOJE)).toBe(true);
+    // Passou o dia sem ela chegar: a frase não promete uma data que já passou
+    expect(primeiraAindaPorVir("2027-01-25", [adesao], "2027-01-26")).toBe(false);
   });
 
   it("a troca fica travada pela mensalidade vencida que já tem o valor dela, como o banco confere (RF50)", () => {

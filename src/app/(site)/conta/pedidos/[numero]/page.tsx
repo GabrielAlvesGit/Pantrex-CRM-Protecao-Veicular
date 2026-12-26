@@ -14,6 +14,7 @@ import {
   DIAS_DE_ARREPENDIMENTO,
   mensalidadeVencida,
   noMeioDaFrase,
+  primeiraAindaPorVir,
   vencidaNaTroca,
   type SituacaoDaCobranca,
 } from "@/domain/cobranca";
@@ -206,7 +207,7 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, falar }: {
   }
 
   const proxima = proximaMensalidade(pedido.cobrancas);
-  const vencimento = proxima?.vencimento ?? (a.primeiro_vencimento >= hoje ? a.primeiro_vencimento : null);
+  const vencimento = proxima?.vencimento ?? (primeiraAindaPorVir(a.primeiro_vencimento, pedido.cobrancas, hoje) ? a.primeiro_vencimento : null);
   const valeAte = valeAteSeCancelarHoje(pedido, hoje);
   const reembolso = reembolsoSeCancelarHoje(pedido, hoje);
   // RF50: a troca usa a proposta mais recente, ainda válida; vencida, quem refaz é o vendedor

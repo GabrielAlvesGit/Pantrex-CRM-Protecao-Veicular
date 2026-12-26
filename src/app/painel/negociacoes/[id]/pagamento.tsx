@@ -10,6 +10,7 @@ import {
   noMeioDaFrase,
   pagosAConferir,
   pixQueFechou,
+  primeiraAindaPorVir,
   QUEM_CANCELOU,
   contestacaoEncurta,
   reembolsoDaVenda,
@@ -180,7 +181,7 @@ function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
               <strong className="dinheiro">{reais(c.valor_centavos)}</strong>
               <span className="dinheiro block text-sm text-grafite">
                 {c.status === "paga"
-                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}${c.contestada_em ? ", contestada no banco do cartão" : ""}${
+                  ? `${c.vencimento > hoje ? "Vence" : "Venceu"} em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}${c.contestada_em ? ", contestada no banco do cartão" : ""}${
                       c.valor_esperado_centavos
                         ? `. A mensalidade era de ${reais(c.valor_esperado_centavos)}: ${
                             c.diferenca_acertada_em
@@ -412,7 +413,8 @@ function Mensalidade({ negociacao, assinatura: a, cobrancas, hoje, reembolso }: 
   return (
     <div className="mt-1 space-y-4">
       <p className="dinheiro text-grafite">
-        Plano {a.plano_nome}: {reais(a.valor_centavos)} todo mês, {forma}. A primeira vence em {dataBr(a.primeiro_vencimento)}.
+        Plano {a.plano_nome}: {reais(a.valor_centavos)} todo mês, {forma}.
+        {primeiraAindaPorVir(a.primeiro_vencimento, cobrancas, hoje) ? ` A primeira vence em ${dataBr(a.primeiro_vencimento)}.` : ""}
       </p>
       {a.troca_plano_nome && a.troca_valor_centavos ? (
         <p className="dinheiro rounded-campo bg-ceu-claro px-4 py-3 text-noite">

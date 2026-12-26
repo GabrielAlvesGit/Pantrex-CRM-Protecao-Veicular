@@ -197,6 +197,13 @@ export function contestacaoEncurta(
 }
 
 /**
+ * Até a primeira mensalidade chegar do Asaas, a tela diz quando ela vence. Depois, a lista mostra cada
+ * mensalidade com a data dela: paga adiantada, a primeira já não "vence em".
+ */
+export const primeiraAindaPorVir = (primeiroVencimento: string, cobrancas: Pick<Cobranca, "tipo" | "vencimento">[], hoje: string) =>
+  primeiroVencimento >= hoje && !cobrancas.some((c) => c.tipo === "mensalidade" && c.vencimento >= primeiroVencimento);
+
+/**
  * RF50. A mensalidade vencida que já tem o valor da troca pedida: pagá-la põe o plano novo em vigor,
  * e até lá a troca não muda nem sai. A mesma regra do banco (sem_vencida_na_troca).
  */
