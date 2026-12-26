@@ -19,6 +19,17 @@ export function lerSenha(texto: string): Leitura {
 }
 
 // ------------------------------------------------------------------ a área do cliente (RF47)
+/** Para onde o login leva quando o link pede: as conversas de um pedido ou um atendimento, e nada mais */
+const DESTINOS = /^\/conta\/(?:pedidos\/[1-9]\d{0,14}\/atendimentos(?:\?assunto=[a-z_]{1,30})?|atendimentos\/[1-9]\d{0,14})$/;
+
+/**
+ * RF51. A proposta leva quem tem área à conversa com o consultor, passando pelo login. Só um endereço
+ * da própria área serve: qualquer outro é ignorado, e o login abre a área no começo.
+ */
+export function destinoDaArea(para: unknown): string | null {
+  return typeof para === "string" && DESTINOS.test(para) ? para : null;
+}
+
 export type TipoDaEtapa = "aberta" | "ganha" | "perdida";
 
 /** Uma cobrança como a área do cliente recebe: sem os dados do Pix, com o link só enquanto vale pagar */

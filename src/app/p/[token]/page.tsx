@@ -9,8 +9,10 @@ import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
+import { obterConta } from "@/infrastructure/supabase/conta";
 import { lerCotacaoPeloToken } from "@/infrastructure/supabase/repositorios";
-import { celularBr, dataBr, ESTADOS, hojeEmSaoPaulo, linkDoWhatsapp, numeroDaCotacao, reais } from "@/lib/formato";
+import { dataBr, ESTADOS, hojeEmSaoPaulo, numeroDaCotacao, reais } from "@/lib/formato";
+import { CriarAreaDepois, FalarComOConsultor, type Area } from "./area";
 import { ContaDoPlano, Servicos } from "./plano";
 import { BotaoDeImprimir, MarcarVisualizacao } from "./interacoes";
 import { AcompanharPagamento, CopiarCodigo, QueroEstePlano, TrocarForma } from "./pix";
@@ -40,22 +42,34 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
   const vencida = resultado.valida_ate < hoje;
   const escolhido = resultado.planos.find((p) => p.selecionado);
   const outros = resultado.planos.filter((p) => p !== escolhido);
-  const primeiroNome = vendedor.nome.split(" ")[0];
+  const primeiroNome = vendedor.nome.split(" ")[0] ?? vendedor.nome;
 
   // RF44 e RF48: a cobrança desta proposta, no Pix ou no cartão. Só a mais recente da negociação,
   // ainda válida, pode ser paga
-  const [cobrancas, ultima, negociacao] = await Promise.all([
+  const [cobrancas, ultima, negociacao, visitante] = await Promise.all([
     bancoDeCobrancas.pixDaNegociacao(proposta.negociacao_id),
     ehACotacaoMaisRecente(proposta.negociacao_id, proposta.id),
     lerNegociacaoDaProposta(proposta.negociacao_id),
+    // RF51: quem abriu o link e já está logado na área do cliente. Mostra só o e-mail da própria sessão
+    obterConta().catch(() => null),
   ]);
   const paga = pixQueFechou(cobrancas);
   // Pago por uma cobrança que já não valia: o vendedor confere antes de confirmar o plano
   const aConferir = paga ? undefined : pagosAConferir(cobrancas)[0];
   const recebido = paga ?? aConferir;
   const pendente = cobrancas.find((c) => c.status === "pendente" && c.cotacao_id === proposta.id && c.vencimento >= hoje);
-  // Sem o Asaas ligado, o botão só daria erro: a proposta fica como era, com o WhatsApp
+  // Sem o Asaas ligado, o botão só daria erro: a proposta fica só para consulta, e a conversa segue pela área do cliente
   const podePagar = !recebido && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
+
+  // RF51: o pagamento e as conversas com o consultor ficam na área do cliente do pedido
+  const area: Area = negociacao?.conta_id ? "tem" : visitante ? { logada: visitante.email } : "criar";
+  const conversas = negociacao && `/conta/pedidos/${negociacao.numero}/atendimentos${vencida ? "?assunto=proposta_nova" : ""}`;
+  const falar = !conversas
+    ? null
+    : !negociacao?.conta_id
+      ? { depois: conversas }
+      : { href: visitante?.id === negociacao.conta_id ? conversas : `/conta/entrar?para=${encodeURIComponent(conversas)}` };
+  const rotuloDeFalar = vencida ? "Pedir uma proposta nova" : `Falar com ${primeiroNome}`;
   const areaDoPagamento = (p: PlanoCotado, principal: boolean) => {
     if (!podePagar) return null;
     if (pendente?.plano === p.plano) {
@@ -64,17 +78,18 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
     const conta = primeiraCobranca(resultado, p.plano);
     if (!conta) return null;
     const trocaDe = pendente ? pendente.plano_nome : null;
-    return <QueroEstePlano token={token} conta={conta} pedeCpf={!negociacao?.asaas_cliente} principal={principal} trocaDe={trocaDe} />;
+    return (
+      <QueroEstePlano
+        token={token}
+        conta={conta}
+        pedeCpf={!negociacao?.asaas_cliente}
+        principal={principal}
+        trocaDe={trocaDe}
+        area={area}
+        consultor={primeiroNome}
+      />
+    );
   };
-
-  const conversa = linkDoWhatsapp(
-    vendedor.whatsapp,
-    recebido
-      ? `Olá, ${primeiroNome}! Paguei a proposta ${numero} da Pantrex.`
-      : vencida
-        ? `Olá, ${primeiroNome}! A minha proposta ${numero} da Pantrex venceu. Pode fazer uma nova?`
-        : `Olá, ${primeiroNome}! Vi a proposta ${numero} da Pantrex${escolhido ? ` e quero seguir com o plano ${escolhido.nome}` : " e quero conversar sobre os planos"}.`,
-  );
 
   return (
     <div className="bg-areia pb-24 md:py-12 print:bg-transparent print:p-0">
@@ -90,52 +105,72 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
 
         <div className="space-y-12 px-6 py-10 md:px-12 md:py-12 print:space-y-8 print:py-8">
           {paga ? (
-            <div role="status" className="rounded-cartao bg-sucesso-claro px-5 py-4 text-sucesso [print-color-adjust:exact]">
-              <p className="flex items-center gap-2 font-semibold">
-                <Icone nome="visto" /> Pagamento recebido{paga.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}`}
-              </p>
-              {/* O link da proposta circula: o comprovante e o cartão ficam só na área do cliente e no painel */}
-              <p>
-                Plano {paga.plano_nome} contratado, pago {paga.forma === "cartao" ? "no cartão" : "no Pix"}. O {primeiroNome} vai
-                falar com você sobre os próximos passos.
-              </p>
-              {/* RF50: uma proposta mais nova, depois da venda, serve para trocar de plano na área do cliente */}
-              {negociacao?.conta_id &&
-                (ultima && !vencida && paga.cotacao_id !== proposta.id ? (
-                  <p className="mt-2 text-noite print:hidden">
-                    Para trocar para um plano desta proposta,{" "}
-                    <Link href="/conta" className="font-semibold underline underline-offset-4">
-                      entre na área do cliente
-                    </Link>
-                    . A mensalidade nova vale a partir da próxima cobrança, sem adesão de novo.
-                  </p>
-                ) : (
-                  <p className="mt-2 text-noite print:hidden">
-                    O comprovante e as mensalidades ficam na{" "}
-                    <Link href="/conta" className="font-semibold underline underline-offset-4">
-                      área do cliente
-                    </Link>
-                    .
-                  </p>
-                ))}
+            <div className="space-y-3">
+              <div role="status" className="rounded-cartao bg-sucesso-claro px-5 py-4 text-sucesso [print-color-adjust:exact]">
+                <p className="flex items-center gap-2 font-semibold">
+                  <Icone nome="visto" /> Pagamento recebido{paga.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(paga.paga_em)))}`}
+                </p>
+                {/* O link da proposta circula: o comprovante e o cartão ficam só na área do cliente e no painel */}
+                <p>
+                  Plano {paga.plano_nome} contratado, pago {paga.forma === "cartao" ? "no cartão" : "no Pix"}. O {primeiroNome} vai
+                  falar com você sobre os próximos passos.
+                </p>
+                {/* RF50: uma proposta mais nova, depois da venda, serve para trocar de plano na área do cliente */}
+                {negociacao?.conta_id &&
+                  (ultima && !vencida && paga.cotacao_id !== proposta.id ? (
+                    <p className="mt-2 text-noite print:hidden">
+                      Para trocar para um plano desta proposta,{" "}
+                      <Link href="/conta" className="font-semibold underline underline-offset-4">
+                        entre na área do cliente
+                      </Link>
+                      . A mensalidade nova vale a partir da próxima cobrança, sem adesão de novo.
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-noite print:hidden">
+                      O comprovante e as mensalidades ficam na{" "}
+                      <Link href="/conta" className="font-semibold underline underline-offset-4">
+                        área do cliente
+                      </Link>
+                      .
+                    </p>
+                  ))}
+              </div>
+              {/* RF51: pago sem área, como numa cobrança que o consultor gerou pelo painel. O acesso ainda pode ser criado */}
+              {area !== "tem" && <CriarAreaDepois token={token} area={area} consultor={primeiroNome} />}
             </div>
           ) : aConferir ? (
-            <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
-              <p className="flex items-center gap-2 font-semibold">
-                <Icone nome="visto" /> Pagamento recebido{aConferir.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(aConferir.paga_em)))}`}
-              </p>
-              <p>O {primeiroNome} vai confirmar o seu plano e falar com você.</p>
+            <div className="space-y-3">
+              <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
+                <p className="flex items-center gap-2 font-semibold">
+                  <Icone nome="visto" /> Pagamento recebido{aConferir.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(aConferir.paga_em)))}`}
+                </p>
+                <p>O {primeiroNome} vai confirmar o seu plano e falar com você.</p>
+              </div>
+              {area !== "tem" && <CriarAreaDepois token={token} area={area} consultor={primeiroNome} />}
             </div>
           ) : vencida ? (
             <div role="status" className="rounded-cartao bg-perigo-claro px-5 py-4 text-perigo">
               <p className="font-semibold">Esta proposta venceu em {validade}</p>
-              <p>Os valores podem ter mudado. Peça uma nova ao seu vendedor.</p>
+              <p>Os valores podem ter mudado. Toque em Pedir uma proposta nova para falar com {primeiroNome}: a nova sai com os preços de hoje.</p>
             </div>
           ) : (
             !ultima && (
               <div role="status" className="rounded-cartao bg-ceu-claro px-5 py-4">
                 <p className="font-semibold">Esta proposta foi atualizada</p>
-                <p>O {primeiroNome} preparou uma proposta mais nova para você. Peça o link dela no WhatsApp para contratar.</p>
+                {negociacao?.conta_id ? (
+                  <p>
+                    O {primeiroNome} preparou uma proposta mais nova para você. Ela está na sua{" "}
+                    <Link href="/conta" className="font-semibold underline underline-offset-4">
+                      área do cliente
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  <p>
+                    O {primeiroNome} preparou uma proposta mais nova para você. Toque em Falar com {primeiroNome}: ela fica na sua área do
+                    cliente, junto da conversa.
+                  </p>
+                )}
               </div>
             )
           )}
@@ -210,12 +245,19 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
               <div>
                 <p className="text-grafite">Proposta feita por</p>
                 <p className="font-titulo text-2xl font-bold">{vendedor.nome}</p>
-                <p className="dinheiro"><ComIcone nome="telefone">WhatsApp {celularBr(vendedor.whatsapp)}</ComIcone></p>
+                <p className="text-grafite">Consultor da Pantrex</p>
               </div>
               <div className="flex flex-wrap gap-3 print:hidden">
-                <a href={conversa} className="hidden min-h-11 items-center gap-2 rounded-full bg-sol px-6 font-semibold text-noite hover:bg-sol-claro md:inline-flex">
-                  <Icone nome="conversa" /> {vencida ? "Pedir uma proposta nova" : `Falar com ${primeiroNome}`}
-                </a>
+                {falar && (
+                  <FalarComOConsultor
+                    token={token}
+                    area={area}
+                    falar={falar}
+                    consultor={primeiroNome}
+                    rotulo={rotuloDeFalar}
+                    className="hidden min-h-11 items-center gap-2 rounded-full bg-sol px-6 font-semibold text-noite hover:bg-sol-claro md:inline-flex"
+                  />
+                )}
                 <BotaoDeImprimir />
               </div>
             </div>
@@ -227,11 +269,18 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
         </div>
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 border-t border-linha bg-papel p-3 md:hidden print:hidden">
-        <a href={conversa} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-sol font-semibold text-noite">
-          <Icone nome="conversa" /> {vencida ? "Pedir uma proposta nova" : `Falar com ${primeiroNome} no WhatsApp`}
-        </a>
-      </div>
+      {falar && (
+        <div className="fixed inset-x-0 bottom-0 border-t border-linha bg-papel p-3 md:hidden print:hidden">
+          <FalarComOConsultor
+            token={token}
+            area={area}
+            falar={falar}
+            consultor={primeiroNome}
+            rotulo={rotuloDeFalar}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-sol font-semibold text-noite"
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { cotarPeloSite } from "@/application/cotacao";
 import { regraDoVeiculoDaFipe } from "@/application/pipelines";
 import { cancelarProtecao, desfazerTroca, trocarPlano, type Desistencia, type SemTroca } from "@/application/protecao";
 import { avisoDoCancelamento } from "@/domain/atendimento";
+import { destinoDaArea } from "@/domain/conta";
 import { DETALHE_DO_CANCELAMENTO, motivosDoCancelamento, type MotivoDoCancelamento } from "@/domain/cobranca";
 import { asaas } from "@/infrastructure/asaas";
 import { veiculoPelosCodigos } from "@/infrastructure/fipe";
@@ -25,7 +26,8 @@ import { validar, type Retorno } from "@/lib/formulario";
 
 /**
  * RF47. Entrar na área do cliente. O limite de senhas erradas é o mesmo do login da equipe, por IP,
- * e a tentativa certa é devolvida. Conta da equipe recebe a resposta de senha errada.
+ * e a tentativa certa é devolvida. Conta da equipe recebe a resposta de senha errada. Depois, a área
+ * abre no começo ou na conversa que o link da proposta pediu (RF51), se for um endereço dela.
  */
 export async function entrar(_: Retorno, formulario: FormData): Promise<Retorno> {
   const { dados, erros } = validar(regraDeEntrar, Object.fromEntries(formulario));
@@ -45,7 +47,7 @@ export async function entrar(_: Retorno, formulario: FormData): Promise<Retorno>
   if (entrada === "senha_errada") return { erro: "E-mail ou senha não conferem. Confira e tente de novo." };
   if (entrada === "muitas_tentativas") return { erro: "Muitas tentativas seguidas. Espere um minuto e tente de novo." };
   await contarAcesso("senhas", ip, -1);
-  redirect("/conta");
+  redirect(destinoDaArea(formulario.get("para")) ?? "/conta");
 }
 
 const PECA_OUTRO = "Peça um link novo ao seu consultor pelo WhatsApp.";

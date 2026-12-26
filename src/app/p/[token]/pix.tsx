@@ -8,6 +8,7 @@ import { Icone } from "@/components/ui/icone";
 import { lerCpf, type FormaDePagamento, type PrimeiraCobranca } from "@/domain/cobranca";
 import { reais } from "@/lib/formato";
 import { quererPlano, type PedidoDeCobranca } from "./acoes";
+import { PassoDaArea, type Area } from "./area";
 
 /** 123.456.789-01, enquanto a pessoa digita */
 function comMascara(texto: string) {
@@ -22,7 +23,7 @@ const SEM_SERVIDOR = "Não deu para falar com o servidor. Confira a internet e t
  * Pede a cobrança e segue: no cartão, para a página segura do Asaas, onde o cliente digita o cartão;
  * no Pix, a página volta do servidor com o QR Code no lugar do botão.
  */
-function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean }) => void) {
+function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean; precisaArea?: boolean }) => void) {
   const router = useRouter();
   const [ocupado, iniciar] = useTransition();
   const [forma, setForma] = useState<FormaDePagamento | null>(null);
@@ -31,7 +32,11 @@ function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean }) => void)
     iniciar(async () => {
       try {
         const r = await pedir();
-        if (!r.ok) return aoFalhar({ texto: r.erro, noCpf: r.noCpf });
+        if (!r.ok) {
+          // RF51: a página estava velha e o pedido ainda não tem área: ela volta do servidor com o passo do acesso
+          if (r.precisaArea) router.refresh();
+          return aoFalhar({ texto: r.erro, noCpf: r.noCpf, precisaArea: r.precisaArea });
+        }
         if (r.link) window.location.assign(r.link);
         else router.refresh();
       } catch {
@@ -43,10 +48,12 @@ function useCobrar(aoFalhar: (erro: { texto: string; noCpf?: boolean }) => void)
 }
 
 /**
- * RF44 e RF48. O cliente escolhe o plano e paga ali mesmo, no Pix ou no cartão. Os valores chegam
- * prontos do servidor; daqui saem só o plano, a forma e, se o Asaas ainda não conhece o cliente, o CPF.
+ * RF44, RF48 e RF51. O cliente escolhe o plano e paga ali mesmo, no Pix ou no cartão. Sem área do
+ * cliente, o primeiro passo é o acesso a ela: é lá que ficam o comprovante, as mensalidades e as
+ * conversas. Os valores chegam prontos do servidor; daqui saem só o plano, a forma e, se o Asaas
+ * ainda não conhece o cliente, o CPF.
  */
-export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe }: {
+export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe, area, consultor }: {
   token: string;
   conta: PrimeiraCobranca;
   pedeCpf: boolean;
@@ -54,11 +61,20 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe }: {
   principal: boolean;
   /** Já há uma cobrança de outro plano: ela é cancelada quando esta sair */
   trocaDe: string | null;
+  area: Area;
+  /** O primeiro nome do consultor */
+  consultor: string;
 }) {
+  const router = useRouter();
   const [aberto, setAberto] = useState(false);
+  // O acesso ficou pronto agora: o pagamento aparece já, sem esperar a página voltar do servidor
+  const [ligada, setLigada] = useState(false);
   const [cpf, setCpf] = useState("");
   const [erro, setErro] = useState<{ texto: string; noCpf?: boolean } | null>(null);
-  const { ocupado, forma, cobrar } = useCobrar(setErro);
+  const { ocupado, forma, cobrar } = useCobrar((e) => {
+    if (e.precisaArea) setLigada(false);
+    setErro(e);
+  });
 
   function pagar(f: FormaDePagamento) {
     if (pedeCpf && !lerCpf(cpf)) {
@@ -77,16 +93,13 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe }: {
     );
   }
 
+  const fechar = () => {
+    setAberto(false);
+    setErro(null);
+  };
+
   return (
-    <form
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        pagar("pix");
-      }}
-      noValidate
-      className="space-y-5 rounded-cartao border border-linha bg-nevoa p-5 print:hidden"
-      aria-label={`Contratar o plano ${conta.plano_nome}`}
-    >
+    <section className="space-y-5 rounded-cartao border border-linha bg-nevoa p-5 print:hidden" aria-label={`Contratar o plano ${conta.plano_nome}`}>
       <div>
         <h3 className="text-xl font-bold">Contratar o plano {conta.plano_nome}</h3>
         <p className="mt-1 text-grafite">Hoje você paga:</p>
@@ -108,41 +121,77 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe }: {
         {trocaDe && <p className="mt-2 text-sm text-grafite">A cobrança do plano {trocaDe} é cancelada quando esta sair.</p>}
       </div>
 
-      {pedeCpf && (
-        <Entrada
-          rotulo="CPF de quem vai pagar"
-          name="cpf"
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="000.000.000-00"
-          maxLength={14}
-          value={cpf}
-          onChange={(e) => setCpf(comMascara(e.target.value))}
-          erro={erro?.noCpf ? erro.texto : undefined}
-          ajuda="Vai só para o Asaas, que emite a cobrança. A Pantrex não guarda o seu CPF."
-        />
-      )}
-      {erro && !erro.noCpf && (
-        <p role="alert" className="font-medium text-perigo">{erro.texto}</p>
-      )}
-
-      <div className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          <Botao type="submit" icone="pix" ocupado={forma === "pix"} disabled={ocupado}>
-            {forma === "pix" ? "Gerando o Pix…" : "Pagar no Pix"}
-          </Botao>
-          <Botao estilo="secundario" icone="cartao" ocupado={forma === "cartao"} disabled={ocupado} onClick={() => pagar("cartao")}>
-            {forma === "cartao" ? "Abrindo o cartão…" : "Pagar no cartão"}
-          </Botao>
-          <Botao estilo="discreto" disabled={ocupado} onClick={() => { setAberto(false); setErro(null); }}>
-            Agora não
-          </Botao>
+      {area !== "tem" && !ligada ? (
+        <div className="space-y-4 border-t border-linha pt-5">
+          <div>
+            <h4 className="text-lg font-bold">Primeiro, o seu acesso à área do cliente</h4>
+            <p className="mt-1 text-grafite">
+              É nela que ficam o comprovante, as próximas mensalidades e as conversas com {consultor}. Depois, você escolhe o Pix ou o cartão.
+            </p>
+          </div>
+          {erro && <p role="alert" className="font-medium text-perigo">{erro.texto}</p>}
+          <PassoDaArea
+            token={token}
+            area={area}
+            rotulos={{ criar: "Criar o acesso e seguir", entrar: "Entrar e seguir" }}
+            aoEntrar={() => {
+              setErro(null);
+              setLigada(true);
+              router.refresh();
+            }}
+            aoCancelar={fechar}
+          />
         </div>
-        <p className="text-sm text-grafite">
-          No cartão, você digita os dados na página segura do Asaas. A Pantrex não vê nem guarda o número do cartão.
-        </p>
-      </div>
-    </form>
+      ) : (
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            pagar("pix");
+          }}
+          noValidate
+          className="space-y-5"
+          aria-label={`Pagar o plano ${conta.plano_nome}`}
+        >
+          {ligada && (
+            <p role="status" className="flex items-center gap-2 border-t border-linha pt-5 font-medium text-sucesso">
+              <Icone nome="visto" /> Acesso pronto. Agora escolha como pagar.
+            </p>
+          )}
+          {pedeCpf && (
+            <Entrada
+              rotulo="CPF de quem vai pagar"
+              name="cpf"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="000.000.000-00"
+              maxLength={14}
+              value={cpf}
+              onChange={(e) => setCpf(comMascara(e.target.value))}
+              erro={erro?.noCpf ? erro.texto : undefined}
+              ajuda="Vai só para o Asaas, que emite a cobrança. A Pantrex não guarda o seu CPF."
+            />
+          )}
+          {erro && !erro.noCpf && <p role="alert" className="font-medium text-perigo">{erro.texto}</p>}
+
+          <div className="space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              <Botao type="submit" icone="pix" ocupado={forma === "pix"} disabled={ocupado}>
+                {forma === "pix" ? "Gerando o Pix…" : "Pagar no Pix"}
+              </Botao>
+              <Botao estilo="secundario" icone="cartao" ocupado={forma === "cartao"} disabled={ocupado} onClick={() => pagar("cartao")}>
+                {forma === "cartao" ? "Abrindo o cartão…" : "Pagar no cartão"}
+              </Botao>
+              <Botao estilo="discreto" disabled={ocupado} onClick={fechar}>
+                Agora não
+              </Botao>
+            </div>
+            <p className="text-sm text-grafite">
+              No cartão, você digita os dados na página segura do Asaas. A Pantrex não vê nem guarda o número do cartão.
+            </p>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 

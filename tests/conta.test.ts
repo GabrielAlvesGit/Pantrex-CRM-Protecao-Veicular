@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  contaNaConversa, entrarNaArea, regraDaContaNova, regraDaNovaSenha, type Contas, type Entrada, type TipoDaConta,
+  areaComContaLogada, areaComSenha, contaNaConversa, entrarNaArea, regraDaAreaNova, regraDaContaNova, regraDaNovaSenha,
+  type Contas, type Entrada, type Ligacao, type PedidoDaProposta, type TipoDaConta,
 } from "@/application/conta";
 import {
   contarVeiculo,
   correcaoDoVeiculo,
+  destinoDaArea,
   lerSenha,
   lerVeiculoDoHistorico,
   pagamentosDoCliente,
@@ -127,6 +129,101 @@ describe("entrar na área do cliente (RF47)", () => {
       expect(await entrarNaArea(contas, DADOS)).toBe("senha_errada");
       expect(chamadas).toEqual(["tipo ana@cliente.com"]);
     }
+  });
+});
+
+describe("a área do cliente pela proposta (RF51)", () => {
+  const PEDIDO: PedidoDaProposta = { conta_id: null, cliente_email: null, cliente_nome: "Ana Souza", cliente_celular: "11988887777" };
+  const SENHA = { email: "ana@cliente.com", senha: "cachorro7" };
+
+  /** O banco de mentira: anota cada ligação e responde o que o teste pedir */
+  function portas(tipo: TipoDaConta, { ligacao = "ligada", entrar = "ok" }: { ligacao?: Ligacao; entrar?: Entrada } = {}) {
+    const { contas, chamadas } = contasFalsas(tipo, { entrar });
+    return { portas: { contas, ligar: async (email: string) => (chamadas.push(`ligar ${email}`), ligacao) }, chamadas };
+  }
+
+  it("o servidor aceita só o e-mail e a senha nova, pela mesma regra da conversa", () => {
+    expect(regraDaAreaNova.parse({ email: " Ana@Cliente.com ", senha: "cachorro7", nome: "outro", conta_id: "x" })).toEqual(SENHA);
+    expect(regraDaAreaNova.safeParse({ email: "ana@cliente.com", senha: "12345678" }).success).toBe(false);
+    expect(regraDaAreaNova.safeParse({ email: "ana", senha: "cachorro7" }).success).toBe(false);
+  });
+
+  it("sem e-mail anotado: cria a conta com o nome e o celular do pedido, entra e liga o pedido", async () => {
+    const { portas: p, chamadas } = portas(null);
+    expect(await areaComSenha(p, PEDIDO, { ...SENHA, modo: "criar" })).toEqual({ situacao: "pronta", criada: true });
+    expect(chamadas).toEqual(["tipo ana@cliente.com", "criar ana@cliente.com Ana Souza", "entrar ana@cliente.com", "ligar ana@cliente.com"]);
+  });
+
+  it("com o e-mail anotado pelo consultor: só ele liga, e a diferença é barrada antes de criar a conta", async () => {
+    const igual = portas(null);
+    const anotado = { ...PEDIDO, cliente_email: " ANA@cliente.com " };
+    expect(await areaComSenha(igual.portas, anotado, { ...SENHA, modo: "criar" })).toEqual({ situacao: "pronta", criada: true });
+
+    const outro = portas(null);
+    expect(await areaComSenha(outro.portas, { ...PEDIDO, cliente_email: "bia@cliente.com" }, { ...SENHA, modo: "criar" })).toEqual({
+      situacao: "erro",
+      motivo: "outro_email",
+    });
+    // Nenhuma conta nasce sem pedido
+    expect(outro.chamadas).toEqual([]);
+  });
+
+  it("o pedido ganhou área com a página aberta: não cria nada", async () => {
+    const { portas: p, chamadas } = portas(null);
+    expect(await areaComSenha(p, { ...PEDIDO, conta_id: "conta-1" }, { ...SENHA, modo: "criar" })).toEqual({ situacao: "erro", motivo: "ja_tem_area" });
+    expect(chamadas).toEqual([]);
+  });
+
+  it("e-mail que já tem conta: pede a senha dela e só liga depois que ela confere", async () => {
+    const errada = portas("cliente", { entrar: "senha_errada" });
+    expect(await areaComSenha(errada.portas, PEDIDO, { ...SENHA, modo: "criar" })).toEqual({ situacao: "pede_senha" });
+    expect(await areaComSenha(errada.portas, PEDIDO, { ...SENHA, modo: "entrar" })).toEqual({ situacao: "erro", motivo: "senha_errada" });
+    expect(errada.chamadas.some((c) => c.startsWith("ligar"))).toBe(false);
+
+    const certa = portas("cliente");
+    expect(await areaComSenha(certa.portas, PEDIDO, { ...SENHA, modo: "entrar" })).toEqual({ situacao: "pronta", criada: false });
+    expect(certa.chamadas).toEqual(["tipo ana@cliente.com", "entrar ana@cliente.com", "ligar ana@cliente.com"]);
+  });
+
+  it("e-mail da equipe: a mesma resposta da senha errada, sem tentar a senha e sem ligar", async () => {
+    const { portas: p, chamadas } = portas("equipe");
+    expect(await areaComSenha(p, PEDIDO, { ...SENHA, modo: "criar" })).toEqual({ situacao: "pede_senha" });
+    expect(chamadas).toEqual(["tipo ana@cliente.com"]);
+  });
+
+  it("o banco confere de novo com o pedido travado: a recusa dele chega como motivo", async () => {
+    for (const ligacao of ["outra_conta", "outro_email"] as const)
+      expect(await areaComSenha(portas(null, { ligacao }).portas, PEDIDO, { ...SENHA, modo: "criar" })).toEqual({ situacao: "erro", motivo: ligacao });
+  });
+
+  it("quem já está logado continua com a conta da sessão, sem senha", async () => {
+    const conta = { id: "conta-1", email: "ana@cliente.com" };
+    const livre = portas(null);
+    expect(await areaComContaLogada(livre.portas, PEDIDO, conta)).toEqual({ situacao: "pronta", criada: false });
+    expect(livre.chamadas).toEqual(["ligar ana@cliente.com"]);
+
+    // Já está nesta conta: pronto, sem gravar nada. Em outra, ou de outro e-mail: barrado sem ligar
+    const casos: [PedidoDaProposta, unknown][] = [
+      [{ ...PEDIDO, conta_id: "conta-1" }, { situacao: "pronta", criada: false }],
+      [{ ...PEDIDO, conta_id: "conta-2" }, { situacao: "erro", motivo: "outra_conta" }],
+      [{ ...PEDIDO, cliente_email: "bia@cliente.com" }, { situacao: "erro", motivo: "outro_email" }],
+    ];
+    for (const [pedido, esperado] of casos) {
+      const { portas: p, chamadas } = portas(null);
+      expect(await areaComContaLogada(p, pedido, conta)).toEqual(esperado);
+      expect(chamadas).toEqual([]);
+    }
+  });
+
+  it("o login volta só para uma conversa da própria área", () => {
+    for (const bom of ["/conta/pedidos/12/atendimentos", "/conta/pedidos/12/atendimentos?assunto=proposta_nova", "/conta/atendimentos/7"])
+      expect(destinoDaArea(bom)).toBe(bom);
+    for (const ruim of [
+      "//golpe.com/conta/atendimentos/7", "https://golpe.com", "/conta", "/painel", "/conta/pedidos/0/atendimentos",
+      "/conta/pedidos/12/atendimentos?assunto=x&para=//golpe.com", "/conta/atendimentos/7\n", "/conta/../painel",
+      "/conta/atendimentos/7#x", null, 7, ["/conta/atendimentos/7"],
+    ])
+      expect(destinoDaArea(ruim)).toBeNull();
   });
 });
 

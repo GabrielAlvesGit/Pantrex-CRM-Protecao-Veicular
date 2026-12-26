@@ -1,12 +1,12 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import type { Contas, TipoDaConta } from "@/application/conta";
+import type { Contas, Ligacao, PedidoDaProposta, TipoDaConta } from "@/application/conta";
 import type { PedidoDoCliente } from "@/domain/conta";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import type { VeiculoAchado } from "@/infrastructure/fipe";
 import { clienteDaConta, clienteSecreto } from "./clientes";
-import { dados } from "./repositorios";
+import { dados, ErroDoBanco } from "./repositorios";
 
 export interface Conta {
   id: string;
@@ -142,6 +142,30 @@ export async function trocarSenhaPeloLink(codigo: string, senha: string): Promis
   await banco.auth.signOut({ scope: "local" });
   if (troca.error.code === "weak_password") return "recusada";
   throw new Error(`gravar a senha nova: ${troca.error.code ?? troca.error.status} ${troca.error.message}`);
+}
+
+/** RF51. O pedido da proposta com o que a área precisa. Lido com a chave do servidor: nunca vai para a tela. */
+export async function lerPedidoDaProposta(negociacao: string): Promise<PedidoDaProposta | null> {
+  return dados(
+    await clienteSecreto()
+      .from("negociacoes")
+      .select("conta_id, cliente_email, cliente_nome, cliente_celular")
+      .eq("id", negociacao)
+      .maybeSingle<PedidoDaProposta>(),
+  );
+}
+
+/**
+ * RF51. Liga a conta de cliente do e-mail ao pedido da proposta, pela função do banco, que confere
+ * de novo com o pedido travado e escreve no histórico. Só depois de a senha conferir, ou com a sessão
+ * da própria conta: o e-mail nunca vem direto da tela.
+ */
+export async function vincularContaPelaProposta(token: string, email: string): Promise<Ligacao> {
+  const { error } = await clienteSecreto().rpc("vincular_conta_pela_proposta", { p: { token, email } });
+  if (!error) return "ligada";
+  if (error.code === "CT001") return "outra_conta";
+  if (error.code === "CT002") return "outro_email";
+  throw new ErroDoBanco(error.code ?? "", error.message);
 }
 
 export async function sairDaConta() {

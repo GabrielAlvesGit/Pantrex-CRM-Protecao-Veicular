@@ -267,7 +267,8 @@ function contar(e: Evento): string {
       return p ? contarPagamento(p, e.autor_id !== null, reais, dataBr) : "Pagamento atualizado";
     }
     case "conta":
-      // RF47: hoje, só o link de nova senha da área do cliente
-      return e.detalhe === "nova_senha" ? "Link de nova senha gerado para a área do cliente" : "Área do cliente atualizada";
+      // RF47: o link de nova senha. RF51: a área criada pelo cliente na proposta
+      if (e.detalhe === "nova_senha") return "Link de nova senha gerado para a área do cliente";
+      return e.detalhe === "proposta" ? "Área do cliente criada pela proposta" : "Área do cliente atualizada";
   }
 }

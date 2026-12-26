@@ -24,6 +24,9 @@ export const regraDaContaNova = z.object({
   celular: lido(lerCelular),
 });
 
+/** RF51. A área criada na proposta: o e-mail e a senha nova. O nome e o celular vêm do pedido, no servidor. */
+export const regraDaAreaNova = z.object({ email, senha: lido(lerSenha) });
+
 /** Entrar numa conta que já existe: a senha não passa pela regra da senha nova, só pelo tamanho. */
 export const regraDeEntrar = z.object({
   email,
@@ -93,6 +96,70 @@ async function entrarDepois(contas: Contas, dados: { email: string; senha: strin
   if (entrada === "ok") return { situacao: "entrou", criada };
   // A conta nasceu, mas a sessão não: quem tentar de novo entra com a mesma senha
   return { situacao: "erro", motivo: entrada === "muitas_tentativas" ? "muitas_tentativas" : "senha_errada" };
+}
+
+// ------------------------------------------------------------------ a área pela proposta (RF51)
+/** O pedido da proposta com o que a área precisa. Fica no servidor: nunca vai para a tela. */
+export interface PedidoDaProposta {
+  conta_id: string | null;
+  /** O e-mail que o consultor anotou, se anotou */
+  cliente_email: string | null;
+  cliente_nome: string;
+  cliente_celular: string;
+}
+
+/** O que o banco responde ao ligar a conta ao pedido: o pedido já é de outra conta, ou de outro e-mail */
+export type Ligacao = "ligada" | "outra_conta" | "outro_email";
+
+export type AreaPelaProposta =
+  | { situacao: "pronta"; criada: boolean }
+  /** O e-mail já tem conta, e a senha digitada não é a dela: a proposta pede a senha */
+  | { situacao: "pede_senha" }
+  | { situacao: "erro"; motivo: "senha_errada" | "senha_fraca" | "muitas_tentativas" | "outra_conta" | "outro_email" | "ja_tem_area" };
+
+type PortasDaArea = { contas: Contas; ligar: (email: string) => Promise<Ligacao> };
+
+/** Sem e-mail anotado, qualquer conta serve; com ele, só a do mesmo e-mail */
+const emailServe = (pedido: PedidoDaProposta, email: string) =>
+  !pedido.cliente_email || pedido.cliente_email.trim().toLowerCase() === email.trim().toLowerCase();
+
+type Ligada = { situacao: "pronta"; criada: boolean } | { situacao: "erro"; motivo: Exclude<Ligacao, "ligada"> };
+
+const ligar = async (portas: PortasDaArea, email: string, criada: boolean): Promise<Ligada> => {
+  const ligacao = await portas.ligar(email);
+  return ligacao === "ligada" ? { situacao: "pronta", criada } : { situacao: "erro", motivo: ligacao };
+};
+
+/**
+ * RF51. O lead que o consultor cadastrou cria a área do cliente na proposta, antes de pagar: com o
+ * e-mail e uma senha nova, ou entrando na conta que o e-mail já tem, pelas regras da conversa
+ * (contaNaConversa). A conta nova leva o nome e o celular do pedido. Se o consultor anotou o e-mail,
+ * só esse e-mail liga a conta: o link da proposta circula, e quem o recebeu repassado não fica com o
+ * pedido de outra pessoa. A conferência vem antes de criar a conta, para não sobrar conta sem pedido,
+ * e o banco confere tudo de novo com o pedido travado.
+ */
+export async function areaComSenha(
+  portas: PortasDaArea,
+  pedido: PedidoDaProposta,
+  dados: { email: string; senha: string; modo: "criar" | "entrar" },
+): Promise<AreaPelaProposta> {
+  // A página estava aberta havia tempo: o pedido ganhou área enquanto isso
+  if (pedido.conta_id) return { situacao: "erro", motivo: "ja_tem_area" };
+  if (!emailServe(pedido, dados.email)) return { situacao: "erro", motivo: "outro_email" };
+  const conta = await contaNaConversa(portas.contas, { ...dados, nome: pedido.cliente_nome, celular: pedido.cliente_celular });
+  if (conta.situacao !== "entrou") return conta;
+  return ligar(portas, dados.email, conta.criada);
+}
+
+/** RF51. Quem já está logado na área continua com a conta dela. O e-mail vem da sessão, nunca da tela. */
+export async function areaComContaLogada(
+  portas: PortasDaArea,
+  pedido: PedidoDaProposta,
+  conta: { id: string; email: string },
+): Promise<Ligada> {
+  if (pedido.conta_id) return pedido.conta_id === conta.id ? { situacao: "pronta", criada: false } : { situacao: "erro", motivo: "outra_conta" };
+  if (!emailServe(pedido, conta.email)) return { situacao: "erro", motivo: "outro_email" };
+  return ligar(portas, conta.email, false);
 }
 
 /**
