@@ -364,6 +364,15 @@ describe("o pagamento no histórico", () => {
     expect(conta('{"acao": "contestacao_revertida", "tipo": "mensalidade", "forma": "cartao", "valor": 24805}')).toBe(
       "O banco do cartão deu razão à Pantrex: a mensalidade de R$ 248,05 continua paga",
     );
+    // Contestado depois do cancelamento, o mês deixa de contar: a proteção vale só até o que ainda vale
+    expect(conta('{"acao": "contestado", "tipo": "mensalidade", "forma": "cartao", "valor": 24805, "vale_ate": "2027-01-24"}')).toBe(
+      "Mensalidade de R$ 248,05 contestada pelo cliente no banco do cartão. O dinheiro pode voltar para ele. A proteção cancelada passa a valer só até 24/01/2027",
+    );
+    // Devolvido depois do cancelamento (pelo painel do Asaas), também
+    expect(conta('{"acao": "estornado", "tipo": "mensalidade", "forma": "pix", "valor": 24805, "vale_ate": "2027-01-24"}')).toBe(
+      "Pagamento de R$ 248,05 devolvido ao cliente. A proteção cancelada passa a valer só até 24/01/2027",
+    );
+    expect(conta('{"acao": "estornado", "tipo": "primeira", "forma": "pix", "valor": 54805}')).toBe("Pagamento de R$ 548,05 devolvido ao cliente");
     // A proteção cancelada durante a contestação passa a valer até o fim do que o pagamento cobre
     expect(conta('{"acao": "contestacao_revertida", "tipo": "primeira", "forma": "cartao", "valor": 54805, "vale_ate": "2027-01-24"}')).toBe(
       "O banco do cartão deu razão à Pantrex: o pagamento de R$ 548,05 continua pago. A proteção cancelada vale até 24/01/2027",

@@ -547,7 +547,8 @@ export function contarPagamento(
       if (mensalidade) return `Mensalidade de ${valor} cancelada no Asaas`;
       return cartao ? `Cobrança no cartão de ${valor} cancelada` : `Pix de ${valor} cancelado`;
     case "estornado":
-      return `Pagamento de ${valor} devolvido ao cliente`;
+      // Devolvido depois do cancelamento, o mês deixa de contar para até quando a proteção vale
+      return `Pagamento de ${valor} devolvido ao cliente${p.vale_ate ? `. A proteção cancelada passa a valer só até ${emData(p.vale_ate)}` : ""}`;
     case "programada":
       return `Mensalidade de ${valor} programada no Asaas${
         cartao ? (p.automatica ? ", cobrada no cartão todo mês" : ", paga no cartão pelo link de cada mês") : ""
@@ -585,7 +586,9 @@ export function contarPagamento(
     case "contestado":
       return `${mensalidade ? "Mensalidade" : "Pagamento"} de ${valor}${qual ? ` (cartão ${qual})` : ""} ${
         mensalidade ? "contestada" : "contestado"
-      } pelo cliente no banco do cartão. O dinheiro pode voltar para ele`;
+      } pelo cliente no banco do cartão. O dinheiro pode voltar para ele${
+        p.vale_ate ? `. A proteção cancelada passa a valer só até ${emData(p.vale_ate)}` : ""
+      }`;
     case "contestacao_revertida":
       return `O banco do cartão deu razão à Pantrex: ${mensalidade ? "a mensalidade" : "o pagamento"} de ${valor} continua ${mensalidade ? "paga" : "pago"}${
         p.vale_ate ? `. A proteção cancelada vale até ${emData(p.vale_ate)}` : ""

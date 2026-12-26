@@ -6,6 +6,9 @@
 --   mensalidade põe o plano novo em vigor (PX006).
 -- * O pagamento contestado no cartão não conta para até quando a proteção cancelada vale. Se o banco
 --   do cartão der razão à Pantrex, a proteção cancelada volta a valer até o fim do que ele cobre.
+-- * Depois do cancelamento, o pagamento contestado no cartão ou devolvido encurta a proteção até o
+--   que ainda vale, sem voltar antes de hoje. A conta de até quando ela vale é uma só
+--   (privado.cobertura_paga): no cancelamento, na contestação, na devolução e na reversão.
 
 -- ------------------------------------------------------------ a mensalidade paga com outro valor
 alter table public.cobrancas
@@ -25,9 +28,41 @@ language sql stable security definer set search_path = '' as $$
   )
 $$;
 
+-- ------------------------------------------------------------ RF49: até quando a proteção vale
+-- O fim do que foi pago e vale: a adesão e a 1ª mensalidade cobrem até a véspera do primeiro
+-- vencimento da assinatura; cada mensalidade paga, até a véspera do vencimento do mês seguinte. O
+-- pagamento contestado no cartão ou devolvido não conta, nem a adesão a conferir. Null: nada pago que valha
+create function privado.cobertura_paga(p_venda uuid, p_primeiro date) returns date
+language sql stable security definer set search_path = '' as $$
+  select greatest(
+    case when exists (select from public.cobrancas pri where pri.negociacao_id = p_venda and pri.tipo = 'primeira'
+                        and pri.status = 'paga' and pri.conferir is null and pri.contestada_em is null)
+      then p_primeiro - 1 end,
+    (select max((b.vencimento + interval '1 month')::date) - 1 from public.cobrancas b
+      where b.negociacao_id = p_venda and b.tipo = 'mensalidade' and b.status = 'paga' and b.contestada_em is null))
+$$;
+
+-- Depois do cancelamento, o pagamento contestado ou devolvido encurta a proteção até o que ainda vale,
+-- e não antes de hoje: o que já passou não muda, e nada se estende aqui. Devolve a data nova, ou null
+-- se nada mudou. Com o dinheiro devolvido no cancelamento, a proteção já acabou no dia
+create function privado.encurtar_cancelada(p_venda uuid) returns date
+language plpgsql security definer set search_path = '' as $$
+declare
+  hoje date := (now() at time zone 'America/Sao_Paulo')::date;
+  vale date;
+begin
+  update public.assinaturas s
+    set vale_ate = greatest(privado.cobertura_paga(s.negociacao_id, s.primeiro_vencimento), hoje), atualizada_em = now()
+    where s.negociacao_id = p_venda and s.cancelada_em is not null and s.reembolso_centavos is null
+      and s.vale_ate > greatest(privado.cobertura_paga(s.negociacao_id, s.primeiro_vencimento), hoje)
+    returning s.vale_ate into vale;
+  return vale;
+end $$;
+
 -- ------------------------------------------------------------ o aviso do Asaas
--- Igual à anterior, com duas mudanças: a mensalidade paga com outro valor fica para a equipe
--- conferir, e a contestação revertida estende a proteção cancelada durante ela.
+-- Igual à anterior, com três mudanças: a mensalidade paga com outro valor fica para a equipe
+-- conferir; a contestação revertida estende a proteção cancelada; e a contestação ou a devolução
+-- depois do cancelamento a encurta.
 create or replace function public.receber_aviso_do_asaas(p jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -52,7 +87,7 @@ declare
   troca_vale boolean := false;
   -- O valor que a mensalidade devia ter, quando o pago foi outro
   esperado bigint;
-  -- Até quando a proteção cancelada vale, quando a contestação revertida a estende
+  -- Até quando a proteção cancelada vale, quando a contestação, a devolução ou a reversão a muda
   vale date;
 begin
   if coalesce(p->>'id', '') = '' or coalesce(aviso, '') = '' then
@@ -177,10 +212,13 @@ begin
     -- A venda vai para a inadimplência, como uma mensalidade vencida, e alguém fala com o cliente
     if c.status = 'paga' and c.contestada_em is null then
       update public.cobrancas set contestada_em = now(), atualizada_em = now() where id = c.id returning * into c;
+      -- Com a proteção já cancelada, o mês contestado deixa de contar: ela vale até o que ainda vale
+      vale := privado.encurtar_cancelada(c.negociacao_id);
       insert into public.negociacao_eventos (negociacao_id, cotacao_id, tipo, detalhe)
         values (c.negociacao_id, c.cotacao_id, 'pagamento',
           (jsonb_build_object('acao', 'contestado', 'tipo', c.tipo, 'forma', c.forma, 'valor', c.valor_centavos)
-            || case when c.cartao_final is not null then jsonb_build_object('cartao', c.cartao_bandeira, 'final', c.cartao_final) else '{}'::jsonb end)::text);
+            || case when c.cartao_final is not null then jsonb_build_object('cartao', c.cartao_bandeira, 'final', c.cartao_final) else '{}'::jsonb end
+            || case when vale is not null then jsonb_build_object('vale_ate', vale) else '{}'::jsonb end)::text);
       update public.negociacoes set atualizado_em = now() where id = c.negociacao_id;
       feito := 'contestada';
       select x.o_caso, x.o_novo into caso, novo from privado.caso_de_inadimplencia(c, 'contestado') x;
@@ -191,13 +229,12 @@ begin
     -- O banco do cartão deu razão à Pantrex: o pagamento vale de novo
     if c.status = 'paga' and c.contestada_em is not null then
       update public.cobrancas set contestada_em = null, atualizada_em = now() where id = c.id returning * into c;
-      -- A proteção cancelada durante a contestação volta a valer até o fim do que este pagamento cobre
+      -- A proteção cancelada durante a contestação volta a valer até o fim do que vale de novo, pela
+      -- mesma conta do cancelamento. Só estende: nada encurta aqui
       update public.assinaturas s
-        set vale_ate = case when c.tipo = 'primeira' then s.primeiro_vencimento else (c.vencimento + interval '1 month')::date end - 1,
-            atualizada_em = now()
+        set vale_ate = privado.cobertura_paga(s.negociacao_id, s.primeiro_vencimento), atualizada_em = now()
         where s.negociacao_id = c.negociacao_id and s.cancelada_em is not null and s.reembolso_centavos is null
-          and (c.tipo = 'mensalidade' or c.conferir is null)
-          and s.vale_ate < case when c.tipo = 'primeira' then s.primeiro_vencimento else (c.vencimento + interval '1 month')::date end - 1
+          and s.vale_ate < privado.cobertura_paga(s.negociacao_id, s.primeiro_vencimento)
         returning s.vale_ate into vale;
       insert into public.negociacao_eventos (negociacao_id, cotacao_id, tipo, detalhe)
         values (c.negociacao_id, c.cotacao_id, 'pagamento',
@@ -245,9 +282,12 @@ begin
   elsif aviso = 'PAYMENT_REFUNDED' then
     if c.status = 'paga' then
       update public.cobrancas set status = 'estornada', atualizada_em = now() where id = c.id;
+      -- Devolvido depois do cancelamento (pelo painel do Asaas, por exemplo), o mês deixa de contar
+      vale := privado.encurtar_cancelada(c.negociacao_id);
       insert into public.negociacao_eventos (negociacao_id, cotacao_id, tipo, detalhe)
         values (c.negociacao_id, c.cotacao_id, 'pagamento',
-          jsonb_build_object('acao', 'estornado', 'tipo', c.tipo, 'forma', c.forma, 'valor', c.valor_centavos)::text);
+          (jsonb_build_object('acao', 'estornado', 'tipo', c.tipo, 'forma', c.forma, 'valor', c.valor_centavos)
+            || case when vale is not null then jsonb_build_object('vale_ate', vale) else '{}'::jsonb end)::text);
       feito := 'devolvida';
     end if;
 
@@ -359,7 +399,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------ RF49: o cancelamento
--- Igual ao anterior, sem contar o pagamento contestado no cartão para até quando a proteção vale
+-- Igual ao anterior, sem contar o pagamento contestado no cartão para até quando a proteção vale, pela
+-- conta única de privado.cobertura_paga
 create or replace function public.cancelar_protecao(p jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -384,15 +425,9 @@ begin
     -- O pagamento voltou para o cliente: a proteção acaba hoje
     ate := hoje;
   else
-    -- A adesão e a 1ª mensalidade cobrem até a véspera do primeiro vencimento da assinatura; cada
-    -- mensalidade paga, até a véspera do vencimento do mês seguinte. O pagamento contestado no
-    -- cartão não conta, porque o dinheiro pode voltar para o cliente. Sem nada pago que valha, acaba hoje
-    ate := coalesce(greatest(
-      case when exists (select from public.cobrancas pri where pri.negociacao_id = n and pri.tipo = 'primeira'
-                          and pri.status = 'paga' and pri.conferir is null and pri.contestada_em is null)
-        then a.primeiro_vencimento - 1 end,
-      (select max((b.vencimento + interval '1 month')::date) - 1 from public.cobrancas b
-        where b.negociacao_id = n and b.tipo = 'mensalidade' and b.status = 'paga' and b.contestada_em is null)), hoje);
+    -- Até o fim do que foi pago e vale (privado.cobertura_paga). O pagamento contestado no cartão não
+    -- conta, porque o dinheiro pode voltar para o cliente. Sem nada pago que valha, acaba hoje
+    ate := coalesce(privado.cobertura_paga(n, a.primeiro_vencimento), hoje);
   end if;
 
   update public.assinaturas set cancelada_em = now(), quem_cancelou = quem, cancelada_por = case when quem = 'equipe' then autor end,
@@ -425,3 +460,5 @@ begin
 end $$;
 
 revoke execute on function privado.sem_vencida_na_troca(public.assinaturas) from public;
+revoke execute on function privado.cobertura_paga(uuid, date) from public;
+revoke execute on function privado.encurtar_cancelada(uuid) from public;
