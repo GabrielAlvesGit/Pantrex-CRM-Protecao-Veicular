@@ -9,13 +9,12 @@ import { regraDaResposta, regraDoEnvio } from "@/application/conversa";
 import { regraDoVeiculoDaFipe } from "@/application/pipelines";
 import { primeiroNome } from "@/domain/conversa";
 import { lerOrigem, type Origem, type OrigemAnotada } from "@/domain/origem";
-import { caminhoFipeValido, consultarFipe } from "@/infrastructure/fipe";
+import { veiculoPelosCodigos } from "@/infrastructure/fipe";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
 import { contas, obterConta } from "@/infrastructure/supabase/conta";
 import {
   ErroDoBanco, fontesDoServidor, gravadorDeCotacao, iniciarConversa, receberFormulario, registrarEtapa, type PedidoRecebido,
 } from "@/infrastructure/supabase/repositorios";
-import { CAMINHO_DO_TIPO } from "@/lib/fipe";
 import { hojeEmSaoPaulo } from "@/lib/formato";
 import { validar } from "@/lib/formulario";
 
@@ -207,11 +206,7 @@ export async function enviar(recebido: unknown): Promise<Envio> {
 async function veiculoDaFipe(campos: Record<string, unknown>) {
   const codigos = regraDoVeiculoDaFipe.safeParse({ tipo: campos.tipo, marca: campos.fipe_marca, modelo: campos.fipe_modelo, ano: campos.fipe_ano });
   if (!codigos.success) return {};
-  const { tipo, marca, modelo, ano } = codigos.data;
-  const caminho = `${CAMINHO_DO_TIPO[tipo]}/brands/${marca}/models/${modelo}/years/${ano}`;
-  const achado = caminhoFipeValido(caminho) ? await consultarFipe(caminho) : null;
-  if (!achado || Array.isArray(achado)) return {};
-  return { tipo, marca: achado.marca, modelo: achado.modelo, ano_modelo: achado.ano_modelo, valor_fipe_centavos: achado.valor_centavos };
+  return (await veiculoPelosCodigos(codigos.data)) ?? {};
 }
 
 /** O pedido já entrou: se a cotação falhar, o vendedor cota pelo painel, e o cliente não fica sem resposta */

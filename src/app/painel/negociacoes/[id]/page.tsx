@@ -6,6 +6,7 @@ import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { contarPagamento, lerPagamentoDoHistorico } from "@/domain/cobranca";
+import { contarVeiculo, lerVeiculoDoHistorico } from "@/domain/conta";
 import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
 import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerNumeroDaVenda } from "@/infrastructure/supabase/cobrancas";
 import { temPedidoDeOutroConsultor } from "@/infrastructure/supabase/conta";
@@ -238,11 +239,15 @@ function contar(e: Evento): string {
     case "criada":
       // Com detalhe, o cliente chegou sozinho, pelo formulário com esse nome
       return e.detalhe ? `Chegou pelo formulário ${e.detalhe}` : "Contato cadastrado";
-    case "editada":
-      return "Dados alterados";
+    case "editada": {
+      // RF47 (26/12): o cliente corrigiu ou informou o veículo pela área do cliente. A edição pelo painel não tem detalhe
+      const veiculo = lerVeiculoDoHistorico(e.detalhe);
+      return veiculo ? contarVeiculo(veiculo) : "Dados alterados";
+    }
     case "cotacao":
-      // RF41: a conversa do site cota sozinha, sem plano escolhido
-      return e.detalhe === "site" ? `Cotação${numero} gerada pela conversa do site` : `Cotação${numero} gerada`;
+      // RF41: a conversa do site cota sozinha, sem plano escolhido. RF47: a área do cliente, depois da correção do veículo
+      if (e.detalhe === "site") return `Cotação${numero} gerada pela conversa do site`;
+      return e.detalhe === "area" ? `Cotação${numero} gerada pela área do cliente` : `Cotação${numero} gerada`;
     case "envio":
       return e.detalhe === "whatsapp" ? `Proposta${numero} enviada pelo WhatsApp` : `Link da proposta${numero} copiado`;
     case "visualizacao":

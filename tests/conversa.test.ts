@@ -255,8 +255,8 @@ describe("a cotação que a conversa gera (RF41)", () => {
       sortearToken: () => "tok",
       gravador: { gravar: async (p: PedidoDeGravacao) => (gravadas.push(p), { id: "c1", numero: 1, token: p.token }) },
     };
-    const cotar = (n: Negociacao = negociacao) =>
-      cotarPeloSite(deps, { negociacao: n, autor: { ...autor, base_id: caso.base }, chave: "k1", hoje: caso.data });
+    const cotar = (n: Negociacao = negociacao, origem?: "site" | "area") =>
+      cotarPeloSite(deps, { negociacao: n, autor: { ...autor, base_id: caso.base }, chave: "k1", hoje: caso.data, ...(origem && { origem }) });
     return { cotar, gravadas, negociacao };
   };
 
@@ -283,6 +283,12 @@ describe("a cotação que a conversa gera (RF41)", () => {
     const { cotar, gravadas } = preparar("P06");
     expect(await cotar()).toEqual({ status: "fora_da_tabela" });
     expect(gravadas[0]?.status).toBe("fora_da_tabela");
+  });
+
+  it("cotada depois que o cliente corrigiu o veículo, vem marcada como da área do cliente (RF47, 26/12)", async () => {
+    const { cotar, gravadas, negociacao } = preparar("P08");
+    expect(await cotar(negociacao, "area")).toEqual({ status: "ok", token: "tok" });
+    expect(gravadas[0]).toMatchObject({ origem: "area", criado_por: "v1", status: "ok" });
   });
 
   it("sem o veículo, não cota: o vendedor completa", async () => {

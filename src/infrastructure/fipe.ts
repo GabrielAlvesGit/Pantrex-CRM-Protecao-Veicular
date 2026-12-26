@@ -1,4 +1,6 @@
 import "server-only";
+import type { TipoDeVeiculo } from "@/domain/tipos";
+import { CAMINHO_DO_TIPO } from "@/lib/fipe";
 import { lerReais } from "@/lib/formato";
 
 const ENDERECO = "https://fipe.parallelum.com.br/api/v2";
@@ -42,4 +44,29 @@ export async function consultarFipe(caminho: string): Promise<ItemFipe[] | Veicu
   } catch {
     return null;
   }
+}
+
+/** Os códigos de uma escolha na FIPE, como a tela manda: nunca o valor */
+export interface CodigosDaFipe {
+  tipo: TipoDeVeiculo;
+  marca: string;
+  modelo: string;
+  ano: string;
+}
+
+/** O veículo como entra no pedido */
+export interface VeiculoAchado {
+  tipo: TipoDeVeiculo;
+  marca: string;
+  modelo: string;
+  ano_modelo: number;
+  valor_fipe_centavos: number;
+}
+
+/** O veículo pelos códigos da escolha, com o valor buscado aqui, de novo. Null: a FIPE não achou ou não respondeu. */
+export async function veiculoPelosCodigos({ tipo, marca, modelo, ano }: CodigosDaFipe): Promise<VeiculoAchado | null> {
+  const caminho = `${CAMINHO_DO_TIPO[tipo]}/brands/${marca}/models/${modelo}/years/${ano}`;
+  const achado = caminhoFipeValido(caminho) ? await consultarFipe(caminho) : null;
+  if (!achado || Array.isArray(achado)) return null;
+  return { tipo, marca: achado.marca, modelo: achado.modelo, ano_modelo: achado.ano_modelo, valor_fipe_centavos: achado.valor_centavos };
 }

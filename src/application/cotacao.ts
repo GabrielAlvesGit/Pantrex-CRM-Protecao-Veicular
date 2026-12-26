@@ -18,8 +18,11 @@ export interface PedidoDeGravacao {
   valida_ate: string | null;
   mensalidade_centavos: number | null;
   retrato: Retrato;
-  /** RF41: gerada pela conversa do site, e não pelo vendedor. O histórico mostra assim. */
-  origem?: "site";
+  /**
+   * Gerada sem o vendedor, e o histórico mostra assim: pela conversa do site (RF41) ou pela área do
+   * cliente, depois que ele corrigiu o veículo (RF47, 26/12)
+   */
+  origem?: "site" | "area";
 }
 
 export interface GravadorDeCotacao {
@@ -123,16 +126,23 @@ export async function gerarCotacao(
  * RF41. A conversa do site cota sozinha, com a base de quem vai atender e sem plano escolhido: a
  * proposta mostra todos. Devolve o endereço da proposta só quando há planos para mostrar. Fora da
  * tabela, a cotação fica gravada com o motivo e o cliente fica sabendo; sem veículo ou sem estado,
- * o pedido segue sem cotação e o vendedor completa.
+ * o pedido segue sem cotação e o vendedor completa. A área do cliente cota do mesmo jeito, com a
+ * origem "area", depois que o cliente corrige o veículo (RF47, 26/12).
  */
 export async function cotarPeloSite(
   deps: { fontes: FontesDePreco; gravador: GravadorDeCotacao; sortearToken: () => string },
-  pedido: { negociacao: Negociacao; autor: { id: string; nome: string; whatsapp: string; base_id: string }; chave: string; hoje: string },
+  pedido: {
+    negociacao: Negociacao;
+    autor: { id: string; nome: string; whatsapp: string; base_id: string };
+    chave: string;
+    hoje: string;
+    origem?: "site" | "area";
+  },
 ): Promise<{ status: "ok"; token: string } | { status: "fora_da_tabela" } | null> {
-  const { negociacao, autor, chave, hoje } = pedido;
+  const { negociacao, autor, chave, hoje, origem = "site" } = pedido;
   if (!podeCotar(negociacao)) return null;
   const r = await gerarCotacao(
-    { ...deps, gravador: { gravar: (p) => deps.gravador.gravar({ ...p, origem: "site" }) } },
+    { ...deps, gravador: { gravar: (p) => deps.gravador.gravar({ ...p, origem }) } },
     {
       negociacao,
       ajustes: { data: hoje, base: autor.base_id, plano: null, adicionais: {}, adesoes: {}, cupom_pct: null },

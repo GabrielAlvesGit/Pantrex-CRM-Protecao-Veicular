@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone, type NomeDoIcone } from "@/components/ui/icone";
 import type { FormaDePagamento } from "@/domain/cobranca";
-import { situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido } from "@/domain/conta";
+import { correcaoDoVeiculo, situacaoDoPedido, veiculoDoPedido, type PedidoDoCliente, type SituacaoDoPedido } from "@/domain/conta";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/formato";
+import { corrigirMeuVeiculo } from "./acoes";
+import { CorrigirVeiculo } from "./corrigir-veiculo";
 
 const SITUACAO: Record<SituacaoDoPedido["tipo"], [nome: string, tom: string]> = {
   em_analise: ["Em análise", "bg-ceu-claro text-noite"],
@@ -35,7 +37,10 @@ export function CartaoDoPedido({ pedido, hoje }: { pedido: PedidoDoCliente; hoje
   const proposta = pedido.cotacao ? `/p/${pedido.cotacao.token}` : null;
   const conversar = (texto: string) =>
     pedido.whatsapp ? linkDoWhatsapp(pedido.whatsapp, `Oi, ${pedido.vendedor}! Sou cliente da Pantrex, pedido nº ${pedido.numero}. ${texto}`) : null;
-  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, conversar, pagamentos: `/conta/pedidos/${pedido.numero}` });
+  // RF47 (26/12): fora da tabela, ou sem veículo, o cliente mesmo corrige e a cotação sai na hora
+  const modo = correcaoDoVeiculo(pedido);
+  const corrigir = modo && <CorrigirVeiculo modo={modo} vendedor={pedido.vendedor} acao={corrigirMeuVeiculo.bind(null, pedido.numero)} />;
+  const { texto, acoes } = passoDe(s, { proposta, vendedor: pedido.vendedor, conversar, pagamentos: `/conta/pedidos/${pedido.numero}`, corrigir });
 
   return (
     <article aria-labelledby={`pedido-${pedido.id}`} className="rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
@@ -47,7 +52,7 @@ export function CartaoDoPedido({ pedido, hoje }: { pedido: PedidoDoCliente; hoje
           </span>
         </div>
         <h2 id={`pedido-${pedido.id}`} className="font-titulo text-2xl font-bold">
-          {veiculo ?? "Veículo a confirmar com o consultor"}
+          {veiculo ?? (modo === "informar" ? "Veículo a informar" : "Veículo a confirmar com o consultor")}
         </h2>
         <div className="space-y-1 text-grafite">{texto}</div>
         {acoes && <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap">{acoes}</div>}
@@ -73,10 +78,12 @@ interface Contexto {
   conversar: (texto: string) => string | null;
   /** A página com os pagamentos, o plano e o cancelamento */
   pagamentos: string;
+  /** O botão de corrigir ou informar o veículo, quando o cliente pode (RF47, 26/12) */
+  corrigir: ReactNode;
 }
 
 /** O que dizer em cada situação e o botão do próximo passo. Uma ação forte por pedido, no máximo. */
-function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar, pagamentos }: Contexto): { texto: ReactNode; acoes: ReactNode } {
+function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar, pagamentos, corrigir }: Contexto): { texto: ReactNode; acoes: ReactNode } {
   const verPagamentos = (rotulo: string) => (
     <BotaoLink estilo="secundario" icone="recibo" href={pagamentos}>
       {rotulo}
@@ -91,8 +98,31 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar, pagamento
 
   switch (s.tipo) {
     case "em_analise":
+      if (corrigir) {
+        return {
+          texto: <p>Para cotar, falta o veículo. Informe aqui e veja a proposta na hora. Se preferir, {vendedor} completa com você pelo WhatsApp.</p>,
+          acoes: corrigir,
+        };
+      }
       return { texto: <p>{vendedor} confere os dados do seu veículo e manda a proposta pelo WhatsApp.</p>, acoes: null };
-    case "fora_da_tabela":
+    case "fora_da_tabela": {
+      const falar = pedir("O meu veículo ficou fora da tabela. Pode conferir os dados comigo?", `Falar com ${vendedor}`);
+      if (corrigir) {
+        return {
+          texto: (
+            <p>
+              Este veículo não tem plano na nossa tabela de preços. Se algum dado estiver errado, corrija aqui: a cotação é refeita na hora. Se
+              estiver certo, {vendedor} fala com você pelo WhatsApp.
+            </p>
+          ),
+          acoes: (
+            <>
+              {corrigir}
+              {falar}
+            </>
+          ),
+        };
+      }
       return {
         texto: (
           <p>
@@ -100,8 +130,9 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar, pagamento
             errado, a cotação é refeita.
           </p>
         ),
-        acoes: pedir("O meu veículo ficou fora da tabela. Pode conferir os dados comigo?", `Falar com ${vendedor}`),
+        acoes: falar,
       };
+    }
     case "proposta_pronta":
       return {
         texto: <p>Os planos e os preços valem até {dataBr(s.ate)}. Escolha o plano e pague pelo Pix ou pelo cartão.</p>,

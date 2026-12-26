@@ -1,16 +1,23 @@
 "use server";
 
+import { randomBytes, randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { entrarNaArea, regraDaNovaSenha, regraDeEntrar, type Entrada } from "@/application/conta";
+import { cotarPeloSite } from "@/application/cotacao";
+import { regraDoVeiculoDaFipe } from "@/application/pipelines";
 import { cancelarProtecao, desfazerTroca, trocarPlano, type Desistencia, type SemTroca } from "@/application/protecao";
 import { DETALHE_DO_CANCELAMENTO, motivosDoCancelamento, type MotivoDoCancelamento } from "@/domain/cobranca";
 import { asaas } from "@/infrastructure/asaas";
+import { veiculoPelosCodigos } from "@/infrastructure/fipe";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
 import { bancoDaProtecao } from "@/infrastructure/supabase/cobrancas";
-import { contas, exigirConta, pedidoDaConta, sairDaConta, trocarSenhaPeloLink, type TrocaDeSenha } from "@/infrastructure/supabase/conta";
+import {
+  contas, corrigirVeiculoDoCliente, exigirConta, pedidoDaConta, sairDaConta, trocarSenhaPeloLink, type TrocaDeSenha,
+} from "@/infrastructure/supabase/conta";
+import { ErroDoBanco, fontesDoServidor, gravadorDeCotacao } from "@/infrastructure/supabase/repositorios";
 import { dataBr, hojeEmSaoPaulo, reais } from "@/lib/formato";
 import { validar, type Retorno } from "@/lib/formulario";
 
@@ -197,5 +204,52 @@ export async function desfazerMinhaTroca(numero: number): Promise<Retorno> {
   } catch (e) {
     console.error("Troca desfeita pela área do cliente:", e instanceof Error ? e.message : e);
     return { erro: `A troca não foi desfeita agora. ${FALE_COM_O_VENDEDOR}` };
+  }
+}
+
+// ------------------------------------------------------------------ o veículo do pedido (RF47, 26/12)
+/**
+ * RF47 (26/12). O cliente corrige o veículo de um pedido fora da tabela, ou informa o de um pedido que
+ * chegou sem ele, e a cotação é refeita na hora. Da tela vêm só o número do pedido e os códigos da
+ * escolha na FIPE: o valor é buscado aqui, e o preço sai do motor. O banco confere de novo que o
+ * pedido é desta conta e ainda está nesse caso.
+ */
+export async function corrigirMeuVeiculo(numero: number, escolha: unknown): Promise<Retorno> {
+  const conta = await exigirConta();
+  if (!Number.isSafeInteger(numero) || numero < 1) return { erro: SEM_PEDIDO };
+  const campos: Record<string, unknown> = typeof escolha === "object" && escolha !== null ? { ...escolha } : {};
+  const codigos = regraDoVeiculoDaFipe.safeParse({ tipo: campos.tipo, marca: campos.marca, modelo: campos.modelo, ano: campos.ano });
+  if (!codigos.success) return { erro: "Escolha o tipo, a marca, o modelo e o ano do veículo." };
+
+  // O mesmo limite do envio da conversa: cada tentativa busca na FIPE e pode gerar uma cotação
+  const espera = await contarAcesso("formularios", ipDe(await headers()));
+  if (espera) return { erro: `Muitas tentativas seguidas. Espere ${Math.ceil(espera / 60)} min e tente de novo.` };
+
+  try {
+    const veiculo = await veiculoPelosCodigos(codigos.data);
+    if (!veiculo) return { erro: "A tabela FIPE não confirmou esse veículo agora. Confira a escolha e tente de novo em alguns instantes." };
+    const r = await corrigirVeiculoDoCliente({ conta: conta.id, numero, ...veiculo });
+    if (!r.mudou) return { erro: `Esse já é o veículo do pedido. Se os dados estão certos, fale com ${r.vendedor} pelo WhatsApp.` };
+    const cotacao = await cotarPeloSite(
+      { fontes: fontesDoServidor, gravador: gravadorDeCotacao, sortearToken: () => randomBytes(18).toString("base64url") },
+      { negociacao: r.negociacao, autor: r.autor, chave: randomUUID(), hoje: hojeEmSaoPaulo(), origem: "area" },
+    ).catch((e: unknown) => {
+      // O veículo já foi gravado: sem a cotação, o pedido fica em análise, e o vendedor cota pelo painel
+      console.error("Cotação depois da correção do veículo:", e instanceof Error ? e.message : e);
+      return null;
+    });
+    refresh();
+    const feito = r.corrigido ? "Veículo corrigido" : "Veículo informado";
+    if (cotacao?.status === "ok") return { ok: `${feito}, e a proposta saiu. Veja os planos e os preços no pedido.` };
+    if (cotacao?.status === "fora_da_tabela") {
+      return { ok: `${feito}, mas ele também não tem plano na nossa tabela de preços. ${r.vendedor} fala com você pelo WhatsApp.` };
+    }
+    return { ok: `${feito}. ${r.vendedor} confere e manda a proposta pelo WhatsApp.` };
+  } catch (e) {
+    if (e instanceof ErroDoBanco && e.codigo === "P0002") return { erro: SEM_PEDIDO };
+    // Mostrado na janela da correção: atualizar a página agora a fecharia sem dizer o motivo
+    if (e instanceof ErroDoBanco && e.codigo === "VC001") return { erro: "Este pedido já não pede a correção do veículo. Atualize a página para ver o próximo passo." };
+    console.error("Correção do veículo pela área do cliente:", e instanceof Error ? e.message : e);
+    return { erro: `O veículo não foi corrigido agora. ${FALE_COM_O_VENDEDOR}` };
   }
 }

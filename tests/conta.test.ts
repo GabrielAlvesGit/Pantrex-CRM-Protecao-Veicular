@@ -3,7 +3,10 @@ import {
   contaNaConversa, entrarNaArea, regraDaContaNova, regraDaNovaSenha, type Contas, type Entrada, type TipoDaConta,
 } from "@/application/conta";
 import {
+  contarVeiculo,
+  correcaoDoVeiculo,
   lerSenha,
+  lerVeiculoDoHistorico,
   pagamentosDoCliente,
   planosParaTrocar,
   proximaMensalidade,
@@ -273,6 +276,59 @@ describe("o veículo do pedido (RF47)", () => {
     expect(veiculoDoPedido(pedido())).toBe("Fiat Argo 1.0, 2022");
     expect(veiculoDoPedido(pedido({ ano_modelo: null }))).toBe("Fiat Argo 1.0");
     expect(veiculoDoPedido(pedido({ marca: null, modelo: null }))).toBeNull();
+  });
+
+  const fora = { token: "t", valida_ate: null, status: "fora_da_tabela" };
+  const semVeiculo = { tipo: null, marca: null, modelo: null, ano_modelo: null, cotacao: null };
+
+  it("corrigir o veículo: só fora da tabela, numa etapa aberta e antes de qualquer dinheiro (26/12)", () => {
+    expect(correcaoDoVeiculo(pedido({ cotacao: fora }))).toBe("corrigir");
+    // O Pix trocado por outro foi cancelado: não é dinheiro
+    expect(correcaoDoVeiculo(pedido({ cotacao: fora, cobrancas: [cobranca({ status: "cancelada" })] }))).toBe("corrigir");
+    // Com proposta, o veículo já cotou: o resto é com o consultor
+    expect(correcaoDoVeiculo(pedido())).toBeNull();
+    for (const status of ["pendente", "paga", "vencida", "estornada"] as const)
+      expect(correcaoDoVeiculo(pedido({ cotacao: fora, cobrancas: [cobranca({ status })] })), status).toBeNull();
+    expect(correcaoDoVeiculo(pedido({ cotacao: fora, assinatura: assinatura() }))).toBeNull();
+    expect(correcaoDoVeiculo(pedido({ cotacao: fora, etapa_tipo: "perdida" }))).toBeNull();
+    expect(correcaoDoVeiculo(pedido({ cotacao: fora, etapa_tipo: "ganha" }))).toBeNull();
+  });
+
+  it("informar o veículo: o pedido chegou sem ele e ainda não tem cotação (26/12)", () => {
+    expect(correcaoDoVeiculo(pedido(semVeiculo))).toBe("informar");
+    // Fora da tabela e sem o veículo (o consultor apagou): o cliente informa
+    expect(correcaoDoVeiculo(pedido({ ...semVeiculo, cotacao: fora }))).toBe("informar");
+    // Com o veículo e sem cotação, quem completa é o consultor
+    expect(correcaoDoVeiculo(pedido({ cotacao: null }))).toBeNull();
+    expect(correcaoDoVeiculo(pedido({ ...semVeiculo, etapa_tipo: "perdida" }))).toBeNull();
+    expect(correcaoDoVeiculo(pedido({ ...semVeiculo, cobrancas: [cobranca()] }))).toBeNull();
+  });
+
+  it("a correção só aparece onde o cartão fala dela: fora da tabela ou em análise", () => {
+    const cobrancas = [[], [cobranca({ status: "cancelada" })], [cobranca()], [cobranca({ status: "paga", paga_em: "2026-12-26T13:00:00Z" })]];
+    for (const etapa_tipo of ["aberta", "ganha", "perdida"] as const)
+      for (const cotacao of [null, fora, { token: "t", valida_ate: "2027-01-02", status: "ok" }])
+        for (const veiculo of [{}, semVeiculo])
+          for (const lista of cobrancas) {
+            const p = pedido({ ...veiculo, etapa_tipo, cotacao, cobrancas: lista });
+            if (correcaoDoVeiculo(p)) expect(["fora_da_tabela", "em_analise"]).toContain(situacaoDoPedido(p, HOJE).tipo);
+          }
+  });
+
+  it("o histórico do vendedor conta o que o cliente fez com o veículo (26/12)", () => {
+    const corrigido = JSON.stringify({
+      quem: "cliente", acao: "veiculo",
+      de: { marca: "ARROW", modelo: "2 Urban Cargo 85 7m³", ano_modelo: 2027 },
+      para: { marca: "Fiat", modelo: "Strada Freedom 1.3", ano_modelo: 2023 },
+    });
+    expect(contarVeiculo(lerVeiculoDoHistorico(corrigido)!)).toBe(
+      "O cliente corrigiu o veículo pela área do cliente: de ARROW 2 Urban Cargo 85 7m³, 2027 para Fiat Strada Freedom 1.3, 2023",
+    );
+    const informado = JSON.stringify({ quem: "cliente", acao: "veiculo", de: null, para: { marca: "Honda", modelo: "CG 160", ano_modelo: 2024 } });
+    expect(contarVeiculo(lerVeiculoDoHistorico(informado)!)).toBe("O cliente informou o veículo pela área do cliente: Honda CG 160, 2024");
+    // A edição pelo painel não tem detalhe, e um texto estranho não quebra o histórico
+    for (const outro of [null, "", "{", "[]", "null", '{"acao":"outra"}', '{"acao":"veiculo","quem":"cliente"}', '{"acao":"veiculo","quem":"cliente","para":"Fiat"}'])
+      expect(lerVeiculoDoHistorico(outro), String(outro)).toBeNull();
   });
 });
 

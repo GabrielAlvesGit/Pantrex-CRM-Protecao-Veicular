@@ -160,6 +160,55 @@ export function veiculoDoPedido(p: Pick<PedidoDoCliente, "marca" | "modelo" | "a
   return p.ano_modelo ? `${p.marca} ${p.modelo}, ${p.ano_modelo}` : `${p.marca} ${p.modelo}`;
 }
 
+/**
+ * RF47 (26/12). Se o cliente mexe no veículo pela área dele: corrige, quando a cotação saiu fora da
+ * tabela, ou informa, quando o pedido chegou sem veículo. Só numa etapa aberta e antes de qualquer
+ * dinheiro: sem mensalidade e só com cobranças canceladas. O banco confere de novo, com as mesmas
+ * regras (corrigir_veiculo_do_cliente).
+ */
+export function correcaoDoVeiculo(
+  pedido: Pick<PedidoDoCliente, "etapa_tipo" | "marca" | "cotacao" | "cobrancas" | "assinatura">,
+): "corrigir" | "informar" | null {
+  if (pedido.etapa_tipo !== "aberta" || pedido.assinatura || pedido.cobrancas.some((c) => c.status !== "cancelada")) return null;
+  // Com proposta, ou com o veículo esperando a cotação do consultor, o resto é com ele
+  if (pedido.cotacao?.status !== "fora_da_tabela" && (pedido.cotacao || pedido.marca)) return null;
+  return pedido.marca ? "corrigir" : "informar";
+}
+
+type VeiculoGravado = Pick<PedidoDoCliente, "marca" | "modelo" | "ano_modelo">;
+
+/** O que o banco grava no histórico quando o cliente mexe no veículo. "de" é null quando ele informou. */
+export interface VeiculoNoHistorico {
+  quem: "cliente";
+  acao: "veiculo";
+  de: VeiculoGravado | null;
+  para: VeiculoGravado;
+}
+
+const ehVeiculo = (v: unknown): v is VeiculoGravado =>
+  typeof v === "object" && v !== null && typeof (v as VeiculoGravado).marca === "string" && typeof (v as VeiculoGravado).modelo === "string";
+
+/** Lê o detalhe do evento "editada". Null: foi a edição pelo painel, que não tem detalhe, ou outra coisa. */
+export function lerVeiculoDoHistorico(detalhe: string | null): VeiculoNoHistorico | null {
+  if (!detalhe) return null;
+  try {
+    const lido: unknown = JSON.parse(detalhe);
+    if (typeof lido !== "object" || lido === null) return null;
+    const v = lido as VeiculoNoHistorico;
+    if (v.quem !== "cliente" || v.acao !== "veiculo" || !ehVeiculo(v.para) || (v.de !== null && !ehVeiculo(v.de))) return null;
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+/** A frase do histórico do vendedor */
+export function contarVeiculo(v: VeiculoNoHistorico): string {
+  const para = veiculoDoPedido(v.para);
+  const de = v.de && veiculoDoPedido(v.de);
+  return de ? `O cliente corrigiu o veículo pela área do cliente: de ${de} para ${para}` : `O cliente informou o veículo pela área do cliente: ${para}`;
+}
+
 // ------------------------------------------------------------------ a página do pedido (RF48 a RF50)
 /**
  * O histórico de pagamentos que o cliente vê, do vencimento mais novo ao mais antigo. Da adesão,

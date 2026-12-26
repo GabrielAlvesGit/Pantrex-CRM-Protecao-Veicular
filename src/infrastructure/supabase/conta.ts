@@ -3,8 +3,10 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Contas, TipoDaConta } from "@/application/conta";
 import type { PedidoDoCliente } from "@/domain/conta";
-import type { Cotacao } from "@/domain/negociacao";
+import type { Cotacao, Negociacao } from "@/domain/negociacao";
+import type { VeiculoAchado } from "@/infrastructure/fipe";
 import { clienteDaConta, clienteSecreto } from "./clientes";
+import { dados } from "./repositorios";
 
 export interface Conta {
   id: string;
@@ -181,4 +183,26 @@ export async function pedidoDaConta(contaId: string, numero: number): Promise<{ 
     .maybeSingle<Cotacao>();
   if (cotacao.error) throw new Error(`cotação do pedido: ${cotacao.error.message}`);
   return { ...pedido.data, cotacao: cotacao.data };
+}
+
+/** RF47 (26/12). O pedido depois da correção do veículo, com o que o servidor precisa para cotar em seguida */
+export type VeiculoNoPedido =
+  | { mudou: false; vendedor: string }
+  | {
+      mudou: true;
+      /** O pedido tinha veículo: o cliente corrigiu. Sem ele, informou */
+      corrigido: boolean;
+      vendedor: string;
+      /** Só para o servidor cotar: nunca vai para a tela */
+      negociacao: Negociacao;
+      autor: { id: string; nome: string; whatsapp: string; base_id: string };
+    };
+
+/**
+ * RF47 (26/12). Troca o veículo de um pedido da conta pela função do banco, que confere tudo de novo
+ * com o pedido travado. VC001: o pedido já não está fora da tabela nem sem veículo. P0002: o pedido não
+ * é desta conta. O mesmo veículo, com o mesmo valor, não grava nada (mudou: false).
+ */
+export async function corrigirVeiculoDoCliente(p: { conta: string; numero: number } & VeiculoAchado): Promise<VeiculoNoPedido> {
+  return dados(await clienteSecreto().rpc("corrigir_veiculo_do_cliente", { p }));
 }
