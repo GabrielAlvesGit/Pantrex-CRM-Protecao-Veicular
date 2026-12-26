@@ -172,7 +172,7 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
           ) : (
             <section aria-labelledby="titulo-planos">
               <h2 id="titulo-planos" className="text-3xl font-bold">Os planos para o seu veículo</h2>
-              <p className="mt-2 max-w-xl text-grafite">Compare e conte ao {primeiroNome} qual combina mais com você.</p>
+              <p className="mt-2 max-w-xl text-grafite">Compare e conte para {primeiroNome} qual combina mais com você.</p>
             </section>
           )}
 
