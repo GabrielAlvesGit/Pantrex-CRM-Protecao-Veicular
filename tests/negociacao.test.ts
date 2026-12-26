@@ -33,4 +33,12 @@ describe("o cadastro da negociação no painel (RF03 e RF51)", () => {
     const lido = regraDaNegociacao.parse(FORMULARIO);
     expect(lido).toMatchObject({ placa: null, ano_modelo: null, tipo: null, marca: null, modelo: null, valor_fipe_centavos: null, uf: null });
   });
+
+  it("na edição, o formulário não tem a pipeline nem a etapa, e os dados do cliente salvam", () => {
+    // A etapa só se escolhe ao criar: depois, ela muda pelo Mover, e a tela de edição nem mostra os campos
+    const naEdicao = Object.fromEntries(Object.entries(FORMULARIO).filter(([campo]) => campo !== "pipeline_id" && campo !== "etapa_id"));
+    const lido = regraDaNegociacao.safeParse({ ...naEdicao, id: "6f1d3c2a-9b7e-4c1d-8a2f-3e5b7c9d1a20", cliente_nome: "Ana Souza Lima" });
+    expect(lido.error?.issues).toBeUndefined();
+    expect(lido.data).toMatchObject({ id: "6f1d3c2a-9b7e-4c1d-8a2f-3e5b7c9d1a20", pipeline_id: null, etapa_id: null, cliente_nome: "Ana Souza Lima" });
+  });
 });

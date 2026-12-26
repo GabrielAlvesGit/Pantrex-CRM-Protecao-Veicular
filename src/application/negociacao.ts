@@ -7,6 +7,8 @@ const vazioViraNulo = (v: string) => v || null;
 const anoMaximo = () => new Date().getFullYear() + 1;
 
 const uuidOuNulo = texto.transform(vazioViraNulo).pipe(z.uuid().nullable());
+/** A pipeline e a etapa só estão no formulário da criação: na edição, nem chegam */
+const uuidSoNaCriacao = texto.optional().transform((v) => v || null).pipe(z.uuid().nullable());
 
 /**
  * RF03 e RF33. Placa e ano são opcionais: no primeiro contato, o vendedor pode ainda não ter. O veículo
@@ -18,8 +20,8 @@ export const regraDaNegociacao = z
   .object({
     id: uuidOuNulo,
     // Só na criação: depois, a etapa muda pelo "Mover"
-    pipeline_id: uuidOuNulo,
-    etapa_id: uuidOuNulo,
+    pipeline_id: uuidSoNaCriacao,
+    etapa_id: uuidSoNaCriacao,
     cliente_nome: texto.min(2, "Digite o nome do cliente.").max(120, "Use até 120 letras."),
     cliente_celular: texto.transform(limparCelular).refine((n) => /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(n), "Digite o celular com DDD, como (11) 91234-5678."),
     cliente_email: texto.min(1, "Digite o e-mail do cliente: é o login dele na área do cliente.").pipe(z.email("Confira o e-mail: falta alguma parte.")),
