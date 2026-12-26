@@ -143,6 +143,7 @@ const SEM_TROCA: Record<SemTroca, string> = {
   antiga: "Chegou uma proposta mais nova. Atualize a página e escolha de novo.",
   vencida: "A proposta mais recente venceu. Peça uma nova ao seu vendedor para trocar de plano.",
   vencida_na_troca: VENCIDA_NA_TROCA,
+  em_atraso: "Há uma mensalidade vencida neste pedido. Pague essa mensalidade primeiro: com ela paga, dá para trocar de plano aqui.",
   ocupada: OCUPADA,
 };
 

@@ -1,9 +1,12 @@
 import {
   DETALHE_DO_CANCELAMENTO,
+  mensalidadeVencida,
   motivosDoCancelamento,
   primeiraCobranca,
   reembolsoSeCancelar,
+  vencidaNaTroca,
   type Assinatura,
+  type Cobranca,
   type MotivoDoCancelamento,
   type PagamentoDaVenda,
   type QuemCancelou,
@@ -19,6 +22,8 @@ export interface BancoDaProtecao extends ReservaNoAsaas {
   assinaturaDaVenda(negociacao: string): Promise<Assinatura | null>;
   /** O pagamento que fechou a venda (a primeira cobrança paga, ou já devolvida), para o reembolso em até 7 dias */
   pagamentoDaVenda(negociacao: string): Promise<PagamentoDaVenda | null>;
+  /** RF50. As mensalidades vencidas da venda: a troca confere antes de mudar o valor no Asaas */
+  mensalidadesVencidas(negociacao: string): Promise<Pick<Cobranca, "tipo" | "status" | "valor_centavos" | "plano_nome" | "vencimento">[]>;
   cancelarProtecao(p: {
     negociacao_id: string;
     reserva: string;
@@ -31,7 +36,8 @@ export interface BancoDaProtecao extends ReservaNoAsaas {
   }): Promise<{ vale_ate: string } | "ja_cancelada" | "sem_assinatura">;
   /**
    * pedida: vale quando a primeira mensalidade no valor novo for paga. desfeita: era o plano de
-   * hoje, e a troca pedida saiu. igual: nada a mudar.
+   * hoje, e a troca pedida saiu. igual: nada a mudar. em_atraso: há outra mensalidade vencida, e a
+   * troca nova espera o pagamento dela.
    */
   trocarPlano(p: {
     negociacao_id: string;
@@ -42,7 +48,7 @@ export interface BancoDaProtecao extends ReservaNoAsaas {
     valor_centavos: number;
     quem: QuemCancelou;
     autor: string | null;
-  }): Promise<"pedida" | "desfeita" | "igual" | "antiga" | "cancelada" | "sem_assinatura" | "vencida_na_troca">;
+  }): Promise<"pedida" | "desfeita" | "igual" | "antiga" | "cancelada" | "sem_assinatura" | "vencida_na_troca" | "em_atraso">;
   /**
    * sem_troca: não havia troca pedida, ou ela já vale (a mensalidade nova foi paga no meio).
    * vencida_na_troca: há mensalidade vencida no valor da troca pedida; pagá-la põe o plano novo em vigor.
@@ -137,8 +143,9 @@ export async function cancelarProtecao(
 /**
  * vencida: a proposta mais recente venceu. vencida_na_troca: há mensalidade vencida no valor da
  * troca pedida, e a troca não muda nem sai até ela ser paga (o Asaas pode não mudar o valor dela).
+ * em_atraso: há outra mensalidade vencida, e a troca nova espera o pagamento dela.
  */
-export type SemTroca = "sem_assinatura" | "cancelada" | "sem_plano" | "antiga" | "vencida" | "vencida_na_troca" | "ocupada";
+export type SemTroca = "sem_assinatura" | "cancelada" | "sem_plano" | "antiga" | "vencida" | "vencida_na_troca" | "em_atraso" | "ocupada";
 
 /** pedida: vale quando a primeira mensalidade no valor novo for paga. desfeita: voltou ao plano de hoje */
 export type Troca =
@@ -184,6 +191,12 @@ export async function trocarPlano(
     const ehAPedida = troca !== null && a.troca_plano === novo.plano && troca === novo.mensalidade_centavos;
     const ehADeHoje = a.plano === novo.plano && a.valor_centavos === novo.mensalidade_centavos;
     if (ehAPedida || (ehADeHoje && troca === null)) return { situacao: "igual" };
+    // A vencida no valor da troca pedida trava a troca, e outra vencida faz a troca nova esperar o
+    // pagamento dela. Conferido antes de mudar o Asaas, que pode mudar o valor da vencida junto com
+    // as pendentes. Desistir da troca pedida continua valendo. O banco confere de novo (PX006 e PX007)
+    const vencidas = await deps.banco.mensalidadesVencidas(negociacao.id);
+    if (vencidaNaTroca(a, vencidas)) return erro("vencida_na_troca");
+    if (!ehADeHoje && mensalidadeVencida(vencidas)) return erro("em_atraso");
 
     // O valor que está no Asaas agora: o da troca pedida, se houver, ou o do plano de hoje
     const noAsaas = troca !== null ? { valor: troca, plano: a.troca_plano_nome ?? a.plano_nome } : { valor: a.valor_centavos, plano: a.plano_nome };
@@ -209,7 +222,7 @@ export async function trocarPlano(
     if (r === "pedida" || r === "desfeita") return { situacao: r, plano_nome: novo.plano_nome, valor_centavos: novo.mensalidade_centavos };
     // O valor no Asaas já é o que o banco tem
     if (r === "igual") return { situacao: "igual" };
-    // A proteção foi cancelada, chegou uma cotação mais nova ou há mensalidade vencida no valor da troca pedida
+    // A proteção foi cancelada, chegou uma cotação mais nova ou uma mensalidade venceu no meio
     await voltar();
     return erro(r);
   });
@@ -237,6 +250,8 @@ export async function desfazerTroca(
     if (a.cancelada_em) return erro("cancelada");
     const troca = a.troca_valor_centavos;
     if (troca === null) return erro("sem_troca");
+    // Com a vencida no valor da troca pedida, a troca não sai, e o Asaas nem muda. O banco confere de novo (PX006)
+    if (vencidaNaTroca(a, await deps.banco.mensalidadesVencidas(negociacao.id))) return erro("vencida_na_troca");
 
     const voltar = () =>
       insistir("voltar o valor da troca pedida no Asaas", () =>

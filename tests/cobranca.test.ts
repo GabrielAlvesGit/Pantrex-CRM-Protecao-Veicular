@@ -20,6 +20,7 @@ import {
   reembolsoSeCancelar,
   seloDoPagamento,
   ultimoDiaDoArrependimento,
+  mensalidadeVencida,
   valeAteSeCancelar,
   vencidaNaTroca,
   vencimentoDoPix,
@@ -458,6 +459,19 @@ describe("o cancelamento (RF49)", () => {
     // Mesmo valor de outro plano não é a troca pedida
     expect(vencidaNaTroca(troca, [{ ...vencida, plano_nome: "Completo" }])).toBeNull();
     expect(vencidaNaTroca(troca, [{ ...vencida, tipo: "primeira" as const }])).toBeNull();
+  });
+
+  it("com uma mensalidade vencida, a troca nova espera: vale a mais antiga, e só mensalidade vencida conta (RF50)", () => {
+    const vencida = (vencimento: string, extra: Partial<{ tipo: "primeira" | "mensalidade"; status: "vencida" | "paga" | "pendente" }> = {}) => ({
+      tipo: "mensalidade" as const,
+      status: "vencida" as const,
+      vencimento,
+      ...extra,
+    });
+    expect(mensalidadeVencida([vencida("2027-02-25"), vencida("2027-01-25")])?.vencimento).toBe("2027-01-25");
+    expect(mensalidadeVencida([vencida("2027-01-25", { status: "paga" }), vencida("2027-02-25", { status: "pendente" })])).toBeNull();
+    expect(mensalidadeVencida([vencida("2026-12-27", { tipo: "primeira" })])).toBeNull();
+    expect(mensalidadeVencida([])).toBeNull();
   });
 
   it("o prazo de 7 dias conta no calendário de São Paulo, com o 7º dia dentro", () => {

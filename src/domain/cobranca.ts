@@ -210,6 +210,17 @@ export function vencidaNaTroca<T extends Pick<Cobranca, "tipo" | "status" | "val
   );
 }
 
+/**
+ * RF50. A mensalidade vencida mais antiga. Com ela em aberto, a troca nova espera o pagamento dela:
+ * o Asaas pode mudar o valor da vencida junto com as pendentes, e o cliente pagaria um mês do plano
+ * de hoje pelo preço do outro. Desistir da troca pedida continua valendo. A mesma regra do banco
+ * (trocar_plano, PX007).
+ */
+export function mensalidadeVencida<T extends Pick<Cobranca, "tipo" | "status" | "vencimento">>(cobrancas: T[]): T | null {
+  const vencidas = cobrancas.filter((c) => c.tipo === "mensalidade" && c.status === "vencida");
+  return vencidas.sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0] ?? null;
+}
+
 /** Cancelada em até 7 dias do primeiro pagamento, a proteção acaba no dia e o pagamento volta inteiro */
 export const DIAS_DE_ARREPENDIMENTO = 7;
 

@@ -8,7 +8,14 @@ import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
 import { Toasts } from "@/components/ui/toast";
-import { contestacaoEncurta, DIAS_DE_ARREPENDIMENTO, noMeioDaFrase, vencidaNaTroca, type SituacaoDaCobranca } from "@/domain/cobranca";
+import {
+  contestacaoEncurta,
+  DIAS_DE_ARREPENDIMENTO,
+  mensalidadeVencida,
+  noMeioDaFrase,
+  vencidaNaTroca,
+  type SituacaoDaCobranca,
+} from "@/domain/cobranca";
 import {
   pagamentosDoCliente,
   planosParaTrocar,
@@ -209,6 +216,8 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
   const comValorNovo = pedida && proxima?.valor_centavos === pedida.valor_centavos ? proxima : null;
   // A vencida já tem o valor do plano pedido: pagá-la põe esse plano em vigor, e até lá a troca não muda nem sai
   const travada = vencidaNaTroca(a, pedido.cobrancas);
+  // Com outra mensalidade vencida, a troca nova espera o pagamento dela. Desistir da troca pedida, não
+  const atrasada = travada ? null : mensalidadeVencida(pedido.cobrancas);
 
   return (
     <>
@@ -271,11 +280,17 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
         </Aviso>
       )}
 
-      {!daParaTrocar && !pedida && (
+      {atrasada && (
+        <p className="dinheiro text-grafite">
+          A mensalidade de {reais(atrasada.valor_centavos)}, vencida em {dataBr(atrasada.vencimento)}, está em aberto. Com ela paga, dá para trocar de
+          plano aqui.
+        </p>
+      )}
+      {!daParaTrocar && !pedida && !atrasada && (
         <p className="text-grafite">Para trocar de plano, peça uma proposta nova a {pedido.vendedor}. Com ela, a troca é feita aqui, sem adesão de novo.</p>
       )}
       <div className="flex flex-col gap-3 border-t border-linha pt-4 sm:flex-row sm:flex-wrap">
-        {travada ? null : daParaTrocar ? (
+        {travada || atrasada ? null : daParaTrocar ? (
           <TrocarDePlano
             opcoes={opcoes}
             acao={trocarMeuPlano.bind(null, pedido.numero)}

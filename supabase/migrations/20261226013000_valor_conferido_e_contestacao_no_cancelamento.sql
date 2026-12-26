@@ -4,6 +4,9 @@
 --   e o esperado, para a equipe conferir. Ela não troca o plano nem resolve o caso de inadimplência.
 -- * Com uma mensalidade vencida no valor da troca pedida, a troca não muda nem sai: pagar essa
 --   mensalidade põe o plano novo em vigor (PX006).
+-- * Com outra mensalidade vencida, a troca nova espera o pagamento dela (PX007): o Asaas pode mudar o
+--   valor da vencida junto com as pendentes, e o cliente pagaria um mês do plano de hoje pelo preço do
+--   outro. E só a mensalidade da própria troca, no valor e no plano novos, põe o plano novo em vigor.
 -- * O pagamento contestado no cartão não conta para até quando a proteção cancelada vale. Se o banco
 --   do cartão der razão à Pantrex, a proteção cancelada volta a valer até o fim do que ele cobre.
 -- * Depois do cancelamento, o pagamento contestado no cartão ou devolvido encurta a proteção até o
@@ -134,12 +137,14 @@ begin
         end;
       end if;
       if c.tipo = 'mensalidade' then
-        -- RF50: a troca pedida vale quando a primeira mensalidade no valor novo é paga. Fora dela, o
+        -- RF50: a troca pedida vale quando a mensalidade dela, no valor e no plano novos, é paga nesse
+        -- valor. Outra mensalidade paga no valor da troca não põe o plano novo em vigor. Fora dela, o
         -- valor pago diferente do esperado (um pagamento que cruzou com a troca, por exemplo) fica com
         -- os dois valores, para a equipe conferir
         valor_pago := coalesce(round((pg->>'value')::numeric * 100)::bigint, c.valor_centavos);
         select * into a from public.assinaturas where negociacao_id = c.negociacao_id for update;
-        troca_vale := coalesce(a.troca_valor_centavos = valor_pago and a.cancelada_em is null, false);
+        troca_vale := coalesce(a.cancelada_em is null and a.troca_valor_centavos = valor_pago
+          and c.valor_centavos = a.troca_valor_centavos and c.plano_nome is not distinct from a.troca_plano_nome, false);
         if not troca_vale and valor_pago <> c.valor_centavos then esperado := c.valor_centavos; end if;
       end if;
       forma_paga := case pg->>'billingType' when 'CREDIT_CARD' then 'cartao' when 'PIX' then 'pix' else c.forma end;
@@ -333,7 +338,8 @@ begin
   end if;
 end $$;
 
--- Iguais às anteriores, com a trava da mensalidade vencida no valor da troca pedida (PX006)
+-- Iguais às anteriores, com a trava da mensalidade vencida no valor da troca pedida (PX006). A troca
+-- nova também espera outra mensalidade vencida ser paga (PX007); desistir da troca pedida, não
 create or replace function public.trocar_plano(p jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -363,6 +369,11 @@ begin
     return jsonb_build_object('resultado', 'igual', 'mudadas', 0);
   end if;
   perform privado.sem_vencida_na_troca(a);
+  -- Com outra mensalidade vencida, a troca nova espera o pagamento dela: o Asaas pode mudar o valor da
+  -- vencida junto com as pendentes, e o cliente pagaria um mês do plano de hoje pelo preço do outro
+  if exists (select from public.cobrancas where negociacao_id = n and tipo = 'mensalidade' and status = 'vencida') then
+    raise exception 'há mensalidade vencida: a troca nova espera o pagamento dela' using errcode = 'PX007';
+  end if;
 
   update public.assinaturas set troca_plano = p->>'plano', troca_plano_nome = p->>'plano_nome', troca_valor_centavos = valor,
       troca_cotacao_id = cotacao, troca_pedida_em = now(), troca_quem = quem, troca_autor = autor, atualizada_em = now()

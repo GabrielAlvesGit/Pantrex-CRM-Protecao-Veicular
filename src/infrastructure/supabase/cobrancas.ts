@@ -127,6 +127,23 @@ export const bancoDaProtecao: BancoDaProtecao = {
     return pagamentoQueFechou(pagos ?? []);
   },
 
+  async mensalidadesVencidas(negociacao) {
+    if (!UUID.test(negociacao)) return [];
+    const vencidas = dados(
+      await clienteSecreto()
+        .from("cobrancas")
+        .select("tipo, status, valor_centavos, plano_nome, vencimento")
+        .eq("negociacao_id", negociacao)
+        .eq("tipo", "mensalidade")
+        .eq("status", "vencida")
+        .order("vencimento", { ascending: true })
+        // Vencidas da mesma venda são poucas: o limite só protege a leitura
+        .limit(50)
+        .returns<Pick<Cobranca, "tipo" | "status" | "valor_centavos" | "plano_nome" | "vencimento">[]>(),
+    );
+    return vencidas ?? [];
+  },
+
   async cancelarProtecao(p) {
     const { data, error } = await clienteSecreto().rpc("cancelar_protecao", { p });
     if (error?.code === "PX004") return "ja_cancelada";
@@ -139,6 +156,7 @@ export const bancoDaProtecao: BancoDaProtecao = {
     const { data, error } = await clienteSecreto().rpc("trocar_plano", { p });
     if (error?.code === "PX002") return "antiga";
     if (error?.code === "PX006") return "vencida_na_troca";
+    if (error?.code === "PX007") return "em_atraso";
     if (error?.code === "PX004") return "cancelada";
     if (error?.code === "P0002") return "sem_assinatura";
     if (error) throw new ErroDoBanco(error.code ?? "", error.message);
