@@ -10,8 +10,8 @@ import { abrirComoEquipe } from "../../atendimentos/acoes";
 
 /**
  * RF46. As conversas deste pedido com o cliente, e a mensagem nova pela negociação. Sem área do
- * cliente, não há por onde ele ler: a seção explica como ele cria o acesso. RF51: sem o e-mail
- * anotado, quem tiver o link da proposta cria a área primeiro; com ele, só o cliente.
+ * cliente, não há por onde ele ler: a seção explica como ele cria o acesso. RF51: pela proposta, a
+ * área só nasce com o e-mail anotado no pedido, e só com esse e-mail.
  */
 export function AtendimentosDaNegociacao({ negociacao, cliente, temConta, temEmail, lista }: {
   negociacao: string;
@@ -39,7 +39,8 @@ export function AtendimentosDaNegociacao({ negociacao, cliente, temConta, temEma
         </p>
         {!temConta && !temEmail && (
           <p className="mt-2 text-sm text-grafite">
-            Anote o e-mail de {primeiro} em Editar dados: assim, só ele cria a área pela proposta, mesmo que o link seja repassado.
+            Anote o e-mail de {primeiro} em Editar dados: sem ele, a proposta não cria a área do cliente, e {primeiro} só paga
+            pelo Pix que você gerar aqui.
           </p>
         )}
       </div>

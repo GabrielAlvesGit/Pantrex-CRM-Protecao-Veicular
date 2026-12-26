@@ -114,6 +114,8 @@ const NA_AREA: Record<Extract<AreaPelaProposta, { situacao: "erro" }>["motivo"],
   senha_fraca: { erro: "Essa senha é fácil de adivinhar. Misture letras e números.", campo: "senha" },
   muitas_tentativas: { erro: "Muitas tentativas seguidas. Espere alguns minutos e tente de novo." },
   outro_email: { erro: "Use o e-mail que você passou ao seu consultor. Se ele mudou, avise o consultor: ele corrige no pedido.", campo: "email" },
+  // A página estava velha: volta do servidor explicando que falta o e-mail no pedido
+  sem_email: { erro: "O seu e-mail ainda não está no pedido. Peça ao seu consultor para anotar e abra este link de novo.", recarregar: true },
   outra_conta: { erro: "Este pedido já está na área do cliente de outro e-mail. Entre com ele para seguir.", recarregar: true },
   ja_tem_area: { erro: "Este pedido ganhou área do cliente agora há pouco. A página foi atualizada.", recarregar: true },
 };

@@ -133,7 +133,8 @@ describe("entrar na área do cliente (RF47)", () => {
 });
 
 describe("a área do cliente pela proposta (RF51)", () => {
-  const PEDIDO: PedidoDaProposta = { conta_id: null, cliente_email: null, cliente_nome: "Ana Souza", cliente_celular: "11988887777" };
+  // O consultor anotou o e-mail: sem ele, a proposta não cria o acesso
+  const PEDIDO: PedidoDaProposta = { conta_id: null, cliente_email: "ana@cliente.com", cliente_nome: "Ana Souza", cliente_celular: "11988887777" };
   const SENHA = { email: "ana@cliente.com", senha: "cachorro7" };
 
   /** O banco de mentira: anota cada ligação e responde o que o teste pedir */
@@ -148,10 +149,23 @@ describe("a área do cliente pela proposta (RF51)", () => {
     expect(regraDaAreaNova.safeParse({ email: "ana", senha: "cachorro7" }).success).toBe(false);
   });
 
-  it("sem e-mail anotado: cria a conta com o nome e o celular do pedido, entra e liga o pedido", async () => {
+  it("com o e-mail anotado: cria a conta com o nome e o celular do pedido, entra e liga o pedido", async () => {
     const { portas: p, chamadas } = portas(null);
     expect(await areaComSenha(p, PEDIDO, { ...SENHA, modo: "criar" })).toEqual({ situacao: "pronta", criada: true });
     expect(chamadas).toEqual(["tipo ana@cliente.com", "criar ana@cliente.com Ana Souza", "entrar ana@cliente.com", "ligar ana@cliente.com"]);
+  });
+
+  it("sem e-mail anotado, ninguém fica com o pedido pelo link: nem com senha nova, nem com a conta logada", async () => {
+    // O link circula: quem o usasse primeiro ficaria com o pedido de outra pessoa (revisão de segurança, 26/12)
+    const semEmail = { ...PEDIDO, cliente_email: null };
+    for (const modo of ["criar", "entrar"] as const) {
+      const { portas: p, chamadas } = portas(null);
+      expect(await areaComSenha(p, semEmail, { ...SENHA, modo })).toEqual({ situacao: "erro", motivo: "sem_email" });
+      expect(chamadas).toEqual([]);
+    }
+    const logada = portas(null);
+    expect(await areaComContaLogada(logada.portas, semEmail, { id: "conta-1", email: "ana@cliente.com" })).toEqual({ situacao: "erro", motivo: "sem_email" });
+    expect(logada.chamadas).toEqual([]);
   });
 
   it("com o e-mail anotado pelo consultor: só ele liga, e a diferença é barrada antes de criar a conta", async () => {
@@ -192,7 +206,7 @@ describe("a área do cliente pela proposta (RF51)", () => {
   });
 
   it("o banco confere de novo com o pedido travado: a recusa dele chega como motivo", async () => {
-    for (const ligacao of ["outra_conta", "outro_email"] as const)
+    for (const ligacao of ["outra_conta", "outro_email", "sem_email"] as const)
       expect(await areaComSenha(portas(null, { ligacao }).portas, PEDIDO, { ...SENHA, modo: "criar" })).toEqual({ situacao: "erro", motivo: ligacao });
   });
 
@@ -202,11 +216,12 @@ describe("a área do cliente pela proposta (RF51)", () => {
     expect(await areaComContaLogada(livre.portas, PEDIDO, conta)).toEqual({ situacao: "pronta", criada: false });
     expect(livre.chamadas).toEqual(["ligar ana@cliente.com"]);
 
-    // Já está nesta conta: pronto, sem gravar nada. Em outra, ou de outro e-mail: barrado sem ligar
+    // Já está nesta conta: pronto, sem gravar nada. Em outra, de outro e-mail ou sem e-mail: barrado sem ligar
     const casos: [PedidoDaProposta, unknown][] = [
       [{ ...PEDIDO, conta_id: "conta-1" }, { situacao: "pronta", criada: false }],
       [{ ...PEDIDO, conta_id: "conta-2" }, { situacao: "erro", motivo: "outra_conta" }],
       [{ ...PEDIDO, cliente_email: "bia@cliente.com" }, { situacao: "erro", motivo: "outro_email" }],
+      [{ ...PEDIDO, cliente_email: null }, { situacao: "erro", motivo: "sem_email" }],
     ];
     for (const [pedido, esperado] of casos) {
       const { portas: p, chamadas } = portas(null);

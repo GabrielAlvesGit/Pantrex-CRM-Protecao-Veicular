@@ -8,7 +8,7 @@ import { Icone } from "@/components/ui/icone";
 import { lerCpf, type FormaDePagamento, type PrimeiraCobranca } from "@/domain/cobranca";
 import { reais } from "@/lib/formato";
 import { quererPlano, type PedidoDeCobranca } from "./acoes";
-import { PassoDaArea, type Area } from "./area";
+import { PassoDaArea, SemEmailNoPedido, type Area } from "./area";
 
 /** 123.456.789-01, enquanto a pessoa digita */
 function comMascara(texto: string) {
@@ -123,24 +123,40 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, trocaDe, area
 
       {area !== "tem" && !ligada ? (
         <div className="space-y-4 border-t border-linha pt-5">
-          <div>
-            <h4 className="text-lg font-bold">Primeiro, o seu acesso à área do cliente</h4>
-            <p className="mt-1 text-grafite">
-              É nela que ficam o comprovante, as próximas mensalidades e as conversas com {consultor}. Depois, você escolhe o Pix ou o cartão.
-            </p>
-          </div>
-          {erro && <p role="alert" className="font-medium text-perigo">{erro.texto}</p>}
-          <PassoDaArea
-            token={token}
-            area={area}
-            rotulos={{ criar: "Criar o acesso e seguir", entrar: "Entrar e seguir" }}
-            aoEntrar={() => {
-              setErro(null);
-              setLigada(true);
-              router.refresh();
-            }}
-            aoCancelar={fechar}
-          />
+          {area === "sem_email" ? (
+            // RF51: sem o e-mail anotado no pedido, a proposta não cria o acesso
+            <div>
+              <h4 className="text-lg font-bold">Primeiro, o seu acesso à área do cliente</h4>
+              <div className="mt-1">
+                <SemEmailNoPedido
+                  consultor={consultor}
+                  contexto={`É nela que ficam o comprovante, as próximas mensalidades e as conversas com ${consultor}.`}
+                  aoFechar={fechar}
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <div>
+                <h4 className="text-lg font-bold">Primeiro, o seu acesso à área do cliente</h4>
+                <p className="mt-1 text-grafite">
+                  É nela que ficam o comprovante, as próximas mensalidades e as conversas com {consultor}. Depois, você escolhe o Pix ou o cartão.
+                </p>
+              </div>
+              {erro && <p role="alert" className="font-medium text-perigo">{erro.texto}</p>}
+              <PassoDaArea
+                token={token}
+                area={area}
+                rotulos={{ criar: "Criar o acesso e seguir", entrar: "Entrar e seguir" }}
+                aoEntrar={() => {
+                  setErro(null);
+                  setLigada(true);
+                  router.refresh();
+                }}
+                aoCancelar={fechar}
+              />
+            </>
+          )}
         </div>
       ) : (
         <form

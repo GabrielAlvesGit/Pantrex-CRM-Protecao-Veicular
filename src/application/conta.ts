@@ -108,20 +108,28 @@ export interface PedidoDaProposta {
   cliente_celular: string;
 }
 
-/** O que o banco responde ao ligar a conta ao pedido: o pedido já é de outra conta, ou de outro e-mail */
-export type Ligacao = "ligada" | "outra_conta" | "outro_email";
+/**
+ * Ligar a conta ao pedido: ligada, ou recusada porque o pedido já é de outra conta, é de outro e-mail
+ * ou não tem e-mail anotado
+ */
+export type Ligacao = "ligada" | "outra_conta" | "outro_email" | "sem_email";
 
 export type AreaPelaProposta =
   | { situacao: "pronta"; criada: boolean }
   /** O e-mail já tem conta, e a senha digitada não é a dela: a proposta pede a senha */
   | { situacao: "pede_senha" }
-  | { situacao: "erro"; motivo: "senha_errada" | "senha_fraca" | "muitas_tentativas" | "outra_conta" | "outro_email" | "ja_tem_area" };
+  | { situacao: "erro"; motivo: "senha_errada" | "senha_fraca" | "muitas_tentativas" | Exclude<Ligacao, "ligada"> | "ja_tem_area" };
 
 type PortasDaArea = { contas: Contas; ligar: (email: string) => Promise<Ligacao> };
 
-/** Sem e-mail anotado, qualquer conta serve; com ele, só a do mesmo e-mail */
-const emailServe = (pedido: PedidoDaProposta, email: string) =>
-  !pedido.cliente_email || pedido.cliente_email.trim().toLowerCase() === email.trim().toLowerCase();
+/**
+ * Só o e-mail que o consultor anotou liga a conta. Sem e-mail anotado, ninguém liga pelo link: ele
+ * circula, e quem o usasse primeiro ficaria com o pedido de outra pessoa (revisão de segurança, 26/12)
+ */
+function barrarEmail(pedido: PedidoDaProposta, email: string): "sem_email" | "outro_email" | null {
+  if (!pedido.cliente_email) return "sem_email";
+  return pedido.cliente_email.trim().toLowerCase() === email.trim().toLowerCase() ? null : "outro_email";
+}
 
 type Ligada = { situacao: "pronta"; criada: boolean } | { situacao: "erro"; motivo: Exclude<Ligacao, "ligada"> };
 
@@ -133,10 +141,10 @@ const ligar = async (portas: PortasDaArea, email: string, criada: boolean): Prom
 /**
  * RF51. O lead que o consultor cadastrou cria a área do cliente na proposta, antes de pagar: com o
  * e-mail e uma senha nova, ou entrando na conta que o e-mail já tem, pelas regras da conversa
- * (contaNaConversa). A conta nova leva o nome e o celular do pedido. Se o consultor anotou o e-mail,
- * só esse e-mail liga a conta: o link da proposta circula, e quem o recebeu repassado não fica com o
- * pedido de outra pessoa. A conferência vem antes de criar a conta, para não sobrar conta sem pedido,
- * e o banco confere tudo de novo com o pedido travado.
+ * (contaNaConversa). A conta nova leva o nome e o celular do pedido. Só o e-mail que o consultor
+ * anotou liga a conta, e sem e-mail anotado a proposta não cria o acesso: o link circula, e quem o
+ * recebeu repassado não fica com o pedido de outra pessoa. A conferência vem antes de criar a conta,
+ * para não sobrar conta sem pedido, e o banco confere tudo de novo com o pedido travado.
  */
 export async function areaComSenha(
   portas: PortasDaArea,
@@ -145,7 +153,8 @@ export async function areaComSenha(
 ): Promise<AreaPelaProposta> {
   // A página estava aberta havia tempo: o pedido ganhou área enquanto isso
   if (pedido.conta_id) return { situacao: "erro", motivo: "ja_tem_area" };
-  if (!emailServe(pedido, dados.email)) return { situacao: "erro", motivo: "outro_email" };
+  const barrado = barrarEmail(pedido, dados.email);
+  if (barrado) return { situacao: "erro", motivo: barrado };
   const conta = await contaNaConversa(portas.contas, { ...dados, nome: pedido.cliente_nome, celular: pedido.cliente_celular });
   if (conta.situacao !== "entrou") return conta;
   return ligar(portas, dados.email, conta.criada);
@@ -158,7 +167,8 @@ export async function areaComContaLogada(
   conta: { id: string; email: string },
 ): Promise<Ligada> {
   if (pedido.conta_id) return pedido.conta_id === conta.id ? { situacao: "pronta", criada: false } : { situacao: "erro", motivo: "outra_conta" };
-  if (!emailServe(pedido, conta.email)) return { situacao: "erro", motivo: "outro_email" };
+  const barrado = barrarEmail(pedido, conta.email);
+  if (barrado) return { situacao: "erro", motivo: barrado };
   return ligar(portas, conta.email, false);
 }
 

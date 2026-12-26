@@ -61,8 +61,15 @@ export default async function Proposta({ params }: PageProps<"/p/[token]">) {
   // Sem o Asaas ligado, o botão só daria erro: a proposta fica só para consulta, e a conversa segue pela área do cliente
   const podePagar = !recebido && !vencida && ultima && negociacao !== null && situacaoDaChave() === "ok";
 
-  // RF51: o pagamento e as conversas com o consultor ficam na área do cliente do pedido
-  const area: Area = negociacao?.conta_id ? "tem" : visitante ? { logada: visitante.email } : "criar";
+  // RF51: o pagamento e as conversas com o consultor ficam na área do cliente do pedido. Pela proposta,
+  // ela só nasce com o e-mail que o consultor anotou
+  const area: Area = negociacao?.conta_id
+    ? "tem"
+    : !negociacao?.tem_email
+      ? "sem_email"
+      : visitante
+        ? { logada: visitante.email }
+        : "criar";
   const conversas = negociacao && `/conta/pedidos/${negociacao.numero}/atendimentos${vencida ? "?assunto=proposta_nova" : ""}`;
   const falar = !conversas
     ? null

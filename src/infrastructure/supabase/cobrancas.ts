@@ -205,15 +205,21 @@ export async function ehACotacaoMaisRecente(negociacao: string, cotacao: string)
   return (await bancoDeCobrancas.ultimaCotacao(negociacao)) === cotacao;
 }
 
-/** A negociação da proposta pública, só com o que a cobrança precisa. Nunca vai inteira para a tela. */
+/**
+ * A negociação da proposta pública, só com o que a cobrança precisa. Nunca vai inteira para a tela.
+ * Do e-mail, só se o consultor anotou (RF51): o endereço não sai daqui, porque o link circula.
+ */
 export async function lerNegociacaoDaProposta(id: string) {
-  return dados(
+  const negociacao = dados(
     await clienteSecreto()
       .from("negociacoes")
-      .select("id, numero, cliente_nome, asaas_cliente, conta_id")
+      .select("id, numero, cliente_nome, asaas_cliente, conta_id, cliente_email")
       .eq("id", id)
-      .maybeSingle<{ id: string; numero: number; cliente_nome: string; asaas_cliente: string | null; conta_id: string | null }>(),
+      .maybeSingle<{ id: string; numero: number; cliente_nome: string; asaas_cliente: string | null; conta_id: string | null; cliente_email: string | null }>(),
   );
+  if (!negociacao) return null;
+  const { cliente_email, ...resto } = negociacao;
+  return { ...resto, tem_email: cliente_email !== null };
 }
 
 // ------------------------------------------------------------ painel (as políticas do banco valem)

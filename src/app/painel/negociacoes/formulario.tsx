@@ -137,7 +137,16 @@ export function FormularioDaNegociacao({ negociacao, marcas, entrada, pipelineIn
               onBlur={(e) => (e.target.value = celularBr(limparCelular(e.target.value)))}
               erro={erros.cliente_celular}
             />
-            <Entrada rotulo="E-mail" icone="email" opcional name="cliente_email" type="email" autoComplete="off" defaultValue={negociacao?.cliente_email ?? ""} erro={erros.cliente_email} />
+            <Entrada
+              rotulo="E-mail"
+              icone="email"
+              name="cliente_email"
+              type="email"
+              autoComplete="off"
+              defaultValue={negociacao?.cliente_email ?? ""}
+              erro={erros.cliente_email}
+              ajuda="É o login do cliente na área do cliente, onde ele paga e conversa com você."
+            />
           </div>
         </Bloco>
 

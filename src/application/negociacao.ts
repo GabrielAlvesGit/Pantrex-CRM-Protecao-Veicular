@@ -9,8 +9,10 @@ const anoMaximo = () => new Date().getFullYear() + 1;
 const uuidOuNulo = texto.transform(vazioViraNulo).pipe(z.uuid().nullable());
 
 /**
- * RF03 e RF33. E-mail, placa e ano são opcionais: no primeiro contato, o vendedor pode ainda não ter.
- * O veículo também: sem ele, a negociação existe, mas só cota depois de completar. Se vier, vem inteiro.
+ * RF03 e RF33. Placa e ano são opcionais: no primeiro contato, o vendedor pode ainda não ter. O veículo
+ * também: sem ele, a negociação existe, mas só cota depois de completar. Se vier, vem inteiro.
+ * O e-mail é obrigatório (RF51, 26/12): é o login do cliente, e só com ele anotado a proposta cria a
+ * área do cliente, onde ele paga e conversa com o consultor.
  */
 export const regraDaNegociacao = z
   .object({
@@ -20,7 +22,7 @@ export const regraDaNegociacao = z
     etapa_id: uuidOuNulo,
     cliente_nome: texto.min(2, "Digite o nome do cliente.").max(120, "Use até 120 letras."),
     cliente_celular: texto.transform(limparCelular).refine((n) => /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(n), "Digite o celular com DDD, como (11) 91234-5678."),
-    cliente_email: texto.transform(vazioViraNulo).pipe(z.email("Confira o e-mail: falta alguma parte.").nullable()),
+    cliente_email: texto.min(1, "Digite o e-mail do cliente: é o login dele na área do cliente.").pipe(z.email("Confira o e-mail: falta alguma parte.")),
     placa: texto
       .transform(limparPlaca)
       .refine((p) => p === "" || /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(p), "A placa tem 7 caracteres, como ABC1D23 ou ABC-1234.")

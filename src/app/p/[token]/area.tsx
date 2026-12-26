@@ -11,8 +11,31 @@ import { lerSenha } from "@/domain/conta";
 import { lerEmail } from "@/domain/conversa";
 import { continuarComMinhaConta, criarAreaPelaProposta, type PedidoDeArea } from "./acoes";
 
-/** RF51. A área do cliente do pedido, como a proposta a vê: o pedido já tem, quem abriu já entrou numa conta, ou falta criar */
-export type Area = "tem" | "criar" | { logada: string };
+/**
+ * RF51. A área do cliente do pedido, como a proposta a vê: o pedido já tem; falta o e-mail no pedido
+ * (sem ele, a proposta não cria o acesso); quem abriu já entrou numa conta; ou falta criar
+ */
+export type Area = "tem" | "sem_email" | "criar" | { logada: string };
+
+/**
+ * RF51. Sem o e-mail anotado no pedido, a proposta não cria o acesso: o aviso diz o que o cliente faz.
+ * contexto: o que a área tem, neste lugar da proposta.
+ */
+export function SemEmailNoPedido({ consultor, contexto, aoFechar }: { consultor: string; contexto: string; aoFechar?: () => void }) {
+  return (
+    <div className="space-y-4">
+      <p className="text-grafite">
+        {contexto} Ela é criada com o e-mail anotado no seu pedido, e ele ainda não está lá: peça para {consultor} anotar o
+        seu e-mail e abra este link de novo.
+      </p>
+      {aoFechar && (
+        <Botao estilo="secundario" onClick={aoFechar}>
+          Fechar
+        </Botao>
+      )}
+    </div>
+  );
+}
 
 const SEM_SERVIDOR = "Não deu para falar com o servidor. Confira a internet e tente de novo.";
 
@@ -25,7 +48,7 @@ type Erro = { texto: string; campo?: "email" | "senha" };
  */
 export function PassoDaArea({ token, area, rotulos, aoEntrar, aoCancelar }: {
   token: string;
-  area: Exclude<Area, "tem">;
+  area: Exclude<Area, "tem" | "sem_email">;
   /** O botão ao criar e ao entrar: diz o que vem depois do acesso */
   rotulos: { criar: string; entrar: string };
   aoEntrar: () => void;
@@ -199,17 +222,27 @@ export function FalarComOConsultor({ token, area, falar, consultor, rotulo, clas
         <Icone nome="conversa" /> {rotulo}
       </button>
       <Dialogo aberto={aberto} titulo={`Conversar com ${consultor}`} aoFechar={() => setAberto(false)}>
-        <p className="mb-5 text-grafite">
-          As conversas com {consultor} ficam na sua área do cliente, junto da proposta e dos pagamentos.
-          {typeof area === "object" ? "" : " Crie o acesso com o seu e-mail e uma senha."}
-        </p>
-        <PassoDaArea
-          token={token}
-          area={area}
-          rotulos={{ criar: "Criar o acesso e conversar", entrar: "Entrar e conversar" }}
-          aoEntrar={() => router.push(falar.depois)}
-          aoCancelar={() => setAberto(false)}
-        />
+        {area === "sem_email" ? (
+          <SemEmailNoPedido
+            consultor={consultor}
+            contexto={`As conversas com ${consultor} ficam na sua área do cliente, junto da proposta e dos pagamentos.`}
+            aoFechar={() => setAberto(false)}
+          />
+        ) : (
+          <>
+            <p className="mb-5 text-grafite">
+              As conversas com {consultor} ficam na sua área do cliente, junto da proposta e dos pagamentos.
+              {typeof area === "object" ? "" : " Crie o acesso com o seu e-mail e uma senha."}
+            </p>
+            <PassoDaArea
+              token={token}
+              area={area}
+              rotulos={{ criar: "Criar o acesso e conversar", entrar: "Entrar e conversar" }}
+              aoEntrar={() => router.push(falar.depois)}
+              aoCancelar={() => setAberto(false)}
+            />
+          </>
+        )}
       </Dialogo>
     </>
   );
@@ -226,23 +259,34 @@ export function CriarAreaDepois({ token, area, consultor }: { token: string; are
   return (
     <section aria-labelledby="titulo-area-depois" className="rounded-cartao border border-linha px-5 py-4 print:hidden">
       <h2 id="titulo-area-depois" className="font-semibold">A sua área do cliente</h2>
-      <p className="mt-1 text-grafite">
-        Crie o acesso para ver o comprovante, pagar as próximas mensalidades e conversar com {consultor}.
-      </p>
-      {aberto ? (
-        <div className="mt-4">
-          <PassoDaArea
-            token={token}
-            area={area}
-            rotulos={{ criar: "Criar o acesso", entrar: "Entrar" }}
-            aoEntrar={() => router.refresh()}
-            aoCancelar={() => setAberto(false)}
+      {area === "sem_email" ? (
+        <div className="mt-1">
+          <SemEmailNoPedido
+            consultor={consultor}
+            contexto={`É nela que ficam o comprovante, as próximas mensalidades e as conversas com ${consultor}.`}
           />
         </div>
       ) : (
-        <Botao estilo="secundario" icone="cliente" className="mt-3" onClick={() => setAberto(true)}>
-          Criar o acesso
-        </Botao>
+        <>
+          <p className="mt-1 text-grafite">
+            Crie o acesso para ver o comprovante, pagar as próximas mensalidades e conversar com {consultor}.
+          </p>
+          {aberto ? (
+            <div className="mt-4">
+              <PassoDaArea
+                token={token}
+                area={area}
+                rotulos={{ criar: "Criar o acesso", entrar: "Entrar" }}
+                aoEntrar={() => router.refresh()}
+                aoCancelar={() => setAberto(false)}
+              />
+            </div>
+          ) : (
+            <Botao estilo="secundario" icone="cliente" className="mt-3" onClick={() => setAberto(true)}>
+              Criar o acesso
+            </Botao>
+          )}
+        </>
       )}
     </section>
   );
