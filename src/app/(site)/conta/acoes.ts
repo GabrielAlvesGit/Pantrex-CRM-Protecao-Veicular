@@ -132,12 +132,17 @@ export async function cancelarMinhaProtecao(numero: number, motivo: string, deta
   }
 }
 
+/** A mensalidade vencida já tem o valor do plano pedido: pagá-la põe esse plano em vigor */
+const VENCIDA_NA_TROCA =
+  "Há uma mensalidade vencida no valor do plano que você pediu. Pague essa mensalidade primeiro: com ela paga, esse plano passa a valer, e depois dá para pedir outra troca.";
+
 const SEM_TROCA: Record<SemTroca, string> = {
   sem_assinatura: "A mensalidade deste pedido ainda não começou. Para trocar de plano, fale com o seu vendedor.",
   cancelada: "Esta proteção foi cancelada. Para voltar, peça uma proposta nova ao seu vendedor.",
   sem_plano: "Este plano não está na proposta mais recente. Atualize a página e escolha de novo.",
   antiga: "Chegou uma proposta mais nova. Atualize a página e escolha de novo.",
   vencida: "A proposta mais recente venceu. Peça uma nova ao seu vendedor para trocar de plano.",
+  vencida_na_troca: VENCIDA_NA_TROCA,
   ocupada: OCUPADA,
 };
 
@@ -173,6 +178,7 @@ const SEM_DESISTENCIA: Record<Extract<Desistencia, { situacao: "erro" }>["motivo
   sem_assinatura: SEM_TROCA.sem_assinatura,
   cancelada: SEM_TROCA.cancelada,
   sem_troca: "Não há troca pedida para desfazer. Se a mensalidade no valor novo já foi paga, o plano novo já vale. Atualize a página.",
+  vencida_na_troca: VENCIDA_NA_TROCA,
   ocupada: OCUPADA,
 };
 

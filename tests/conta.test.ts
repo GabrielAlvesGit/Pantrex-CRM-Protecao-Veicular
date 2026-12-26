@@ -291,11 +291,14 @@ describe("a página do pedido (RF48 a RF50)", () => {
     expect(proximaMensalidade([janeiro, paga])).toBeNull();
   });
 
-  it("até quando vale se cancelar hoje: pelas mensalidades pagas; cancelada ou sem mensalidade, nada", () => {
-    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga] })).toBe("2027-01-25");
-    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga, janeiro, fevereiro] })).toBe("2027-02-25");
-    expect(valeAteSeCancelarHoje({ assinatura: assinatura({ cancelada_em: "2027-01-10T10:00:00Z" }), cobrancas: [paga] })).toBeNull();
-    expect(valeAteSeCancelarHoje({ assinatura: null, cobrancas: [paga] })).toBeNull();
+  it("até quando vale se cancelar hoje: pelo que foi pago, sem o contestado; cancelada ou sem mensalidade, nada", () => {
+    const hoje = "2026-12-27";
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga] }, hoje)).toBe("2027-01-25");
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga, janeiro, fevereiro] }, hoje)).toBe("2027-02-25");
+    // A adesão contestada no cartão não cobre nada: acaba hoje
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura(), cobrancas: [{ ...paga, contestada_em: "2026-12-27T10:00:00Z" }] }, hoje)).toBe(hoje);
+    expect(valeAteSeCancelarHoje({ assinatura: assinatura({ cancelada_em: "2027-01-10T10:00:00Z" }), cobrancas: [paga] }, hoje)).toBeNull();
+    expect(valeAteSeCancelarHoje({ assinatura: null, cobrancas: [paga] }, hoje)).toBeNull();
   });
 
   it("a troca mostra os planos da proposta mais recente com o valor dela, e o de hoje não conta como troca", () => {

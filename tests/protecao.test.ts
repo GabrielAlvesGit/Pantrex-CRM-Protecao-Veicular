@@ -398,8 +398,8 @@ describe("pedir a troca de plano (RF50)", () => {
     expect(chamadas).toEqual([RESERVAR("trocar")]);
   });
 
-  it("o banco recusa (cotação mais nova ou cancelada no meio): o valor de antes volta no Asaas", async () => {
-    for (const recusa of ["antiga", "cancelada"] as const) {
+  it("o banco recusa (cotação mais nova, cancelada no meio ou mensalidade vencida no valor da troca): o valor de antes volta no Asaas", async () => {
+    for (const recusa of ["antiga", "cancelada", "vencida_na_troca"] as const) {
       const { deps, chamadas } = montar({ trocar: recusa });
       expect(await trocarPlano(deps, troca())).toEqual({ situacao: "erro", motivo: recusa });
       expect(chamadas.slice(-2)).toEqual([valor(24_805, "Essencial"), LIBERAR]);
@@ -457,6 +457,12 @@ describe("desfazer a troca pedida (RF50)", () => {
   it("a mensalidade no valor novo foi paga no meio (a troca já vale): o valor dela volta no Asaas", async () => {
     const { deps, chamadas } = montar({ assinatura: COM_TROCA, desfazer: "sem_troca" });
     expect(await desfazerTroca(deps, desistencia())).toEqual({ situacao: "erro", motivo: "sem_troca" });
+    expect(chamadas.slice(-2)).toEqual([valor(31_990, "Completo"), LIBERAR]);
+  });
+
+  it("há mensalidade vencida no valor da troca: a troca não sai, e o valor dela volta no Asaas", async () => {
+    const { deps, chamadas } = montar({ assinatura: COM_TROCA, desfazer: "vencida_na_troca" });
+    expect(await desfazerTroca(deps, desistencia())).toEqual({ situacao: "erro", motivo: "vencida_na_troca" });
     expect(chamadas.slice(-2)).toEqual([valor(31_990, "Completo"), LIBERAR]);
   });
 

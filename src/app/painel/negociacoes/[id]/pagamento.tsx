@@ -11,8 +11,10 @@ import {
   pagosAConferir,
   pixQueFechou,
   QUEM_CANCELOU,
+  contestacaoEncurta,
   reembolsoDaVenda,
   valeAteSeCancelar,
+  vencidaNaTroca,
   type Assinatura,
   type Cobranca,
   type MotivoParaConferir,
@@ -38,6 +40,8 @@ const SITUACAO: Record<SituacaoDaCobranca, [texto: string, tom: string]> = {
 
 const A_CONFERIR: [texto: string, tom: string] = ["A conferir", "bg-aurora text-noite"];
 const CONTESTADA: [texto: string, tom: string] = ["Contestada", "bg-perigo-claro text-perigo"];
+/** A mensalidade foi paga com um valor diferente do que devia ter */
+const OUTRO_VALOR: [texto: string, tom: string] = ["Valor diferente", "bg-aurora text-noite"];
 
 /** Por que o pagamento não fechou a venda sozinho, nas palavras de quem decide */
 const POR_QUE: Record<MotivoParaConferir, string> = {
@@ -63,7 +67,15 @@ const Selo = ({ c, hoje }: { c: Cobranca; hoje: string }) => {
   // O aviso de vencida do Asaas chega um pouco depois do dia: a tela não espera por ele
   const venceu = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje);
   const [texto, tom] =
-    c.status === "paga" && c.contestada_em ? CONTESTADA : c.status === "paga" && c.conferir ? A_CONFERIR : venceu ? SITUACAO.vencida : SITUACAO[c.status];
+    c.status === "paga" && c.contestada_em
+      ? CONTESTADA
+      : c.status === "paga" && c.conferir
+        ? A_CONFERIR
+        : c.status === "paga" && c.valor_esperado_centavos
+          ? OUTRO_VALOR
+          : venceu
+            ? SITUACAO.vencida
+            : SITUACAO[c.status];
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap ${tom}`}>{texto}</span>;
 };
 
@@ -161,7 +173,9 @@ function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
               <strong className="dinheiro">{reais(c.valor_centavos)}</strong>
               <span className="dinheiro block text-sm text-grafite">
                 {c.status === "paga"
-                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}${c.contestada_em ? ", contestada no banco do cartão" : ""}`
+                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}${c.contestada_em ? ", contestada no banco do cartão" : ""}${
+                      c.valor_esperado_centavos ? `. A mensalidade era de ${reais(c.valor_esperado_centavos)}: combine a diferença com o cliente` : ""
+                    }`
                   : c.status === "estornada"
                     ? `${c.paga_em ? `Paga em ${dataDoPagamento(c)} e devolvida` : "Devolvida"}${c.contestada_em ? " pelo banco do cartão" : ""}`
                     : atraso
@@ -311,7 +325,8 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
               <Mensalidade
                 negociacao={negociacao}
                 assinatura={assinatura}
-                mensalidades={mensalidades}
+                cobrancas={daVenda}
+                hoje={hoje}
                 reembolso={assinatura.cancelada_em ? null : reembolsoDaVenda(pixes, hoje)}
               />
             ) : (
@@ -345,10 +360,12 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
 }
 
 /** RF48 a RF50. O plano e a forma da mensalidade, a troca pedida e, para quem cuida da venda, o cancelamento */
-function Mensalidade({ negociacao, assinatura: a, mensalidades, reembolso }: {
+function Mensalidade({ negociacao, assinatura: a, cobrancas, hoje, reembolso }: {
   negociacao: Negociacao;
   assinatura: Assinatura;
-  mensalidades: Cobranca[];
+  /** As cobranças da venda: a primeira e as mensalidades */
+  cobrancas: Cobranca[];
+  hoje: string;
   /** Cancelada hoje, o que volta para o cliente (em até 7 dias do pagamento) */
   reembolso: Reembolso | null;
 }) {
@@ -369,7 +386,8 @@ function Mensalidade({ negociacao, assinatura: a, mensalidades, reembolso }: {
       </div>
     );
   }
-  const pagas = mensalidades.filter((c) => c.status === "paga").map((c) => c.vencimento);
+  // A vencida já tem o valor da troca pedida: pagá-la põe o plano novo em vigor
+  const travada = vencidaNaTroca(a, cobrancas);
   return (
     <div className="mt-1 space-y-4">
       <p className="dinheiro text-grafite">
@@ -381,12 +399,22 @@ function Mensalidade({ negociacao, assinatura: a, mensalidades, reembolso }: {
             Troca pedida {a.troca_quem === "equipe" ? "no painel" : "pelo cliente"} para o plano {a.troca_plano_nome}
           </strong>
           : {reais(a.troca_valor_centavos)} por mês. Vale quando a primeira mensalidade no valor novo for paga. Até lá, vale o {a.plano_nome}.
+          {travada
+            ? ` A mensalidade de ${reais(travada.valor_centavos)}, vencida em ${dataBr(travada.vencimento)}, já tem o valor novo: até ela ser paga, a troca não muda nem sai.`
+            : ""}
         </p>
       ) : null}
+      {reembolso?.ja_devolvido && (
+        <p role="alert" className="dinheiro rounded-campo bg-aurora px-4 py-3 text-noite">
+          <strong>O primeiro pagamento, de {reais(reembolso.valor_centavos)}, já voltou ao cliente, e a proteção segue ativa.</strong> Se ele pediu o
+          cancelamento, termine por aqui: nada é devolvido de novo.
+        </p>
+      )}
       <CancelarProtecao
         quem="equipe"
         acao={cancelarAProtecao.bind(null, negociacao.id)}
-        valeAte={valeAteSeCancelar(a.primeiro_vencimento, pagas)}
+        valeAte={valeAteSeCancelar(a.primeiro_vencimento, cobrancas, hoje)}
+        contestado={contestacaoEncurta(a.primeiro_vencimento, cobrancas, hoje)}
         reembolso={reembolso}
         de={`de ${negociacao.cliente_nome}`}
       />
@@ -411,6 +439,8 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
   // RF48: contestada no cartão, espera o banco; devolvida pelo banco, fica até alguém resolver
   const emDisputa = doCaso.filter((c) => c.status === "paga" && c.contestada_em);
   const devolvidas = doCaso.filter((c) => c.status === "estornada" && c.contestada_em);
+  // Paga com um valor diferente do que devia ter: a equipe combina a diferença
+  const comOutroValor = doCaso.filter((c) => c.status === "paga" && (c.valor_esperado_centavos ?? 0) > 0);
   const soma = (lista: Cobranca[]) => reais(lista.reduce((s, c) => s + c.valor_centavos, 0));
 
   return (
@@ -440,7 +470,16 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
             <strong>{soma(devolvidas)} devolvidos ao cliente pelo banco do cartão.</strong> Combine o pagamento com ele e mova o caso quando resolver.
           </p>
         )}
-        {abertas.length === 0 && emDisputa.length === 0 && devolvidas.length === 0 && (
+        {comOutroValor.length > 0 && (
+          <p className="dinheiro text-noite">
+            <strong>
+              {plural(comOutroValor.length, "Uma mensalidade foi paga", `${comOutroValor.length} mensalidades foram pagas`)} com um valor diferente do
+              esperado.
+            </strong>{" "}
+            Combine a diferença com o cliente e mova o caso quando resolver.
+          </p>
+        )}
+        {abertas.length === 0 && emDisputa.length === 0 && devolvidas.length === 0 && comOutroValor.length === 0 && (
           <p className="flex items-center gap-2 font-semibold text-sucesso">
             <Icone nome="visto" /> Tudo em dia.
           </p>

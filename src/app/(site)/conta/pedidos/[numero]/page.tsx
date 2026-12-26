@@ -8,7 +8,7 @@ import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
 import { Toasts } from "@/components/ui/toast";
-import { DIAS_DE_ARREPENDIMENTO, noMeioDaFrase, type SituacaoDaCobranca } from "@/domain/cobranca";
+import { contestacaoEncurta, DIAS_DE_ARREPENDIMENTO, noMeioDaFrase, vencidaNaTroca, type SituacaoDaCobranca } from "@/domain/cobranca";
 import {
   pagamentosDoCliente,
   planosParaTrocar,
@@ -198,7 +198,7 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
 
   const proxima = proximaMensalidade(pedido.cobrancas);
   const vencimento = proxima?.vencimento ?? (a.primeiro_vencimento >= hoje ? a.primeiro_vencimento : null);
-  const valeAte = valeAteSeCancelarHoje(pedido);
+  const valeAte = valeAteSeCancelarHoje(pedido, hoje);
   const reembolso = reembolsoSeCancelarHoje(pedido, hoje);
   // RF50: a troca usa a proposta mais recente, ainda válida; vencida, quem refaz é o vendedor
   const resultado = cotacao?.status === "ok" && cotacao.retrato.resultado.status === "ok" ? cotacao.retrato.resultado : null;
@@ -207,6 +207,8 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
   // A troca pedida vale quando a primeira mensalidade no valor novo for paga. Até lá, vale o plano de hoje
   const pedida = a.troca_plano_nome && a.troca_valor_centavos ? { nome: a.troca_plano_nome, valor_centavos: a.troca_valor_centavos } : null;
   const comValorNovo = pedida && proxima?.valor_centavos === pedida.valor_centavos ? proxima : null;
+  // A vencida já tem o valor do plano pedido: pagá-la põe esse plano em vigor, e até lá a troca não muda nem sai
+  const travada = vencidaNaTroca(a, pedido.cobrancas);
 
   return (
     <>
@@ -239,15 +241,33 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
         )}
       </ul>
 
+      {reembolso?.ja_devolvido && (
+        <Aviso tom="atencao" titulo="O seu primeiro pagamento já voltou para você">
+          <p className="dinheiro mt-1">
+            Os {reais(reembolso.valor_centavos)} foram devolvidos, e a proteção segue ativa. Se você pediu o cancelamento, termine em Cancelar a
+            proteção: nada é devolvido de novo.
+          </p>
+        </Aviso>
+      )}
+
       {pedida && (
         <Aviso tom="neutro" titulo={`Troca pedida para o plano ${pedida.nome}`}>
-          <p className="dinheiro mt-1">
-            {reais(pedida.valor_centavos)} por mês. Começa a valer quando a primeira mensalidade no valor novo for paga
-            {comValorNovo ? `, a que vence em ${dataBr(comValorNovo.vencimento)}` : ""}. Até lá, vale o {a.plano_nome}.
-          </p>
-          <div className="mt-3">
-            <ManterOPlano acao={desfazerMinhaTroca.bind(null, pedido.numero)} plano={a.plano_nome} />
-          </div>
+          {travada ? (
+            <p className="dinheiro mt-1">
+              A mensalidade de {reais(travada.valor_centavos)}, vencida em {dataBr(travada.vencimento)}, já tem o valor do plano novo. Com ela paga,
+              o {pedida.nome} passa a valer. Até lá, a troca não muda nem sai.
+            </p>
+          ) : (
+            <>
+              <p className="dinheiro mt-1">
+                {reais(pedida.valor_centavos)} por mês. Começa a valer quando a primeira mensalidade no valor novo for paga
+                {comValorNovo ? `, a que vence em ${dataBr(comValorNovo.vencimento)}` : ""}. Até lá, vale o {a.plano_nome}.
+              </p>
+              <div className="mt-3">
+                <ManterOPlano acao={desfazerMinhaTroca.bind(null, pedido.numero)} plano={a.plano_nome} />
+              </div>
+            </>
+          )}
         </Aviso>
       )}
 
@@ -255,7 +275,7 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
         <p className="text-grafite">Para trocar de plano, peça uma proposta nova a {pedido.vendedor}. Com ela, a troca é feita aqui, sem adesão de novo.</p>
       )}
       <div className="flex flex-col gap-3 border-t border-linha pt-4 sm:flex-row sm:flex-wrap">
-        {daParaTrocar ? (
+        {travada ? null : daParaTrocar ? (
           <TrocarDePlano
             opcoes={opcoes}
             acao={trocarMeuPlano.bind(null, pedido.numero)}
@@ -271,6 +291,7 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
             quem="cliente"
             acao={cancelarMinhaProtecao.bind(null, pedido.numero)}
             valeAte={valeAte}
+            contestado={contestacaoEncurta(a.primeiro_vencimento, pedido.cobrancas, hoje)}
             reembolso={reembolso}
             de={`do plano ${a.plano_nome}`}
           />

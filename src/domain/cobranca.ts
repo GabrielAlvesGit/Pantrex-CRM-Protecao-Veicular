@@ -53,6 +53,11 @@ export interface Cobranca {
    * der razão ao cliente e o dinheiro voltar; sai se der razão à Pantrex. Null: nenhuma contestação.
    */
   contestada_em: string | null;
+  /**
+   * Na mensalidade paga com um valor diferente do esperado, fora da troca pedida: o que ela devia
+   * ter. Aí valor_centavos é o que foi pago, e a equipe confere a diferença. Null: pago o esperado.
+   */
+  valor_esperado_centavos: number | null;
   paga_em: string | null;
   criada_em: string;
 }
@@ -159,13 +164,50 @@ export const ehMotivoDoCancelamento = (m: unknown): m is MotivoDoCancelamento =>
 export const DETALHE_DO_CANCELAMENTO = 500;
 
 /**
- * Até quando a proteção vale se for cancelada hoje: a adesão e a 1ª mensalidade cobrem até a véspera
- * do primeiro vencimento da assinatura; cada mensalidade paga, até a véspera do vencimento do mês
- * seguinte. É a mesma conta do banco (cancelar_protecao), que grava a data de verdade.
+ * Até quando a proteção vale se for cancelada hoje, sem dinheiro devolvido: a adesão e a 1ª
+ * mensalidade cobrem até a véspera do primeiro vencimento da assinatura; cada mensalidade paga, até
+ * a véspera do vencimento do mês seguinte. O pagamento contestado no cartão não conta, porque o
+ * dinheiro pode voltar para o cliente; sem nada pago que valha, acaba hoje. É a mesma conta do banco
+ * (cancelar_protecao), que grava a data de verdade.
  */
-export function valeAteSeCancelar(primeiroVencimento: string, mensalidadesPagas: string[]): string {
-  const fim = mensalidadesPagas.map(mesQueVem).reduce((maior, d) => (d > maior ? d : maior), primeiroVencimento);
-  return somarDias(fim, -1);
+export function valeAteSeCancelar(
+  primeiroVencimento: string,
+  cobrancas: Pick<Cobranca, "tipo" | "status" | "conferir" | "contestada_em" | "vencimento">[],
+  hoje: string,
+): string {
+  const valem = cobrancas.filter((c) => c.status === "paga" && !c.contestada_em);
+  const fins = valem.filter((c) => c.tipo === "mensalidade").map((c) => somarDias(mesQueVem(c.vencimento), -1));
+  if (valem.some((c) => c.tipo === "primeira" && !c.conferir)) fins.push(somarDias(primeiroVencimento, -1));
+  return fins.length ? fins.reduce((maior, d) => (d > maior ? d : maior)) : hoje;
+}
+
+/**
+ * A contestação no cartão encurta a proteção cancelada hoje: sem ela, valeria até mais tarde. Se o
+ * banco do cartão der razão à Pantrex, o banco estende a data até o fim do que o pagamento cobre.
+ */
+export function contestacaoEncurta(
+  primeiroVencimento: string,
+  cobrancas: Pick<Cobranca, "tipo" | "status" | "conferir" | "contestada_em" | "vencimento">[],
+  hoje: string,
+): boolean {
+  const semContestacao = cobrancas.map((c) => ({ ...c, contestada_em: null }));
+  return valeAteSeCancelar(primeiroVencimento, semContestacao, hoje) > valeAteSeCancelar(primeiroVencimento, cobrancas, hoje);
+}
+
+/**
+ * RF50. A mensalidade vencida que já tem o valor da troca pedida: pagá-la põe o plano novo em vigor,
+ * e até lá a troca não muda nem sai. A mesma regra do banco (sem_vencida_na_troca).
+ */
+export function vencidaNaTroca<T extends Pick<Cobranca, "tipo" | "status" | "valor_centavos" | "plano_nome">>(
+  a: Pick<Assinatura, "troca_valor_centavos" | "troca_plano_nome">,
+  cobrancas: T[],
+): T | null {
+  if (a.troca_valor_centavos === null) return null;
+  return (
+    cobrancas.find(
+      (c) => c.tipo === "mensalidade" && c.status === "vencida" && c.valor_centavos === a.troca_valor_centavos && c.plano_nome === a.troca_plano_nome,
+    ) ?? null
+  );
 }
 
 /** Cancelada em até 7 dias do primeiro pagamento, a proteção acaba no dia e o pagamento volta inteiro */
@@ -432,6 +474,10 @@ export interface PagamentoNoHistorico {
   reembolso?: number;
   /** Na troca de plano: o plano de antes. Na troca desfeita: o plano que tinha sido pedido */
   de?: string;
+  /** Na mensalidade paga com outro valor: o que ela devia ter (valor é o que foi pago) */
+  esperado?: number;
+  /** Na contestação revertida: até quando a proteção cancelada durante ela passa a valer */
+  vale_ate?: string;
 }
 
 /** Quem pediu a troca de plano, no meio da frase */
@@ -486,6 +532,9 @@ export function contarPagamento(
       if (p.conferir && Object.hasOwn(CHEGOU_A_CONFERIR, p.conferir)) {
         return CHEGOU_A_CONFERIR[p.conferir](valor, pelo, cartao);
       }
+      if (mensalidade && p.esperado) {
+        return `Mensalidade de ${valor} paga ${pelo}, diferente dos ${emReais(p.esperado)} esperados. Combine a diferença com o cliente`;
+      }
       return mensalidade ? `Mensalidade de ${valor} paga ${pelo}` : `Pagamento de ${valor} recebido ${pelo}`;
     case "aceito":
       return `Pagamento de ${valor} aceito como a venda`;
@@ -538,7 +587,9 @@ export function contarPagamento(
         mensalidade ? "contestada" : "contestado"
       } pelo cliente no banco do cartão. O dinheiro pode voltar para ele`;
     case "contestacao_revertida":
-      return `O banco do cartão deu razão à Pantrex: ${mensalidade ? "a mensalidade" : "o pagamento"} de ${valor} continua ${mensalidade ? "paga" : "pago"}`;
+      return `O banco do cartão deu razão à Pantrex: ${mensalidade ? "a mensalidade" : "o pagamento"} de ${valor} continua ${mensalidade ? "paga" : "pago"}${
+        p.vale_ate ? `. A proteção cancelada vale até ${emData(p.vale_ate)}` : ""
+      }`;
     case "devolucao_negada":
       return `O Asaas não conseguiu devolver o pagamento de ${valor}. Devolva ao cliente por outro meio`;
   }

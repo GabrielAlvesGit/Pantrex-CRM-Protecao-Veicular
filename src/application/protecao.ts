@@ -42,14 +42,17 @@ export interface BancoDaProtecao extends ReservaNoAsaas {
     valor_centavos: number;
     quem: QuemCancelou;
     autor: string | null;
-  }): Promise<"pedida" | "desfeita" | "igual" | "antiga" | "cancelada" | "sem_assinatura">;
-  /** sem_troca: não havia troca pedida, ou ela já vale (a mensalidade nova foi paga no meio) */
+  }): Promise<"pedida" | "desfeita" | "igual" | "antiga" | "cancelada" | "sem_assinatura" | "vencida_na_troca">;
+  /**
+   * sem_troca: não havia troca pedida, ou ela já vale (a mensalidade nova foi paga no meio).
+   * vencida_na_troca: há mensalidade vencida no valor da troca pedida; pagá-la põe o plano novo em vigor.
+   */
   desfazerTroca(p: {
     negociacao_id: string;
     reserva: string;
     quem: QuemCancelou;
     autor: string | null;
-  }): Promise<"desfeita" | "sem_troca" | "cancelada" | "sem_assinatura">;
+  }): Promise<"desfeita" | "sem_troca" | "cancelada" | "sem_assinatura" | "vencida_na_troca">;
 }
 
 type Deps = {
@@ -131,7 +134,11 @@ export async function cancelarProtecao(
   return feito === "ocupada" ? erro("ocupada") : feito;
 }
 
-export type SemTroca = "sem_assinatura" | "cancelada" | "sem_plano" | "antiga" | "vencida" | "ocupada";
+/**
+ * vencida: a proposta mais recente venceu. vencida_na_troca: há mensalidade vencida no valor da
+ * troca pedida, e a troca não muda nem sai até ela ser paga (o Asaas pode não mudar o valor dela).
+ */
+export type SemTroca = "sem_assinatura" | "cancelada" | "sem_plano" | "antiga" | "vencida" | "vencida_na_troca" | "ocupada";
 
 /** pedida: vale quando a primeira mensalidade no valor novo for paga. desfeita: voltou ao plano de hoje */
 export type Troca =
@@ -202,7 +209,7 @@ export async function trocarPlano(
     if (r === "pedida" || r === "desfeita") return { situacao: r, plano_nome: novo.plano_nome, valor_centavos: novo.mensalidade_centavos };
     // O valor no Asaas já é o que o banco tem
     if (r === "igual") return { situacao: "igual" };
-    // Entre a leitura e a gravação, a proteção foi cancelada ou chegou uma cotação mais nova
+    // A proteção foi cancelada, chegou uma cotação mais nova ou há mensalidade vencida no valor da troca pedida
     await voltar();
     return erro(r);
   });
@@ -211,7 +218,7 @@ export async function trocarPlano(
 
 export type Desistencia =
   | { situacao: "desfeita"; plano_nome: string; valor_centavos: number }
-  | { situacao: "erro"; motivo: "sem_assinatura" | "cancelada" | "sem_troca" | "ocupada" };
+  | { situacao: "erro"; motivo: "sem_assinatura" | "cancelada" | "sem_troca" | "vencida_na_troca" | "ocupada" };
 
 /**
  * RF50. Desistir da troca pedida antes de ela valer: fica o plano de hoje. O Asaas volta primeiro
@@ -249,7 +256,7 @@ export async function desfazerTroca(
       throw e;
     }
     if (r === "desfeita") return { situacao: "desfeita", plano_nome: a.plano_nome, valor_centavos: a.valor_centavos };
-    // A troca já vale (ou a proteção saiu): o valor dela volta ao Asaas
+    // A troca já vale, a proteção saiu ou há mensalidade vencida no valor dela: o valor da troca volta ao Asaas
     await voltar();
     return erro(r);
   });

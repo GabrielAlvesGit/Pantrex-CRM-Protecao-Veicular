@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   contarPagamento,
+  contestacaoEncurta,
   diasDeAtraso,
   ehMotivoDoCancelamento,
   lerCpf,
@@ -20,6 +21,7 @@ import {
   seloDoPagamento,
   ultimoDiaDoArrependimento,
   valeAteSeCancelar,
+  vencidaNaTroca,
   vencimentoDoPix,
 } from "@/domain/cobranca";
 import type { PlanoCotado } from "@/domain/tipos";
@@ -362,6 +364,14 @@ describe("o pagamento no histórico", () => {
     expect(conta('{"acao": "contestacao_revertida", "tipo": "mensalidade", "forma": "cartao", "valor": 24805}')).toBe(
       "O banco do cartão deu razão à Pantrex: a mensalidade de R$ 248,05 continua paga",
     );
+    // A proteção cancelada durante a contestação passa a valer até o fim do que o pagamento cobre
+    expect(conta('{"acao": "contestacao_revertida", "tipo": "primeira", "forma": "cartao", "valor": 54805, "vale_ate": "2027-01-24"}')).toBe(
+      "O banco do cartão deu razão à Pantrex: o pagamento de R$ 548,05 continua pago. A proteção cancelada vale até 24/01/2027",
+    );
+    // A mensalidade paga com outro valor, fora da troca pedida
+    expect(conta('{"acao": "pago", "tipo": "mensalidade", "forma": "pix", "valor": 22905, "esperado": 18905}')).toBe(
+      "Mensalidade de R$ 229,05 paga pelo Pix, diferente dos R$ 189,05 esperados. Combine a diferença com o cliente",
+    );
     expect(conta('{"acao": "devolucao_negada", "tipo": "primeira", "forma": "pix", "valor": 54805}')).toBe(
       "O Asaas não conseguiu devolver o pagamento de R$ 548,05. Devolva ao cliente por outro meio",
     );
@@ -389,13 +399,56 @@ describe("o cartão na tela (RF48)", () => {
 });
 
 describe("o cancelamento (RF49)", () => {
+  const paga = (tipo: "primeira" | "mensalidade", vencimento: string, extra: { conferir?: "dobro"; contestada_em?: string } = {}) => ({
+    tipo,
+    vencimento,
+    status: "paga" as const,
+    conferir: extra.conferir ?? null,
+    contestada_em: extra.contestada_em ?? null,
+  });
+  const adesao = paga("primeira", "2026-12-27");
+  const HOJE = "2026-12-26";
+
   it("vale até a véspera do primeiro vencimento, ou do mês seguinte à última mensalidade paga, como o banco grava", () => {
-    expect(valeAteSeCancelar("2027-01-25", [])).toBe("2027-01-24");
-    expect(valeAteSeCancelar("2027-01-25", ["2027-01-25", "2027-02-25"])).toBe("2027-03-24");
+    expect(valeAteSeCancelar("2027-01-25", [adesao], HOJE)).toBe("2027-01-24");
+    expect(valeAteSeCancelar("2027-01-25", [adesao, paga("mensalidade", "2027-01-25"), paga("mensalidade", "2027-02-25")], HOJE)).toBe("2027-03-24");
     // Mês mais curto: 31/01 + 1 mês é 28/02, igual ao Postgres
-    expect(valeAteSeCancelar("2027-01-31", ["2027-01-31"])).toBe("2027-02-27");
+    expect(valeAteSeCancelar("2027-01-31", [adesao, paga("mensalidade", "2027-01-31")], HOJE)).toBe("2027-02-27");
     // Uma paga antes do primeiro vencimento não encurta a proteção
-    expect(valeAteSeCancelar("2027-01-25", ["2026-12-01"])).toBe("2027-01-24");
+    expect(valeAteSeCancelar("2027-01-25", [adesao, paga("mensalidade", "2026-12-01")], HOJE)).toBe("2027-01-24");
+  });
+
+  it("o pagamento contestado no cartão e o pago a conferir não contam; sem nada que valha, acaba hoje", () => {
+    const contestada = { contestada_em: "2026-12-26T10:00:00Z" };
+    expect(valeAteSeCancelar("2027-01-25", [paga("primeira", "2026-12-27", contestada)], HOJE)).toBe(HOJE);
+    // A mensalidade de fevereiro contestada: vale até o fim do mês que a de janeiro cobre
+    const fevereiro = paga("mensalidade", "2027-02-25", contestada);
+    expect(valeAteSeCancelar("2027-01-25", [adesao, paga("mensalidade", "2027-01-25"), fevereiro], "2027-03-01")).toBe("2027-02-24");
+    // O pago a conferir não fechou a venda
+    expect(valeAteSeCancelar("2027-01-25", [paga("primeira", "2026-12-27", { conferir: "dobro" })], HOJE)).toBe(HOJE);
+    // Devolvida ou vencida não cobre nada
+    expect(valeAteSeCancelar("2027-01-25", [{ ...adesao, status: "estornada" }, { ...paga("mensalidade", "2027-01-25"), status: "vencida" }], HOJE)).toBe(HOJE);
+    // A tela avisa só quando a contestação encurta a proteção
+    expect(contestacaoEncurta("2027-01-25", [paga("primeira", "2026-12-27", contestada)], HOJE)).toBe(true);
+    expect(contestacaoEncurta("2027-01-25", [adesao, paga("mensalidade", "2027-01-25"), fevereiro], "2027-03-01")).toBe(true);
+    // Uma mensalidade antiga contestada, com a seguinte paga: a data não muda
+    const marco = paga("mensalidade", "2027-03-25");
+    expect(contestacaoEncurta("2027-01-25", [adesao, paga("mensalidade", "2027-01-25"), fevereiro, marco], "2027-03-26")).toBe(false);
+    expect(contestacaoEncurta("2027-01-25", [paga("primeira", "2026-12-27", { conferir: "dobro", ...contestada })], HOJE)).toBe(false);
+    expect(contestacaoEncurta("2027-01-25", [adesao], HOJE)).toBe(false);
+  });
+
+  it("a troca fica travada pela mensalidade vencida que já tem o valor dela, como o banco confere (RF50)", () => {
+    const troca = { troca_valor_centavos: 22_905, troca_plano_nome: "Principal" };
+    const vencida = { id: "v", tipo: "mensalidade" as const, status: "vencida" as const, valor_centavos: 22_905, plano_nome: "Principal" };
+    expect(vencidaNaTroca(troca, [vencida])?.id).toBe("v");
+    expect(vencidaNaTroca({ troca_valor_centavos: null, troca_plano_nome: null }, [vencida])).toBeNull();
+    // No valor de hoje, paga ou pendente, não trava
+    expect(vencidaNaTroca(troca, [{ ...vencida, valor_centavos: 18_905, plano_nome: "Essencial" }])).toBeNull();
+    expect(vencidaNaTroca(troca, [{ ...vencida, status: "paga" as const }, { ...vencida, status: "pendente" as const }])).toBeNull();
+    // Mesmo valor de outro plano não é a troca pedida
+    expect(vencidaNaTroca(troca, [{ ...vencida, plano_nome: "Completo" }])).toBeNull();
+    expect(vencidaNaTroca(troca, [{ ...vencida, tipo: "primeira" as const }])).toBeNull();
   });
 
   it("o prazo de 7 dias conta no calendário de São Paulo, com o 7º dia dentro", () => {

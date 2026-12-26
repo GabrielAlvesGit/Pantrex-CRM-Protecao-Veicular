@@ -22,11 +22,13 @@ import type { Retorno } from "@/lib/formulario";
  * até quando ela vale ou, em até 7 dias do pagamento, o que volta para o cliente. O cliente cancela
  * na área dele; a equipe, no painel. A ação vem de quem monta.
  */
-export function CancelarProtecao({ quem, acao, valeAte, reembolso, de }: {
+export function CancelarProtecao({ quem, acao, valeAte, contestado, reembolso, de }: {
   quem: QuemCancelou;
   acao: (motivo: string, detalhe: string) => Promise<Retorno>;
   /** Até quando vale se cancelar hoje (o banco grava a data de verdade) */
   valeAte: string;
+  /** Há um pagamento contestado no banco do cartão, que não conta para o valeAte */
+  contestado: boolean;
   /** Cancelada hoje, em até 7 dias do pagamento: o que volta, e a proteção acaba no dia (o servidor confere de novo) */
   reembolso: Reembolso | null;
   /** "do Chevrolet Onix" para o cliente, "de Juliana Prado" para a equipe */
@@ -39,7 +41,7 @@ export function CancelarProtecao({ quem, acao, valeAte, reembolso, de }: {
         Cancelar a proteção
       </Botao>
       <Dialogo aberto={aberto} titulo="Cancelar a proteção" aoFechar={() => setAberto(false)}>
-        <Formulario quem={quem} acao={acao} valeAte={valeAte} reembolso={reembolso} de={de} aoFechar={() => setAberto(false)} />
+        <Formulario quem={quem} acao={acao} valeAte={valeAte} contestado={contestado} reembolso={reembolso} de={de} aoFechar={() => setAberto(false)} />
       </Dialogo>
     </>
   );
@@ -51,7 +53,7 @@ const VOLTA: Record<FormaDePagamento, string> = {
   cartao: "no cartão, como estorno na fatura, que pode levar até 10 dias úteis para aparecer",
 };
 
-function Formulario({ quem, acao, valeAte, reembolso, de, aoFechar }: Parameters<typeof CancelarProtecao>[0] & { aoFechar: () => void }) {
+function Formulario({ quem, acao, valeAte, contestado, reembolso, de, aoFechar }: Parameters<typeof CancelarProtecao>[0] & { aoFechar: () => void }) {
   const [motivo, setMotivo] = useState("");
   const [detalhe, setDetalhe] = useState("");
   const [erro, setErro] = useState("");
@@ -94,10 +96,12 @@ function Formulario({ quem, acao, valeAte, reembolso, de, aoFechar }: Parameters
         </p>
       ) : (
         <p className="text-grafite">
-          A proteção {de} vale até <strong className="dinheiro text-noite">{dataBr(valeAte)}</strong>, o último dia já pago.{" "}
+          A proteção {de} vale até <strong className="dinheiro text-noite">{dataBr(valeAte)}</strong>
+          {contestado ? ", sem contar o pagamento contestado no banco do cartão" : ", o último dia já pago"}.{" "}
           {cliente
             ? "Depois disso, o veículo fica sem cobertura. As mensalidades em aberto são canceladas, e nada mais é cobrado."
             : "As mensalidades em aberto saem do Asaas, e o caso de inadimplência aberto, se houver, vai para a etapa perdida."}
+          {contestado ? " Se o banco do cartão der razão à Pantrex, a proteção passa a valer até o fim do que esse pagamento cobre." : ""}
         </p>
       )}
       <fieldset>

@@ -138,6 +138,7 @@ export const bancoDaProtecao: BancoDaProtecao = {
   async trocarPlano(p) {
     const { data, error } = await clienteSecreto().rpc("trocar_plano", { p });
     if (error?.code === "PX002") return "antiga";
+    if (error?.code === "PX006") return "vencida_na_troca";
     if (error?.code === "PX004") return "cancelada";
     if (error?.code === "P0002") return "sem_assinatura";
     if (error) throw new ErroDoBanco(error.code ?? "", error.message);
@@ -147,6 +148,7 @@ export const bancoDaProtecao: BancoDaProtecao = {
   async desfazerTroca(p) {
     const { data, error } = await clienteSecreto().rpc("desfazer_troca", { p });
     if (error?.code === "PX004") return "cancelada";
+    if (error?.code === "PX006") return "vencida_na_troca";
     if (error?.code === "P0002") return "sem_assinatura";
     if (error) throw new ErroDoBanco(error.code ?? "", error.message);
     return (data as { resultado: "desfeita" | "sem_troca" }).resultado;

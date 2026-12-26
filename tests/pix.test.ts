@@ -75,6 +75,7 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
     cartao_final: null,
     comprovante: null,
     contestada_em: null,
+    valor_esperado_centavos: null,
     paga_em: null,
     criada_em: "2026-12-25T10:00:00Z",
     ...parte,

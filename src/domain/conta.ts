@@ -181,12 +181,11 @@ export function proximaMensalidade(cobrancas: CobrancaDoCliente[]): CobrancaDoCl
     .reduce<CobrancaDoCliente | null>((a, b) => (!a || b.vencimento < a.vencimento ? b : a), null);
 }
 
-/** Até quando a proteção vale se o cliente cancelar hoje */
-export function valeAteSeCancelarHoje(pedido: Pick<PedidoDoCliente, "assinatura" | "cobrancas">): string | null {
+/** Até quando a proteção vale se o cliente cancelar hoje, pela mesma conta do servidor */
+export function valeAteSeCancelarHoje(pedido: Pick<PedidoDoCliente, "assinatura" | "cobrancas">, hoje: string): string | null {
   const a = pedido.assinatura;
   if (!a || a.cancelada_em) return null;
-  const pagas = pedido.cobrancas.filter((c) => c.tipo === "mensalidade" && c.status === "paga").map((c) => c.vencimento);
-  return valeAteSeCancelar(a.primeiro_vencimento, pagas);
+  return valeAteSeCancelar(a.primeiro_vencimento, pedido.cobrancas, hoje);
 }
 
 /**
