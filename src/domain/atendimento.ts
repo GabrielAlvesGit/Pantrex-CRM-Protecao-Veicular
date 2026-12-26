@@ -13,6 +13,15 @@ export const MOTIVOS = {
   outro: "Outro",
 } as const;
 export type Motivo = keyof typeof MOTIVOS;
+/** O assunto no meio da frase, como em "Pedido nº 18, sobre o plano." Outro assunto não entra na frase */
+export const SOBRE_O_MOTIVO: Record<Motivo, string | null> = {
+  plano: "sobre o plano",
+  pagamento: "sobre o pagamento",
+  troca: "sobre a troca de plano",
+  cancelamento: "sobre o cancelamento",
+  veiculo: "sobre o veículo",
+  outro: null,
+};
 export const ehMotivo = (valor: unknown): valor is Motivo => typeof valor === "string" && Object.hasOwn(MOTIVOS, valor);
 
 export const SITUACOES = { em_analise: "Em análise", resolvido: "Resolvido", concluido: "Concluído" } as const;

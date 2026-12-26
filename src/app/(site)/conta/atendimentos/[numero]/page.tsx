@@ -9,7 +9,7 @@ import { Aviso } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComOrdinais } from "@/components/ui/ordinais";
 import { Toasts } from "@/components/ui/toast";
-import { MOTIVOS, podeEscrever, type Conversa } from "@/domain/atendimento";
+import { podeEscrever, SOBRE_O_MOTIVO, type Conversa } from "@/domain/atendimento";
 import { primeiroNome } from "@/domain/conversa";
 import { atendimentoDoCliente } from "@/infrastructure/supabase/atendimentos";
 import { exigirConta } from "@/infrastructure/supabase/conta";
@@ -47,7 +47,7 @@ export default async function AtendimentoDoCliente({ params }: PageProps<"/conta
   const aberto = podeEscrever(a.situacao);
 
   return (
-    <Moldura numero={a.numero} pedido={a.pedido} sobre={MOTIVOS[a.motivo]}>
+    <Moldura numero={a.numero} pedido={a.pedido} sobre={SOBRE_O_MOTIVO[a.motivo]}>
       <section aria-labelledby="titulo-conversa" className="overflow-hidden rounded-cartao border border-linha bg-papel shadow-lg shadow-noite/5">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-linha px-5 py-4 md:px-6">
           <div className="min-w-0">
@@ -90,11 +90,11 @@ export default async function AtendimentoDoCliente({ params }: PageProps<"/conta
   );
 }
 
-function Moldura({ numero, pedido, sobre, children }: { numero: number; pedido?: number; sobre?: string; children: React.ReactNode }) {
+function Moldura({ numero, pedido, sobre, children }: { numero: number; pedido?: number; sobre?: string | null; children: React.ReactNode }) {
   return (
     <>
       <TituloDaPagina titulo={`Atendimento nº ${numero}`}>
-        {pedido ? `Pedido nº ${pedido}${sobre ? `, sobre ${sobre.toLowerCase()}` : ""}. ` : ""}As respostas aparecem aqui assim que chegam.
+        {pedido ? `Pedido nº ${pedido}${sobre ? `, ${sobre}` : ""}. ` : ""}As respostas aparecem aqui assim que chegam.
       </TituloDaPagina>
       <div className="relative mx-auto -mt-12 max-w-3xl space-y-6 px-3 pb-16 md:-mt-16">
         {children}
