@@ -19,6 +19,11 @@ const LIMITES = {
   pix: { p_limite: 10, p_janela: "10 minutes", p_bloqueio: "30 minutes" },
   /** RF47: criar ou entrar na conta pela conversa. Também segura quem testa e-mails para ver quais têm conta */
   contas: { p_limite: 10, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
+  /**
+   * RF51: em cada proposta, os e-mails que não são o do pedido, de qualquer rede. Folgado e com espera
+   * curta: quem tem o link não testa e-mails sem fim, e também não trava o cliente por muito tempo
+   */
+  propostas: { p_limite: 20, p_janela: "30 minutes", p_bloqueio: "15 minutes" },
   /** RF46: as mensagens do cliente nos atendimentos. Uma conversa de verdade fica bem abaixo disso */
   mensagens: { p_limite: 60, p_janela: "10 minutes", p_bloqueio: "15 minutes" },
 } as const;
