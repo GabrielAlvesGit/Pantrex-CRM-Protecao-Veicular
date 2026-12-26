@@ -86,11 +86,11 @@ function Grupo({ grupo: g, hoje }: { grupo: GrupoDoRodizio; hoje: string }) {
                 <p className="text-sm text-grafite">
                   {v.ultimo_em && v.ultimo_pedido ? (
                     <>
-                      Último{" "}
+                      Recebeu o{" "}
                       <Link href={`/painel/negociacoes/${v.ultimo_pedido.id}`} className="font-medium text-indigo-forte underline-offset-4 hover:underline">
                         pedido nº {v.ultimo_pedido.numero}
                       </Link>{" "}
-                      {quandoNaFrase(v.ultimo_em, hoje)}. {v.recebidos} {plural(v.recebidos, "pedido", "pedidos")} pelo site.
+                      {quandoNaFrase(v.ultimo_em, hoje)}. {v.recebidos === 1 ? "O primeiro pelo site." : `Já são ${v.recebidos} pelo site.`}
                     </>
                   ) : (
                     "Ainda não recebeu pedido pelo site."
