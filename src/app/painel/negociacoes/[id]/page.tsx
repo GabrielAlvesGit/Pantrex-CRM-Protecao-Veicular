@@ -221,7 +221,8 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
             <h2 id="titulo-historico" className="mb-3 text-xl font-bold">Histórico</h2>
             <ol className="ml-3.5 space-y-5 border-l-2 border-linha pl-5">
               {eventos.map((e) => (
-                <li key={e.id} className="relative">
+                // O e-mail que o cliente trocou na área (RF58) pode ser maior que a coluna
+                <li key={e.id} className="relative wrap-anywhere">
                   <span className="absolute -top-0.5 -left-[35px] grid size-7 place-items-center rounded-full border border-linha bg-papel text-indigo-forte">
                     <Icone nome={ICONE_DO_EVENTO[e.tipo]} className="size-4" />
                   </span>
