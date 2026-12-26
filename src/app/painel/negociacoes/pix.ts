@@ -20,7 +20,7 @@ import { primeiroNome } from "@/domain/conversa";
 import { acharEtapa } from "@/domain/negociacao";
 import { asaas, ErroDoAsaas, simularAtraso, simularPagamento, situacaoDaChave } from "@/infrastructure/asaas";
 import { linkDaProposta } from "@/infrastructure/site";
-import { aceitarNoBanco, bancoDaProtecao, bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
+import { aceitarNoBanco, acertarDiferencaNoBanco, bancoDaProtecao, bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
 import { ErroDoBanco, lerCotacoesDaNegociacao, lerNegociacao, lerPipelines, moverNegociacao } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, reais } from "@/lib/formato";
@@ -251,6 +251,30 @@ export async function aceitar(negociacao: string, cobranca: string): Promise<Ret
  * Só no sandbox e só para o administrador: o Asaas finge o pagamento ou o vencimento e manda o
  * aviso, como faria de verdade. É assim que se testa o caminho inteiro sem dinheiro.
  */
+/**
+ * RF52. A mensalidade foi paga com um valor diferente do esperado, e a diferença foi combinada com o
+ * cliente: ela deixa de ser pendência. Sem outra pendência, o caso de inadimplência vai sozinho para
+ * a etapa de pago.
+ */
+export async function acertarDiferenca(cobranca: string): Promise<Retorno> {
+  await exigirSessao();
+  if (!id.safeParse(cobranca).success) return { erro: "Mensalidade inválida." };
+  let regularizado: boolean;
+  try {
+    ({ regularizado } = await acertarDiferencaNoBanco(cobranca));
+  } catch (e) {
+    if (e instanceof ErroDoBanco && e.codigo === "DF001") {
+      refresh();
+      return { erro: "Esta mensalidade já não tem diferença para acertar. A página foi atualizada." };
+    }
+    if (e instanceof ErroDoBanco && e.codigo === "P0002") return { erro: "Não achamos esta mensalidade entre as suas. Atualize a página." };
+    console.error("Diferença não acertada:", e instanceof Error ? e.message : e);
+    return { erro: "A diferença não foi marcada agora. Tente de novo." };
+  }
+  refresh();
+  return { ok: regularizado ? "Diferença acertada. Com tudo em dia, o caso foi para a etapa de pago." : "Diferença acertada e registrada no histórico." };
+}
+
 export async function simular(negociacao: string, cobranca: string, oque: "pagamento" | "atraso"): Promise<Retorno> {
   await exigirSessao("admin");
   if (!id.safeParse(negociacao).success || !id.safeParse(cobranca).success || !["pagamento", "atraso"].includes(oque)) {

@@ -386,6 +386,14 @@ describe("o pagamento no histórico", () => {
       "O Asaas não conseguiu devolver o pagamento de R$ 548,05. Devolva ao cliente por outro meio",
     );
   });
+
+  it("conta a diferença acertada no painel e o caso que sai da inadimplência por ela (RF52)", () => {
+    const conta = (detalhe: string) => contarPagamento(lerPagamentoDoHistorico(detalhe)!, true, reais, dataBr).replaceAll("\u00a0", " ");
+    expect(conta('{"acao": "diferenca_acertada", "valor": 22905, "esperado": 18905, "vencimento": "2027-01-25"}')).toBe(
+      "Diferença acertada com o cliente: a mensalidade de 25/01/2027 foi paga com R$ 229,05, e era de R$ 189,05",
+    );
+    expect(conta('{"acao": "regularizado", "valor": 22905, "acerto": true}')).toBe("Mensalidades em dia de novo, com a diferença acertada no painel");
+  });
 });
 
 describe("o cartão na tela (RF48)", () => {

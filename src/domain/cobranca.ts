@@ -58,6 +58,8 @@ export interface Cobranca {
    * ter. Aí valor_centavos é o que foi pago, e a equipe confere a diferença. Null: pago o esperado.
    */
   valor_esperado_centavos: number | null;
+  /** RF52: a equipe combinou a diferença com o cliente. Aí a mensalidade deixa de ser pendência do caso */
+  diferenca_acertada_em: string | null;
   paga_em: string | null;
   criada_em: string;
 }
@@ -454,6 +456,7 @@ export const ACOES_DO_PAGAMENTO = [
   "contestado",
   "contestacao_revertida",
   "devolucao_negada",
+  "diferenca_acertada",
 ] as const;
 
 export type AcaoDoPagamento = (typeof ACOES_DO_PAGAMENTO)[number];
@@ -489,6 +492,8 @@ export interface PagamentoNoHistorico {
   esperado?: number;
   /** Na contestação revertida: até quando a proteção cancelada durante ela passa a valer */
   vale_ate?: string;
+  /** No caso regularizado: o que faltava era uma diferença, acertada no painel (RF52) */
+  acerto?: boolean;
 }
 
 /** Quem pediu a troca de plano, no meio da frase */
@@ -574,7 +579,7 @@ export function contarPagamento(
         p.vencimento ? ` venceu em ${emData(p.vencimento)}` : " venceu"
       }`;
     case "regularizado":
-      return "Mensalidades em dia de novo";
+      return p.acerto ? "Mensalidades em dia de novo, com a diferença acertada no painel" : "Mensalidades em dia de novo";
     case "cancelada": {
       const motivo = ehMotivoDoCancelamento(p.motivo) ? MOTIVOS_DO_CANCELAMENTO[p.motivo] : null;
       const devolvido = p.reembolso ? `. Cancelada em até ${DIAS_DE_ARREPENDIMENTO} dias do pagamento: ${emReais(p.reembolso)} devolvidos ao cliente` : "";
@@ -606,5 +611,9 @@ export function contarPagamento(
       }`;
     case "devolucao_negada":
       return `O Asaas não conseguiu devolver o pagamento de ${valor}. Devolva ao cliente por outro meio`;
+    case "diferenca_acertada":
+      return `Diferença acertada com o cliente: a mensalidade${p.vencimento ? ` de ${emData(p.vencimento)}` : ""} foi paga com ${valor}${
+        p.esperado ? `, e era de ${emReais(p.esperado)}` : ""
+      }`;
   }
 }

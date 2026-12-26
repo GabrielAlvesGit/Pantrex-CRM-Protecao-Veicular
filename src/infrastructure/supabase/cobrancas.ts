@@ -232,6 +232,16 @@ export async function lerCobrancas(negociacao: string): Promise<Cobranca[]> {
   );
 }
 
+/**
+ * RF52. A diferença da mensalidade paga com outro valor foi combinada com o cliente. O banco confere
+ * quem pode (o administrador, ou o vendedor da venda ou do caso), grava no histórico e, sem outra
+ * pendência, leva o caso para a etapa de pago.
+ */
+export async function acertarDiferencaNoBanco(cobranca: string): Promise<{ regularizado: boolean }> {
+  const banco = await clienteDaSessao();
+  return dados(await banco.rpc("acertar_diferenca", { p_cobranca: cobranca }));
+}
+
 export async function lerAssinatura(negociacao: string): Promise<Assinatura | null> {
   const banco = await clienteDaSessao();
   return dados(await banco.from("assinaturas").select("*").eq("negociacao_id", negociacao).maybeSingle<Assinatura>());

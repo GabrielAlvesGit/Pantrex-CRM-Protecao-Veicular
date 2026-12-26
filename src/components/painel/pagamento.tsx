@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Botao } from "@/components/ui/botao";
+import { Dialogo } from "@/components/ui/dialogo";
 import type { NomeDoIcone } from "@/components/ui/icone";
 import { avisar, fecharErros, tentar } from "@/components/ui/toast";
 import type { Retorno } from "@/lib/formulario";
@@ -57,6 +58,51 @@ export function BotaoDeAcao({ acao, rotulo, icone, estilo = "secundario" }: {
     >
       {rotulo}
     </Botao>
+  );
+}
+
+/**
+ * RF52. A mensalidade foi paga com outro valor: depois de combinar com o cliente, quem cuida da venda
+ * marca a diferença como acertada. Pede a confirmação, porque fica no histórico com o nome de quem marcou.
+ */
+export function BotaoDeAcertar({ acao, pago, esperado, vencimento }: {
+  acao: () => Promise<Retorno>;
+  /** Os valores e a data já escritos, como "R$ 189,05" e "10/01/2027" */
+  pago: string;
+  esperado: string;
+  vencimento: string;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [ocupado, iniciar] = useTransition();
+  const confirmar = () =>
+    iniciar(async () => {
+      fecharErros();
+      const r = await tentar(acao);
+      if (r.erro) avisar(r.erro);
+      else if (r.ok) avisar(r.ok, "sucesso");
+      setAberto(false);
+    });
+  return (
+    <>
+      <Botao estilo="secundario" icone="visto" onClick={() => setAberto(true)}>
+        Diferença acertada
+      </Botao>
+      <Dialogo aberto={aberto} titulo="A diferença foi acertada?" aoFechar={() => setAberto(false)}>
+        <p className="dinheiro text-grafite">
+          A mensalidade com vencimento em {vencimento} foi paga com {pago}, e era de {esperado}. Marque só depois de combinar com o cliente, por
+          exemplo quando ele já pagou o resto.
+        </p>
+        <p className="mt-3 text-grafite">O acerto fica no histórico, com o seu nome, e a mensalidade deixa de contar como pendência.</p>
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Botao estilo="discreto" disabled={ocupado} onClick={() => setAberto(false)}>
+            Voltar
+          </Botao>
+          <Botao icone="visto" ocupado={ocupado} onClick={confirmar}>
+            Confirmar o acerto
+          </Botao>
+        </div>
+      </Dialogo>
+    </>
   );
 }
 

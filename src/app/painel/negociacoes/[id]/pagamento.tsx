@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AtualizarSozinho, BotaoDeAcao, BotaoDeCobrar, BotaoDeCopiarPix } from "@/components/painel/pagamento";
+import { AtualizarSozinho, BotaoDeAcao, BotaoDeAcertar, BotaoDeCobrar, BotaoDeCopiarPix } from "@/components/painel/pagamento";
 import { CancelarProtecao } from "@/components/protecao/cancelar-protecao";
 import { Icone } from "@/components/ui/icone";
 import {
@@ -26,7 +26,7 @@ import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import { linkDaProposta } from "@/infrastructure/site";
 import type { Perfil } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/formato";
-import { aceitar, cancelarAProtecao, cobrar, prepararPix, programar, simular } from "../pix";
+import { aceitar, acertarDiferenca, cancelarAProtecao, cobrar, prepararPix, programar, simular } from "../pix";
 
 const acoesDoPix = { preparar: prepararPix, cobrar };
 
@@ -42,6 +42,11 @@ const A_CONFERIR: [texto: string, tom: string] = ["A conferir", "bg-aurora text-
 const CONTESTADA: [texto: string, tom: string] = ["Contestada", "bg-perigo-claro text-perigo"];
 /** A mensalidade foi paga com um valor diferente do que devia ter */
 const OUTRO_VALOR: [texto: string, tom: string] = ["Valor diferente", "bg-aurora text-noite"];
+/** RF52: e a equipe já combinou a diferença com o cliente */
+const ACERTADA: [texto: string, tom: string] = ["Diferença acertada", "bg-sucesso-claro text-sucesso"];
+
+/** Paga com outro valor, e a diferença ainda não foi combinada */
+const diferencaEmAberto = (c: Cobranca) => c.status === "paga" && (c.valor_esperado_centavos ?? 0) > 0 && !c.diferenca_acertada_em;
 
 /** Por que o pagamento não fechou a venda sozinho, nas palavras de quem decide */
 const POR_QUE: Record<MotivoParaConferir, string> = {
@@ -72,7 +77,9 @@ const Selo = ({ c, hoje }: { c: Cobranca; hoje: string }) => {
       : c.status === "paga" && c.conferir
         ? A_CONFERIR
         : c.status === "paga" && c.valor_esperado_centavos
-          ? OUTRO_VALOR
+          ? c.diferenca_acertada_em
+            ? ACERTADA
+            : OUTRO_VALOR
           : venceu
             ? SITUACAO.vencida
             : SITUACAO[c.status];
@@ -174,7 +181,13 @@ function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
               <span className="dinheiro block text-sm text-grafite">
                 {c.status === "paga"
                   ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}${c.contestada_em ? ", contestada no banco do cartão" : ""}${
-                      c.valor_esperado_centavos ? `. A mensalidade era de ${reais(c.valor_esperado_centavos)}: combine a diferença com o cliente` : ""
+                      c.valor_esperado_centavos
+                        ? `. A mensalidade era de ${reais(c.valor_esperado_centavos)}: ${
+                            c.diferenca_acertada_em
+                              ? `diferença acertada em ${dataBr(hojeEmSaoPaulo(new Date(c.diferenca_acertada_em)))}`
+                              : "combine a diferença com o cliente"
+                          }`
+                        : ""
                     }`
                   : c.status === "estornada"
                     ? `${c.paga_em ? `Paga em ${dataDoPagamento(c)} e devolvida` : "Devolvida"}${c.contestada_em ? " pelo banco do cartão" : ""}`
@@ -187,6 +200,14 @@ function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
               <Selo c={c} hoje={hoje} />
               <Comprovante c={c} />
               {whatsapp && <LinkDoWhatsapp href={whatsapp} />}
+              {diferencaEmAberto(c) && c.valor_esperado_centavos && (
+                <BotaoDeAcertar
+                  acao={acertarDiferenca.bind(null, c.id)}
+                  pago={reais(c.valor_centavos)}
+                  esperado={reais(c.valor_esperado_centavos)}
+                  vencimento={dataBr(c.vencimento)}
+                />
+              )}
               {perfil.papel === "admin" && <Simular negociacao={negociacao.id} c={c} hoje={hoje} />}
             </span>
           </li>
@@ -439,8 +460,8 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
   // RF48: contestada no cartão, espera o banco; devolvida pelo banco, fica até alguém resolver
   const emDisputa = doCaso.filter((c) => c.status === "paga" && c.contestada_em);
   const devolvidas = doCaso.filter((c) => c.status === "estornada" && c.contestada_em);
-  // Paga com um valor diferente do que devia ter: a equipe combina a diferença
-  const comOutroValor = doCaso.filter((c) => c.status === "paga" && (c.valor_esperado_centavos ?? 0) > 0);
+  // Paga com um valor diferente do que devia ter: a equipe combina a diferença e marca o acerto (RF52)
+  const comOutroValor = doCaso.filter(diferencaEmAberto);
   const soma = (lista: Cobranca[]) => reais(lista.reduce((s, c) => s + c.valor_centavos, 0));
 
   return (
@@ -476,7 +497,8 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
               {plural(comOutroValor.length, "Uma mensalidade foi paga", `${comOutroValor.length} mensalidades foram pagas`)} com um valor diferente do
               esperado.
             </strong>{" "}
-            Combine a diferença com o cliente e mova o caso quando resolver.
+            Combine a diferença com o cliente e toque em Diferença acertada na mensalidade: com o resto em dia, o caso vai sozinho para a etapa de
+            pago.
           </p>
         )}
         {abertas.length === 0 && emDisputa.length === 0 && devolvidas.length === 0 && comOutroValor.length === 0 && (
