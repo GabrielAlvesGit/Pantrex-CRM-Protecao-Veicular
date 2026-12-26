@@ -86,20 +86,31 @@ const r = (x) => (x.ok ? x.rows[0].r : null);
 const linha = (id) => um(`select conta_id, cliente_email from public.negociacoes where id = $1`, [id]);
 const eventos = async (id, tipo) => (await db.query(`select detalhe, autor_id from public.negociacao_eventos where negociacao_id = $1 and tipo = $2 order by id`, [id, tipo])).rows;
 
+// O link circula: sem e-mail anotado, quem o usasse primeiro ficaria com o pedido (revisão de segurança, 26/12)
 const semEmail = await pedido();
 const tSemEmail = await proposta(semEmail.id);
-const v1 = await vincular(tSemEmail, "  ANA@cliente.example ");
-conferir("o pedido sem e-mail anotado entra na conta da cliente", v1.ok && r(v1).numero === semEmail.numero && r(v1).ja_estava === false, v1);
-const l1 = await linha(semEmail.id);
-conferir("e fica com o e-mail da conta, limpo", l1.conta_id === ana && l1.cliente_email === "ana@cliente.example", l1);
-const ev1 = await eventos(semEmail.id, "conta");
+const v0 = await vincular(tSemEmail, "ana@cliente.example");
+conferir("o pedido sem e-mail anotado não entra em conta nenhuma pelo link (CT003)", !v0.ok && v0.code === "CT003", v0);
+const l0 = await linha(semEmail.id);
+conferir("e continua sem conta e sem e-mail", l0.conta_id === null && l0.cliente_email === null, l0);
+const emBranco = await pedido({ email: "   " });
+const vBranco = await vincular(await proposta(emBranco.id), "ana@cliente.example");
+conferir("e-mail em branco vale como sem e-mail (CT003)", !vBranco.ok && vBranco.code === "CT003", vBranco);
+
+const daAna = await pedido({ email: "ana@cliente.example" });
+const tDaAna = await proposta(daAna.id);
+const v1 = await vincular(tDaAna, "  ANA@cliente.example ");
+conferir("o pedido com o e-mail da cliente entra na conta dela", v1.ok && r(v1).numero === daAna.numero && r(v1).ja_estava === false, v1);
+const l1 = await linha(daAna.id);
+conferir("e o e-mail anotado fica como estava", l1.conta_id === ana && l1.cliente_email === "ana@cliente.example", l1);
+const ev1 = await eventos(daAna.id, "conta");
 conferir("o histórico conta que a área nasceu na proposta, sem autor", ev1.length === 1 && ev1[0].detalhe === "proposta" && ev1[0].autor_id === null, ev1);
-conferir("e não registra uma edição do pedido", (await eventos(semEmail.id, "editada")).length === 0, await eventos(semEmail.id, "editada"));
-const v2 = await vincular(tSemEmail, "ana@cliente.example");
-conferir("ligar de novo à mesma conta não muda nada", v2.ok && r(v2).ja_estava === true && (await eventos(semEmail.id, "conta")).length === 1, v2);
-const v3 = await vincular(tSemEmail, "bia@cliente.example");
+conferir("e não registra uma edição do pedido", (await eventos(daAna.id, "editada")).length === 0, await eventos(daAna.id, "editada"));
+const v2 = await vincular(tDaAna, "ana@cliente.example");
+conferir("ligar de novo à mesma conta não muda nada", v2.ok && r(v2).ja_estava === true && (await eventos(daAna.id, "conta")).length === 1, v2);
+const v3 = await vincular(tDaAna, "bia@cliente.example");
 conferir("o pedido que já está numa conta não passa para outra (CT001)", !v3.ok && v3.code === "CT001", v3);
-conferir("e continua na primeira", (await linha(semEmail.id)).conta_id === ana, await linha(semEmail.id));
+conferir("e continua na primeira", (await linha(daAna.id)).conta_id === ana, await linha(daAna.id));
 
 const comEmail = await pedido({ email: "Ana@Cliente.example " });
 const tComEmail = await proposta(comEmail.id);
@@ -140,7 +151,7 @@ for (const [papel, token, quem] of [
   conferir(`${quem} não liga pedido a conta direto`, !x.ok && x.code === "42501", x);
 }
 const area = await como("service_role", { role: "service_role" }, `select public.abrir_atendimento_do_cliente($1::jsonb) as r`, [
-  JSON.stringify({ conta: ana, pedido: semEmail.numero, motivo: "plano", titulo: "Dúvida do plano", texto: "Cobre vidro?" }),
+  JSON.stringify({ conta: ana, pedido: daAna.numero, motivo: "plano", titulo: "Dúvida do plano", texto: "Cobre vidro?" }),
 ]);
 conferir("ligado, o pedido já abre atendimento pela área da cliente", area.ok && r(area).existente === false, area);
 

@@ -165,6 +165,8 @@ export async function vincularContaPelaProposta(token: string, email: string): P
   if (!error) return "ligada";
   if (error.code === "CT001") return "outra_conta";
   if (error.code === "CT002") return "outro_email";
+  // Sem o e-mail anotado no pedido, o link não abre a área de ninguém
+  if (error.code === "CT003") return "sem_email";
   throw new ErroDoBanco(error.code ?? "", error.message);
 }
 
