@@ -5,9 +5,11 @@ import { Pagina } from "@/components/painel/pagina";
 import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
+import { contarAtendimento, lerAtendimentoDoHistorico } from "@/domain/atendimento";
 import { contarPagamento, lerPagamentoDoHistorico } from "@/domain/cobranca";
 import { contarVeiculo, lerVeiculoDoHistorico } from "@/domain/conta";
 import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
+import { atendimentosDaEquipe } from "@/infrastructure/supabase/atendimentos";
 import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerNumeroDaVenda } from "@/infrastructure/supabase/cobrancas";
 import { temPedidoDeOutroConsultor } from "@/infrastructure/supabase/conta";
 import { lerCotacoesDaNegociacao, lerEventos, lerNegociacao, lerPipelines, type Evento } from "@/infrastructure/supabase/repositorios";
@@ -17,6 +19,7 @@ import { mover } from "../acoes";
 import { linkDeNovaSenha } from "../conta";
 import { cobrar, prepararPix } from "../pix";
 import { AreaDoCliente } from "./area-do-cliente";
+import { AtendimentosDaNegociacao } from "./atendimentos";
 import { CartaoDaCotacao } from "./cartao-da-cotacao";
 import { DeOndeVeio } from "./de-onde-veio";
 import { MensalidadesDoCaso, PagamentoDaVenda } from "./pagamento";
@@ -30,7 +33,7 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
   if (!negociacao) notFound();
   // RF45: o caso de inadimplência nasce de uma venda e não tem cotação
   const caso = negociacao.venda_id;
-  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, numeroDaVenda, soPeloAdministrador] = await Promise.all([
+  const [cotacoes, eventos, pipelines, { gerada }, cobrancas, assinatura, casos, numeroDaVenda, soPeloAdministrador, atendimentos] = await Promise.all([
     caso ? [] : lerCotacoesDaNegociacao(id),
     lerEventos(id),
     lerPipelines(),
@@ -40,6 +43,13 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
     caso ? [] : lerCasosDaVenda(id),
     caso ? lerNumeroDaVenda(caso) : null,
     negociacao.conta_id && !caso ? linkSoPeloAdministrador(perfil, negociacao.conta_id) : false,
+    // RF46: as conversas com o cliente. Se a leitura falhar, o resto da negociação abre do mesmo jeito
+    caso
+      ? []
+      : atendimentosDaEquipe({ negociacao: id }).catch((e: unknown) => {
+          console.error("Atendimentos da negociação:", e instanceof Error ? e.message : e);
+          return null;
+        }),
   ]);
 
   const nova = cotacoes.find((c) => String(c.numero) === gerada);
@@ -143,6 +153,16 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
             </>
           )}
 
+          {!caso && (
+            <AtendimentosDaNegociacao
+              negociacao={id}
+              cliente={negociacao.cliente_nome}
+              temConta={negociacao.conta_id !== null}
+              temEmail={negociacao.cliente_email !== null}
+              lista={atendimentos}
+            />
+          )}
+
           {anteriores.length > 0 && (
             <section aria-labelledby="titulo-anteriores">
               <h2 id="titulo-anteriores" className="mb-4 text-2xl font-bold">Cotações anteriores</h2>
@@ -231,6 +251,7 @@ const ICONE_DO_EVENTO: Record<Evento["tipo"], NomeDoIcone> = {
   pipeline: "mover",
   pagamento: "pix",
   conta: "senha",
+  atendimento: "atendimento",
 };
 
 function contar(e: Evento): string {
@@ -270,5 +291,10 @@ function contar(e: Evento): string {
       // RF47: o link de nova senha. RF51: a área criada pelo cliente na proposta
       if (e.detalhe === "nova_senha") return "Link de nova senha gerado para a área do cliente";
       return e.detalhe === "proposta" ? "Área do cliente criada pela proposta" : "Área do cliente atualizada";
+    case "atendimento": {
+      // RF46: um JSON pequeno, gravado pelo banco ao abrir e ao concluir
+      const a = lerAtendimentoDoHistorico(e.detalhe);
+      return a ? contarAtendimento(a) : "Atendimento atualizado";
+    }
   }
 }

@@ -179,7 +179,7 @@ export async function registrarLinkDeSenha(negociacao: string): Promise<string> 
 
 export interface Evento {
   id: number;
-  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao" | "pagamento" | "conta";
+  tipo: "criada" | "editada" | "cotacao" | "envio" | "etapa" | "pipeline" | "visualizacao" | "pagamento" | "conta" | "atendimento";
   detalhe: string | null;
   /** Null: foi o sistema, o cliente pela proposta ou o aviso do Asaas */
   autor_id: string | null;

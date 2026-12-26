@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone, type NomeDoIcone } from "@/components/ui/icone";
 
@@ -19,8 +19,10 @@ const DO_DIA_A_DIA: Item[] = [
   { href: "/painel", nome: "Início", icone: "inicio" },
   { href: "/painel/funil", nome: "Funil", icone: "funil" },
   { href: "/painel/cotacoes", nome: "Cotações", icone: "cotacoes" },
+  { href: "/painel/atendimentos", nome: "Atendimentos", icone: "atendimento" },
   { href: "/painel/conversas", nome: "Conversas do site", icone: "conversa", admin: true },
 ];
+const ATENDIMENTOS = "/painel/atendimentos";
 const DA_CONFIGURACAO: Item[] = [
   { href: "/painel/config/pipelines", nome: "Pipelines", icone: "pipelines" },
   { href: "/painel/config/formularios", nome: "Formulários", icone: "formularios" },
@@ -34,10 +36,19 @@ const DA_CONFIGURACAO: Item[] = [
   { href: "/painel/config/usuarios", nome: "Usuários", icone: "usuarios" },
 ];
 
-/** Fixo à esquerda no computador; no celular, uma barra com o menu que abre. */
-export function Menu({ nome, admin, sair }: { nome: string; admin: boolean; sair: () => Promise<void> }) {
+/**
+ * Fixo à esquerda no computador; no celular, uma barra com o menu que abre. Ao lado de Atendimentos,
+ * quantos esperam resposta (RF46): conta ao trocar de tela e a cada 20 segundos, com a aba à vista.
+ */
+export function Menu({ nome, admin, sair, contarEsperando }: {
+  nome: string;
+  admin: boolean;
+  sair: () => Promise<void>;
+  contarEsperando: () => Promise<number>;
+}) {
   const [aberto, setAberto] = useState(false);
   const fechar = () => setAberto(false);
+  const esperando = useEsperando(contarEsperando);
 
   return (
     <header
@@ -54,9 +65,10 @@ export function Menu({ nome, admin, sair }: { nome: string; admin: boolean; sair
           aria-controls="menu-do-painel"
           data-tutorial="nova" // No celular, a Nova negociação está dentro do menu
           onClick={() => setAberto(!aberto)}
-          className="min-h-11 rounded-full border border-current px-5 font-semibold lg:hidden"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-current px-5 font-semibold lg:hidden"
         >
           {aberto ? "Fechar" : "Menu"}
+          {!aberto && esperando > 0 && <Contagem n={esperando} />}
         </button>
       </div>
 
@@ -69,7 +81,7 @@ export function Menu({ nome, admin, sair }: { nome: string; admin: boolean; sair
           <Icone nome="mais" /> Nova negociação
         </BotaoLink>
         <nav aria-label="Principal" className="-mx-1 mt-5 min-h-0 flex-1 overflow-y-auto p-1 [scrollbar-color:rgb(255_255_255/0.35)_transparent] scrollbar-thin">
-          <Itens itens={DO_DIA_A_DIA.filter((i) => admin || !i.admin)} aoClicar={fechar} />
+          <Itens itens={DO_DIA_A_DIA.filter((i) => admin || !i.admin)} aoClicar={fechar} contagens={{ [ATENDIMENTOS]: esperando }} />
           {admin && (
             <>
               <h2 id="menu-configuracao" className="mt-6 mb-1.5 px-3 font-texto text-sm font-semibold text-white/85">Configuração</h2>
@@ -92,7 +104,13 @@ export function Menu({ nome, admin, sair }: { nome: string; admin: boolean; sair
   );
 }
 
-function Itens({ itens, aoClicar, rotuladoPor }: { itens: Item[]; aoClicar: () => void; rotuladoPor?: string }) {
+function Itens({ itens, aoClicar, rotuladoPor, contagens = {} }: {
+  itens: Item[];
+  aoClicar: () => void;
+  rotuladoPor?: string;
+  /** O número ao lado do item, pelo endereço */
+  contagens?: Record<string, number>;
+}) {
   const caminho = usePathname();
   return (
     <ul aria-labelledby={rotuladoPor} className="space-y-0.5">
@@ -106,10 +124,40 @@ function Itens({ itens, aoClicar, rotuladoPor }: { itens: Item[]; aoClicar: () =
           >
             <Icone nome={icone} />
             {nome}
+            {(contagens[href] ?? 0) > 0 && <Contagem n={contagens[href]!} className="ml-auto" />}
           </Link>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Quantos atendimentos esperam resposta de quem está logado. Erro na conta: fica o último número. */
+function useEsperando(contar: () => Promise<number>): number {
+  const caminho = usePathname();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    const atualizar = () => {
+      if (document.visibilityState !== "visible") return;
+      contar().then((valor) => vivo && setN(valor), () => {});
+    };
+    atualizar();
+    const vez = setInterval(atualizar, 20_000);
+    return () => {
+      vivo = false;
+      clearInterval(vez);
+    };
+  }, [contar, caminho]);
+  return n;
+}
+
+function Contagem({ n, className = "" }: { n: number; className?: string }) {
+  return (
+    <span className={`inline-grid min-w-6 place-items-center rounded-full bg-sol px-1.5 text-sm font-bold text-noite ${className}`}>
+      <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
+      <span className="sr-only">, {n} {n === 1 ? "espera" : "esperam"} resposta</span>
+    </span>
   );
 }
 

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Chip } from "@/components/painel/chip";
 import { GraficoDiaADia } from "@/components/painel/grafico-dia-a-dia";
 import { COR, GraficoDoFunil } from "@/components/painel/grafico-das-conversas";
 import { GraficoDasOrigens } from "@/components/painel/grafico-das-origens";
@@ -214,17 +214,5 @@ function Trilha({ respondidas, total }: { respondidas: number; total: number }) 
         <span key={i} className={`h-1.5 w-3 rounded-full ${i < respondidas ? COR.seguiu : "bg-linha"}`} />
       ))}
     </span>
-  );
-}
-
-function Chip({ href, atual, children }: { href: string; atual: boolean; children: string }) {
-  return (
-    <Link
-      href={href}
-      aria-current={atual ? "page" : undefined}
-      className="inline-flex min-h-11 items-center rounded-full border border-linha bg-papel px-4 font-semibold text-grafite hover:border-indigo hover:text-indigo-forte aria-[current=page]:border-indigo-forte aria-[current=page]:bg-indigo-forte aria-[current=page]:text-white"
-    >
-      {children}
-    </Link>
   );
 }
