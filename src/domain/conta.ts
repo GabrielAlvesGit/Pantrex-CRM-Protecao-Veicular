@@ -1,4 +1,5 @@
 import { reembolsoDaVenda, seloDoPagamento, valeAteSeCancelar, type CobrancaNoCard, type FormaDePagamento, type QuemCancelou, type Reembolso } from "./cobranca";
+import { celularBr } from "@/lib/formato";
 import type { Leitura } from "./conversa";
 import type { ResultadoOk, TipoDeVeiculo } from "./tipos";
 
@@ -230,6 +231,52 @@ export function contarVeiculo(v: VeiculoNoHistorico): string {
   const para = veiculoDoPedido(v.para);
   const de = v.de && veiculoDoPedido(v.de);
   return de ? `O cliente corrigiu o veículo pela área do cliente: de ${de} para ${para}` : `O cliente informou o veículo pela área do cliente: ${para}`;
+}
+
+// ------------------------------------------------------------------ os dados da conta (RF58)
+export type DadoDaConta = "nome" | "celular" | "email";
+
+/** O evento "editada" que o banco grava quando o cliente muda os próprios dados pela área */
+export interface DadosNoHistorico {
+  quem: "cliente";
+  acao: "dados";
+  /** Como estava no pedido: o e-mail pode não existir */
+  de: Partial<Record<DadoDaConta, string | null>>;
+  para: Partial<Record<DadoDaConta, string>>;
+}
+
+const DADOS: { campo: DadoDaConta; nome: string }[] = [
+  { campo: "nome", nome: "nome" },
+  { campo: "celular", nome: "celular" },
+  { campo: "email", nome: "e-mail" },
+];
+
+/** Lê o detalhe do evento "editada". Null: foi outra edição */
+export function lerDadosDoHistorico(detalhe: string | null): DadosNoHistorico | null {
+  if (!detalhe) return null;
+  try {
+    const lido: unknown = JSON.parse(detalhe);
+    if (typeof lido !== "object" || lido === null) return null;
+    const d = lido as DadosNoHistorico;
+    if (d.quem !== "cliente" || d.acao !== "dados" || typeof d.de !== "object" || d.de === null || typeof d.para !== "object" || d.para === null) return null;
+    const mudou = DADOS.filter(({ campo }) => typeof d.para[campo] === "string");
+    if (!mudou.length || mudou.some(({ campo }) => d.de[campo] !== null && typeof d.de[campo] !== "string")) return null;
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+/** A frase do histórico do vendedor: cada dado que mudou, de quê para quê */
+export function contarDados(d: DadosNoHistorico): string {
+  const mostrar = (campo: DadoDaConta, valor: string) => (campo === "celular" ? celularBr(valor) : valor);
+  const partes = DADOS.flatMap(({ campo, nome }) => {
+    const para = d.para[campo];
+    if (typeof para !== "string") return [];
+    const de = d.de[campo];
+    return [de ? `${nome} de ${mostrar(campo, de)} para ${mostrar(campo, para)}` : `${nome} ${mostrar(campo, para)}, que o pedido não tinha`];
+  });
+  return `O cliente atualizou os dados pela área do cliente: ${partes.join("; ")}`;
 }
 
 // ------------------------------------------------------------------ a página do pedido (RF48 a RF50)

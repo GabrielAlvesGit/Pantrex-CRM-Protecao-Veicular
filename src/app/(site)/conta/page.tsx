@@ -85,12 +85,18 @@ export default async function AreaDoCliente({ searchParams }: PageProps<"/conta"
           ) : (
             <span />
           )}
-          <form action={sair} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-grafite">
-            <span className="break-all">Entrou como {conta.email}</span>
-            <Botao type="submit" estilo="discreto" icone="sair">
-              Sair
-            </Botao>
-          </form>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-grafite">
+            <span className="wrap-anywhere">Entrou como {conta.email}</span>
+            {/* RF58: o nome, o celular, o e-mail e a senha */}
+            <BotaoLink estilo="discreto" icone="editar" href="/conta/dados">
+              Meus dados
+            </BotaoLink>
+            <form action={sair}>
+              <Botao type="submit" estilo="discreto" icone="sair">
+                Sair
+              </Botao>
+            </form>
+          </div>
         </div>
       </section>
       <Toasts />

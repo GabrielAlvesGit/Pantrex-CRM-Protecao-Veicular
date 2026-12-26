@@ -14,6 +14,8 @@ export interface Asaas {
   criarCliente(c: { nome: string; cpf: string; referencia: string; email: string | null; celular: string | null }): Promise<string>;
   /** Uma tentativa anterior criou o cliente com outro CPF: fica o último informado */
   trocarCpf(cliente: string, cpf: string): Promise<void>;
+  /** RF58. O nome, o e-mail ou o celular que o cliente mudou na área dele */
+  atualizarCliente(cliente: string, dados: { nome?: string; email?: string; celular?: string }): Promise<void>;
   /** A cobrança da venda. No cartão, sem os dados do cartão: o cliente digita depois, na Pantrex (RF57) */
   criarCobranca(p: {
     cliente: string;

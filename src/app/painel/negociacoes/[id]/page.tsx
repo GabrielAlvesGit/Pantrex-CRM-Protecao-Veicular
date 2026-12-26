@@ -7,7 +7,7 @@ import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { contarAtendimento, lerAtendimentoDoHistorico } from "@/domain/atendimento";
 import { contarPagamento, lerPagamentoDoHistorico } from "@/domain/cobranca";
-import { contarVeiculo, lerVeiculoDoHistorico } from "@/domain/conta";
+import { contarDados, contarVeiculo, lerDadosDoHistorico, lerVeiculoDoHistorico } from "@/domain/conta";
 import { acharEtapa, gruposParaMover, podeCotar, TIPOS_DE_VEICULO } from "@/domain/negociacao";
 import { atendimentosDaEquipe } from "@/infrastructure/supabase/atendimentos";
 import { lerAssinatura, lerCasosDaVenda, lerCobrancas, lerVendaDoCaso } from "@/infrastructure/supabase/cobrancas";
@@ -271,9 +271,12 @@ function contar(e: Evento): string {
       // Com detalhe, o cliente chegou sozinho, pelo formulário com esse nome
       return e.detalhe ? `Chegou pelo formulário ${e.detalhe}` : "Contato cadastrado";
     case "editada": {
-      // RF47 (26/12): o cliente corrigiu ou informou o veículo pela área do cliente. A edição pelo painel não tem detalhe
+      // RF47 (26/12): o cliente corrigiu ou informou o veículo pela área do cliente. RF58: mudou os
+      // próprios dados por lá. A edição pelo painel não tem detalhe
       const veiculo = lerVeiculoDoHistorico(e.detalhe);
-      return veiculo ? contarVeiculo(veiculo) : "Dados alterados";
+      if (veiculo) return contarVeiculo(veiculo);
+      const dados = lerDadosDoHistorico(e.detalhe);
+      return dados ? contarDados(dados) : "Dados alterados";
     }
     case "cotacao":
       // RF41: a conversa do site cota sozinha, sem plano escolhido. RF47: a área do cliente, depois da correção do veículo
@@ -298,8 +301,9 @@ function contar(e: Evento): string {
       return p ? contarPagamento(p, e.autor_id !== null, reais, dataBr) : "Pagamento atualizado";
     }
     case "conta":
-      // RF47: o link de nova senha. RF51: a área criada pelo cliente na proposta
+      // RF47: o link de nova senha. RF51: a área criada pelo cliente na proposta. RF58: a senha trocada por ele
       if (e.detalhe === "nova_senha") return "Link de nova senha gerado para a área do cliente";
+      if (e.detalhe === "senha_trocada") return "O cliente trocou a senha da área do cliente";
       return e.detalhe === "proposta" ? "Área do cliente criada pela proposta" : "Área do cliente atualizada";
     case "atendimento": {
       // RF46: um JSON pequeno, gravado pelo banco ao abrir e ao concluir

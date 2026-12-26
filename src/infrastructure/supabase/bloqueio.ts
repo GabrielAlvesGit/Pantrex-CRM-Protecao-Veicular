@@ -37,6 +37,10 @@ const LIMITES = {
   cartoes: { p_limite: 20, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
   /** RF57: o mesmo, por conta do cliente, de qualquer rede */
   cartoesDaConta: { p_limite: 8, p_janela: "30 minutes", p_bloqueio: "30 minutes" },
+  /** RF58: cada vez que o cliente salva os dados, eles vão a todos os pedidos e ao Asaas. Por conta */
+  dadosDaConta: { p_limite: 20, p_janela: "30 minutes", p_bloqueio: "15 minutes" },
+  /** RF58: a senha de hoje errada, para trocar o e-mail ou a senha, por conta e de qualquer rede. A certa é devolvida */
+  senhasDaConta: { p_limite: 5, p_janela: "15 minutes", p_bloqueio: "15 minutes" },
 } as const;
 
 /** Na Vercel, o x-real-ip é escrito por ela: quem acessa não consegue inventar outro. */

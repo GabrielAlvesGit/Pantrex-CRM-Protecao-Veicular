@@ -1,12 +1,13 @@
 import "server-only";
+import type { Session } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import type { Contas, Ligacao, PedidoDaProposta, TipoDaConta } from "@/application/conta";
+import type { ContaDoCliente, Contas, Entrada, Ligacao, PedidoDaProposta, TipoDaConta } from "@/application/conta";
 import type { Cobranca } from "@/domain/cobranca";
 import type { PedidoDoCliente } from "@/domain/conta";
 import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import type { VeiculoAchado } from "@/infrastructure/fipe";
-import { clienteDaConta, clienteSecreto } from "./clientes";
+import { clienteDaConta, clienteSecreto, clienteSemSessao } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
 
 export interface Conta {
@@ -75,6 +76,76 @@ export const contas: Contas = {
       return "senha_errada";
     }
     return "ok";
+  },
+};
+
+type ErroDoAuth = { code?: string; status?: number; message: string };
+const doAuth = (e: ErroDoAuth) => `${e.code ?? e.status} ${e.message}`;
+
+type Avulso = { certa: true; avulso: ReturnType<typeof clienteSemSessao>; sessao: Session } | { certa: false; falha: Exclude<Entrada, "ok"> };
+
+/** A senha de hoje, numa sessão avulsa. Certa, devolve a sessão que nasceu */
+async function entrarAvulso(email: string, senha: string): Promise<Avulso> {
+  const avulso = clienteSemSessao();
+  const { data, error } = await avulso.auth.signInWithPassword({ email, password: senha });
+  if (!error) return { certa: true, avulso, sessao: data.session };
+  if (error.status === 429) return { certa: false, falha: "muitas_tentativas" };
+  if (error.code === "invalid_credentials") return { certa: false, falha: "senha_errada" };
+  throw new Error(`conferir a senha: ${doAuth(error)}`);
+}
+
+/** RF58. O login do cliente, para os casos de uso dos dados da conta (src/application/conta.ts) */
+export const contaDoCliente: ContaDoCliente = {
+  async conferirSenha(email, senha) {
+    const r = await entrarAvulso(email, senha);
+    if (!r.certa) return r.falha;
+    // A sessão só serviu para conferir: fecha, e a do navegador fica como estava
+    const saida = await r.avulso.auth.signOut({ scope: "local" });
+    if (saida.error) console.error("Fechar a sessão que conferiu a senha:", doAuth(saida.error));
+    return "ok";
+  },
+
+  tipoDaConta: (email) => contas.tipoDaConta(email),
+
+  async gravar(conta, mudanca) {
+    const metadados = { ...(mudanca.nome && { nome: mudanca.nome }), ...(mudanca.celular && { celular: mudanca.celular }) };
+    const { error } = await clienteSecreto().auth.admin.updateUserById(conta, {
+      // Sem um servidor de e-mail próprio, o Supabase não manda a confirmação: a senha de hoje confirmou que é a pessoa
+      ...(mudanca.email && { email: mudanca.email, email_confirm: true }),
+      ...(Object.keys(metadados).length > 0 && { user_metadata: metadados }),
+    });
+    if (!error) return "ok";
+    if (error.code === "email_exists" || error.code === "user_already_exists") return "existe";
+    throw new Error(`gravar a conta: ${doAuth(error)}`);
+  },
+
+  async trocarSenha(email, atual, nova) {
+    const r = await entrarAvulso(email, atual);
+    if (!r.certa) return r.falha;
+    // A sessão que acabou de nascer passa a ser a do navegador: a troca vale nela, que é recente (o
+    // Supabase pode pedir login recente para trocar a senha), e o Supabase fecha todas as outras
+    const banco = await clienteDaConta();
+    const ligada = await banco.auth.setSession({ access_token: r.sessao.access_token, refresh_token: r.sessao.refresh_token });
+    if (ligada.error) throw new Error(`sessão nova: ${doAuth(ligada.error)}`);
+    const troca = await banco.auth.updateUser({ password: nova });
+    if (troca.error) {
+      if (troca.error.code === "same_password") return "mesma";
+      if (troca.error.code === "weak_password") return "fraca";
+      throw new Error(`gravar a senha nova: ${doAuth(troca.error)}`);
+    }
+    // O Supabase já fecha as outras sessões na troca: fechar de novo garante, e uma falha fica no log
+    const saida = await banco.auth.signOut({ scope: "others" });
+    if (saida.error) console.error("Fechar as outras sessões da conta:", doAuth(saida.error));
+    return "ok";
+  },
+
+  async levarAosPedidos(conta, mudanca) {
+    const r = dados<{ pedidos: number; clientes_no_asaas: string[] }>(await clienteSecreto().rpc("atualizar_dados_do_cliente", { p: { conta, ...mudanca } }));
+    return { pedidos: r.pedidos, clientes: r.clientes_no_asaas };
+  },
+
+  async registrarSenha(conta) {
+    dados(await clienteSecreto().rpc("registrar_senha_do_cliente", { p_conta: conta }));
   },
 };
 

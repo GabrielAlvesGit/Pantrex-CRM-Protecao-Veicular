@@ -181,3 +181,110 @@ export async function entrarNaArea(contas: Contas, dados: { email: string; senha
   if (tipo !== "cliente") return "senha_errada";
   return contas.entrar(dados.email, dados.senha);
 }
+
+// ------------------------------------------------------------------ os dados da conta (RF58)
+const senhaAtual = z.string().min(1, "Digite a sua senha atual.").max(200, "Confira a senha: ela tem até 72 caracteres.");
+
+/** RF58. O nome e o celular, pelas mesmas regras da conversa em que a conta nasceu */
+export const regraDosMeusDados = z.object({ nome: lido(lerNome), celular: lido(lerCelular) });
+/** RF58. O e-mail novo, com a senha de hoje: quem pega o celular aberto não leva a conta para outro e-mail */
+export const regraDoEmailNovo = z.object({ email, senha_atual: senhaAtual });
+/** RF58. A senha nova, com a de hoje */
+export const regraDaSenhaNova = z.object({ senha_atual: senhaAtual, senha: lido(lerSenha) });
+
+export interface DadosDaConta {
+  id: string;
+  nome: string;
+  celular: string;
+  email: string;
+}
+/** Só os dados que mudam */
+export type MudancaNaConta = Partial<Pick<DadosDaConta, "nome" | "celular" | "email">>;
+
+/** O que os casos de uso dos dados precisam do Supabase Auth e do banco */
+export interface ContaDoCliente {
+  /** Confere a senha de hoje sem mexer na sessão do navegador */
+  conferirSenha(email: string, senha: string): Promise<Entrada>;
+  tipoDaConta(email: string): Promise<TipoDaConta>;
+  /** Grava no login. "existe": o e-mail já é de outra conta */
+  gravar(conta: string, mudanca: MudancaNaConta): Promise<"ok" | "existe">;
+  /**
+   * Confere a senha de hoje e grava a nova na sessão do navegador; as outras sessões da conta fecham.
+   * "mesma": a nova é a de hoje. "fraca": o Supabase Auth pede mais que a nossa regra.
+   */
+  trocarSenha(email: string, atual: string, nova: string): Promise<Entrada | "mesma" | "fraca">;
+  /** Leva os dados a todos os pedidos da conta, com o histórico de cada um. Devolve os que mudaram */
+  levarAosPedidos(conta: string, mudanca: MudancaNaConta): Promise<{ pedidos: number; clientes: string[] }>;
+  /** A troca de senha no histórico de cada pedido da conta */
+  registrarSenha(conta: string): Promise<void>;
+}
+
+/** O cadastro do cliente no Asaas, que emite as cobranças */
+export interface CadastroNoAsaas {
+  atualizarCliente(cliente: string, dados: MudancaNaConta): Promise<void>;
+}
+
+export type MudancaNosDados =
+  | { situacao: "salvo"; pedidos: number }
+  | { situacao: "igual" }
+  | { situacao: "erro"; motivo: "senha_errada" | "muitas_tentativas" | "em_uso" | "mesma" | "fraca" };
+
+type PortasDosDados = { contas: ContaDoCliente; asaas: CadastroNoAsaas };
+
+/**
+ * O Asaas recebe o que mudou, uma vez por cliente de lá (dois pedidos podem ter o mesmo). Uma falha
+ * não desfaz nada: os dados já valem na Pantrex, e o erro fica no log.
+ */
+async function levarAoAsaas(asaas: CadastroNoAsaas, clientes: string[], mudanca: MudancaNaConta) {
+  const feitos = await Promise.allSettled([...new Set(clientes)].map((c) => asaas.atualizarCliente(c, mudanca)));
+  for (const f of feitos) if (f.status === "rejected") console.error("Cliente do Asaas sem os dados novos:", f.reason instanceof Error ? f.reason.message : f.reason);
+}
+
+/**
+ * RF58. O cliente muda o nome e o celular: no login, em todos os pedidos da conta, com o histórico de
+ * cada um, e no Asaas. Os pedidos recebem os dados inteiros, mesmo quando o login já estava igual: um
+ * pedido que ficou para trás numa tentativa que caiu no meio se acerta agora, e o banco só escreve no
+ * pedido que está diferente.
+ */
+export async function mudarMeusDados(portas: PortasDosDados, conta: DadosDaConta, novos: { nome: string; celular: string }): Promise<MudancaNosDados> {
+  const noLogin: MudancaNaConta = {
+    ...(novos.nome !== conta.nome && { nome: novos.nome }),
+    ...(novos.celular !== conta.celular && { celular: novos.celular }),
+  };
+  const mudouNoLogin = Object.keys(noLogin).length > 0;
+  if (mudouNoLogin) await portas.contas.gravar(conta.id, noLogin);
+  const { pedidos, clientes } = await portas.contas.levarAosPedidos(conta.id, novos);
+  await levarAoAsaas(portas.asaas, clientes, novos);
+  return mudouNoLogin || pedidos > 0 ? { situacao: "salvo", pedidos } : { situacao: "igual" };
+}
+
+/**
+ * RF58. O e-mail com que o cliente entra, que é também o dos pedidos. Pede a senha de hoje antes de
+ * tudo, até de dizer se o e-mail novo já tem conta: quem pegou o aparelho aberto não descobre quais
+ * e-mails têm conta. Conta da equipe conta como e-mail em uso, sem dizer de quem é.
+ */
+export async function mudarMeuEmail(portas: PortasDosDados, conta: DadosDaConta, dados: { email: string; senha_atual: string }): Promise<MudancaNosDados> {
+  if (dados.email === conta.email) {
+    // O mesmo e-mail: só acerta um pedido que tenha ficado para trás
+    const { pedidos } = await portas.contas.levarAosPedidos(conta.id, { email: conta.email });
+    return pedidos > 0 ? { situacao: "salvo", pedidos } : { situacao: "igual" };
+  }
+  const senha = await portas.contas.conferirSenha(conta.email, dados.senha_atual);
+  if (senha !== "ok") return { situacao: "erro", motivo: senha };
+  if ((await portas.contas.tipoDaConta(dados.email)) !== null) return { situacao: "erro", motivo: "em_uso" };
+  // Outra conta pode ter chegado ao e-mail entre a pergunta e a gravação: o Supabase Auth decide
+  if ((await portas.contas.gravar(conta.id, { email: dados.email })) === "existe") return { situacao: "erro", motivo: "em_uso" };
+  const { pedidos, clientes } = await portas.contas.levarAosPedidos(conta.id, { email: dados.email });
+  await levarAoAsaas(portas.asaas, clientes, { email: dados.email });
+  return { situacao: "salvo", pedidos };
+}
+
+/** RF58. A senha da área, com a de hoje. Depois, a troca entra no histórico dos pedidos da conta */
+export async function mudarMinhaSenha(portas: Pick<PortasDosDados, "contas">, conta: DadosDaConta, dados: { senha_atual: string; senha: string }): Promise<MudancaNosDados> {
+  if (dados.senha === dados.senha_atual) return { situacao: "erro", motivo: "mesma" };
+  const troca = await portas.contas.trocarSenha(conta.email, dados.senha_atual, dados.senha);
+  if (troca !== "ok") return { situacao: "erro", motivo: troca };
+  // A senha já mudou: sem o histórico, ela vale do mesmo jeito
+  await portas.contas.registrarSenha(conta.id).catch((e: unknown) => console.error("Troca de senha no histórico:", e instanceof Error ? e.message : e));
+  return { situacao: "salvo", pedidos: 0 };
+}

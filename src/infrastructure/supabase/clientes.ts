@@ -38,6 +38,17 @@ async function clienteComCookie(opcoes: typeof cookieOptions | typeof cookieOpti
   });
 }
 
+/**
+ * RF58. Sem cookie e sem guardar a sessão: confere a senha de hoje do cliente sem trocar a sessão do
+ * navegador. A sessão que nasce aqui é fechada logo depois, ou passa a ser a do navegador.
+ */
+export function clienteSemSessao() {
+  const chave = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  return createClient(url(), ambiente("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", chave), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 /** Passa por cima das políticas. Só para gravar cotação, ler a proposta pelo link e criar usuário. */
 export function clienteSecreto() {
   return createClient(url(), ambiente("SUPABASE_SECRET_KEY", process.env.SUPABASE_SECRET_KEY), {

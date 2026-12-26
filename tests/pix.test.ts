@@ -113,6 +113,7 @@ function montar(
     acharCliente: async (referencia) => (chamadas.push(`achar cliente ${referencia}`), opcoes.clienteDaNegociacao ?? null),
     criarCliente: async (c) => (clientes.push(c), chamadas.push(`criar cliente ${c.nome} ${c.cpf} ${c.referencia}`), "cus_novo"),
     trocarCpf: async (id, cpf) => void chamadas.push(`trocar cpf ${id} ${cpf}`),
+    atualizarCliente: async (id) => void chamadas.push(`atualizar cliente ${id}`),
     criarCobranca: async (p) => (
       chamadas.push(`criar ${p.forma} ${p.cliente} ${p.valor_centavos} ${p.vencimento}`),
       { id: "pay_novo", link: opcoes.semLink ? null : "https://sandbox.asaas.com/i/novo" }

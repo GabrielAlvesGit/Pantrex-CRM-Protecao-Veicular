@@ -171,6 +171,12 @@ export const asaas: Asaas = {
     await pedir("PUT", `/customers/${encodeURIComponent(cliente)}`, { cpfCnpj: cpf });
   },
 
+  async atualizarCliente(cliente, { nome, email, celular }) {
+    const fone = celular === undefined ? null : telefone(celular);
+    const corpo = { ...(nome && { name: nome }), ...(email && { email }), ...(fone && { mobilePhone: fone }) };
+    if (Object.keys(corpo).length) await pedir("PUT", `/customers/${encodeURIComponent(cliente)}`, corpo);
+  },
+
   async criarCliente({ nome, cpf, referencia, email, celular }) {
     // Sem notificação do Asaas: quem fala com o cliente é a Pantrex
     const base = { name: nome, cpfCnpj: cpf, externalReference: referencia, notificationDisabled: true };

@@ -36,7 +36,10 @@ export async function generateMetadata({ params }: PageProps<"/p/[token]">): Pro
   return { title: titulo, description, openGraph: { title: `${titulo} | Pantrex`, description, locale: "pt_BR" }, robots: { index: false, follow: false } };
 }
 
-/** RF12: aberta, sem login. Lê só o retrato gravado e não mostra telefone, e-mail nem placa do cliente. */
+/**
+ * RF12: aberta, sem login. Lê o retrato gravado e não mostra telefone, e-mail nem placa do cliente.
+ * RF58: o nome é o de hoje no pedido, que o cliente pode ter corrigido depois da cotação.
+ */
 export default async function Proposta({ params, searchParams }: PageProps<"/p/[token]">) {
   await connection();
   const { token } = await params;
@@ -228,7 +231,7 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
           )}
 
           <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-[1.4fr_1fr] print:grid-cols-[1.4fr_1fr]">
-            <Dado icone="cliente" nome="Preparada para"><span className="font-titulo text-2xl font-bold">{cliente.nome}</span></Dado>
+            <Dado icone="cliente" nome="Preparada para"><span className="font-titulo text-2xl font-bold">{negociacao?.cliente_nome ?? cliente.nome}</span></Dado>
             <div className="grid grid-cols-2 gap-x-6">
               <Dado icone="calendario" nome="Emitida em">{dataBr(entrada.data)}</Dado>
               <Dado icone="relogio" nome="Vale até"><strong>{validade}</strong></Dado>
