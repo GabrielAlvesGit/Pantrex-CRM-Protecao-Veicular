@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listarPendencias, MOTIVOS, type MotivoDaPendencia } from "@/application/pendencias";
 import { Pagina } from "@/components/painel/pagina";
+import { Rodizio } from "@/components/painel/rodizio";
 import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { BotaoDoTutorial } from "@/components/ui/tutorial";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { acharEtapa, antesDoEnvio, ehDeVenda, etapasDoTipo, nomeDoVeiculo, pipelinesAtivas } from "@/domain/negociacao";
-import { lerNumerosDoInicio, lerPipelines, listarNegociacoes } from "@/infrastructure/supabase/repositorios";
+import type { FilaDoRodizio } from "@/domain/rodizio";
+import { lerFilaDoRodizio, lerNumerosDoInicio, lerPipelines, listarNegociacoes } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, inicioDoMes, reais } from "@/lib/formato";
 
@@ -34,9 +36,16 @@ export default async function Inicio({ searchParams }: PageProps<"/painel">) {
   const [pipelines, { aviso }] = await Promise.all([lerPipelines(), searchParams]);
   // As arquivadas somem do funil: os números também não contam com elas
   const ativas = pipelinesAtivas(pipelines);
-  const [numeros, abertas] = await Promise.all([
+  const [numeros, abertas, rodizio] = await Promise.all([
     lerNumerosDoInicio(inicioDoMes(hoje), ativas),
     listarNegociacoes(etapasDoTipo(ativas, "aberta"), 500),
+    // RF55: só o administrador vê o rodízio. Se não carregar, o resto da página segue
+    perfil.papel === "admin"
+      ? lerFilaDoRodizio().catch((e: unknown): FilaDoRodizio | null => {
+          console.error("Fila do rodízio:", e instanceof Error ? e.message : e);
+          return null;
+        })
+      : undefined,
   ]);
   const pendencias = listarPendencias(
     abertas.map((n) => {
@@ -157,36 +166,39 @@ export default async function Inicio({ searchParams }: PageProps<"/painel">) {
           )}
         </section>
 
-        <section aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel p-6">
-          <h2 id="titulo-funil" className="flex items-center gap-2.5 text-xl font-bold">
-            <Icone nome="funil" className="size-5 text-indigo-forte" /> {principal ? principal.nome : "Funil"} agora
-          </h2>
-          <ul className="mt-4 space-y-5">
-            {etapas.map(({ etapa, quantas, soma }) => (
-              <li key={etapa.id}>
-                <p className="flex justify-between gap-3 font-medium">
-                  {etapa.nome} <span className="dinheiro">{quantas}</span>
-                </p>
-                <div aria-hidden="true" className="mt-1.5 h-2 overflow-clip rounded-full bg-ceu-claro">
-                  <div className="h-full rounded-full bg-indigo" style={{ width: `${(quantas / maior) * 100}%` }} />
-                </div>
-                <p className="dinheiro mt-1 text-sm text-grafite">{soma ? `${reais(soma)} por mês em jogo` : "Sem valores ainda"}</p>
-              </li>
-            ))}
-          </ul>
-          {outras.length > 0 && (
-            <ul className="mt-6 divide-y divide-linha border-t border-linha">
-              {outras.map((p) => (
-                <li key={p.id}>
-                  <Link href={`/painel/funil?pipeline=${p.id}`} className="flex justify-between gap-3 py-3 font-medium hover:text-indigo-forte">
-                    {p.nome} <span className="dinheiro text-grafite">{abertasDe(p.id)} {abertasDe(p.id) === 1 ? "aberta" : "abertas"}</span>
-                  </Link>
+        <div className="space-y-8">
+          <section aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel p-6">
+            <h2 id="titulo-funil" className="flex items-center gap-2.5 text-xl font-bold">
+              <Icone nome="funil" className="size-5 text-indigo-forte" /> {principal ? principal.nome : "Funil"} agora
+            </h2>
+            <ul className="mt-4 space-y-5">
+              {etapas.map(({ etapa, quantas, soma }) => (
+                <li key={etapa.id}>
+                  <p className="flex justify-between gap-3 font-medium">
+                    {etapa.nome} <span className="dinheiro">{quantas}</span>
+                  </p>
+                  <div aria-hidden="true" className="mt-1.5 h-2 overflow-clip rounded-full bg-ceu-claro">
+                    <div className="h-full rounded-full bg-indigo" style={{ width: `${(quantas / maior) * 100}%` }} />
+                  </div>
+                  <p className="dinheiro mt-1 text-sm text-grafite">{soma ? `${reais(soma)} por mês em jogo` : "Sem valores ainda"}</p>
                 </li>
               ))}
             </ul>
-          )}
-          <BotaoLink estilo="secundario" icone="seguir" href="/painel/funil" className="mt-6 w-full">Abrir o funil</BotaoLink>
-        </section>
+            {outras.length > 0 && (
+              <ul className="mt-6 divide-y divide-linha border-t border-linha">
+                {outras.map((p) => (
+                  <li key={p.id}>
+                    <Link href={`/painel/funil?pipeline=${p.id}`} className="flex justify-between gap-3 py-3 font-medium hover:text-indigo-forte">
+                      {p.nome} <span className="dinheiro text-grafite">{abertasDe(p.id)} {abertasDe(p.id) === 1 ? "aberta" : "abertas"}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <BotaoLink estilo="secundario" icone="seguir" href="/painel/funil" className="mt-6 w-full">Abrir o funil</BotaoLink>
+          </section>
+          {rodizio !== undefined && <Rodizio fila={rodizio} />}
+        </div>
       </div>
     </Pagina>
   );

@@ -60,6 +60,9 @@ export const numeroDaCotacao = (numero: number) => String(numero).padStart(6, "0
 /** "1 saiu", "2 saíram": a palavra certa para a quantidade */
 export const plural = (n: number, singular: string, varios: string) => (n === 1 ? singular : varios);
 
+/** "Vendas, Reunião e Inadimplência" */
+export const juntarNomes = (nomes: string[]) => (nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : (nomes[0] ?? ""));
+
 /** Só os números do celular, sem o 55 do país */
 export function limparCelular(texto: string): string {
   const n = texto.replace(/\D/g, "");

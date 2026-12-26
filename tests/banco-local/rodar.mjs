@@ -13,6 +13,7 @@ const TESTES = [
   ["veiculo.mjs", "o cliente corrige o veículo pela área dele"],
   ["atendimentos.mjs", "os atendimentos entre o cliente e o consultor (RF46 e RF53)"],
   ["proposta-e-diferenca.mjs", "a área do cliente pela proposta e a diferença acertada (RF51 e RF52)"],
+  ["rodizio.mjs", "a fila do rodízio que o administrador vê (RF55)"],
 ];
 
 let comFalha = 0;

@@ -5,6 +5,7 @@ import { Aviso } from "@/components/ui/aviso";
 import { Botao, BotaoDeIcone } from "@/components/ui/botao";
 import { Entrada, Selecao } from "@/components/ui/campo";
 import { TIPOS_DE_ETAPA, type Etapa, type Pipeline, type TipoDeEtapa } from "@/domain/negociacao";
+import { juntarNomes } from "@/lib/formato";
 import { Moldura } from "../moldura";
 import { salvar } from "./acoes";
 
@@ -12,7 +13,6 @@ export type EtapaNoEditor = Pick<Etapa, "id" | "nome" | "tipo">;
 
 const MAXIMO = 12;
 const negociacoes = (n: number) => (n === 1 ? "1 negociação" : `${n} negociações`);
-const juntar = (nomes: string[]) => (nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0] ?? "");
 
 /**
  * RF30 e RF32. As etapas ganham o id aqui mesmo, ao serem criadas: assim a etapa nova já pode ser
@@ -246,7 +246,7 @@ export function EditorDaPipeline({ pipeline, modelo, contagem, formularios }: {
               </label>
               {arquivada && formularios.length > 0 && (
                 <Aviso tom="atencao">
-                  {formularios.length === 1 ? `O formulário ${formularios[0]} para` : `Os formulários ${juntar(formularios)} param`} de receber pedidos
+                  {formularios.length === 1 ? `O formulário ${formularios[0]} para` : `Os formulários ${juntarNomes(formularios)} param`} de receber pedidos
                   enquanto ela estiver arquivada.
                 </Aviso>
               )}

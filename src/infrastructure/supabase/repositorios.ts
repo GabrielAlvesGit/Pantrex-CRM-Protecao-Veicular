@@ -8,6 +8,7 @@ import type { ConversasDoDia, EtapaDaConversa } from "@/domain/conversa";
 import { normalizar } from "@/domain/motor/basico";
 import { ehDeVenda, etapasDoTipo, type Cotacao, type Negociacao, type Pipeline } from "@/domain/negociacao";
 import type { ConversasDaCampanha, ConversasDoCanal, Origem } from "@/domain/origem";
+import type { FilaDoRodizio } from "@/domain/rodizio";
 import type { Configuracao, MarcaDaLista } from "@/domain/tipos";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 
@@ -243,6 +244,12 @@ export async function buscarCotacoes({ busca, pagina, enviadasDesde }: { busca: 
  * RF16. "Enviada" é a cotação com envio no histórico. Venda é a negociação que está numa etapa ganha
  * de uma pipeline de venda e entrou nela no período (etapa_desde).
  */
+/** RF55. A fila do rodízio dos formulários, só para o administrador: o banco recusa os outros */
+export async function lerFilaDoRodizio(): Promise<FilaDoRodizio> {
+  const banco = await clienteDaSessao();
+  return dados(await banco.rpc("fila_do_rodizio"));
+}
+
 export async function lerNumerosDoInicio(desde: string, pipelines: Pipeline[]) {
   const banco = await clienteDaSessao();
   const abertas = etapasDoTipo(pipelines, "aberta");
