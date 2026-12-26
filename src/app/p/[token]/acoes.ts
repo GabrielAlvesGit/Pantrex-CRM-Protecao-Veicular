@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { areaComContaLogada, areaComSenha, regraDaAreaNova, regraDeEntrar, type AreaPelaProposta } from "@/application/conta";
@@ -120,7 +121,10 @@ const NA_AREA: Record<Extract<AreaPelaProposta, { situacao: "erro" }>["motivo"],
   ja_tem_area: { erro: "Este pedido ganhou área do cliente agora há pouco. A página foi atualizada.", recarregar: true },
 };
 
-const esperar = (segundos: number): ErroDaArea => ({ erro: `Muitas tentativas seguidas da sua rede. Espere ${Math.ceil(segundos / 60)} min e tente de novo.` });
+const esperar = (segundos: number): ErroDaArea => ({ erro: `Muitas tentativas seguidas. Espere ${Math.ceil(segundos / 60)} min e tente de novo.` });
+
+/** O contador de cada proposta guarda só um resumo do link: o link em si abre a proposta */
+const daProposta = (token: string) => `proposta-${createHash("sha256").update(token).digest("base64url").slice(0, 22)}`;
 
 async function pedidoDoLink(token: string) {
   const cotacao = await lerCotacaoPeloToken(token);
@@ -142,7 +146,8 @@ export async function criarAreaPelaProposta(token: unknown, recebido: unknown, m
     return { ok: false, erro: problema?.message ?? "Confira o e-mail e a senha.", campo: problema?.path[0] === "senha" ? "senha" : "email" };
   }
   const ip = ipDe(await headers());
-  const espera = Math.max(await contarAcesso("contas", ip), await contarAcesso("senhas", ip));
+  // Além do IP, cada proposta tem o seu limite: quem troca de rede não fica testando e-mails no mesmo link
+  const espera = Math.max(await contarAcesso("contas", ip), await contarAcesso("senhas", ip), await contarAcesso("contas", daProposta(token)));
   if (espera > 0) return { ok: false, ...esperar(espera) };
 
   try {
