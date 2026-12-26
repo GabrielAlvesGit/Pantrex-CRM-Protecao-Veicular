@@ -92,5 +92,5 @@ export async function gerarMeuPlano(numero: number, recebido: unknown, chave: st
   } catch (e) {
     console.error("Cobrança da proposta anterior não saiu do Asaas:", e instanceof Error ? e.message : e);
   }
-  redirect(`/p/${gerada.token}?contratar=1`);
+  redirect(`/p/${gerada.token}?contratar=1#contratar`);
 }

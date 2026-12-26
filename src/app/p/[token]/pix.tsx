@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { Botao } from "@/components/ui/botao";
 import { Entrada } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
@@ -69,10 +69,6 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, abrir = false
 }) {
   const router = useRouter();
   const [aberto, setAberto] = useState(abrir);
-  const painel = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (abrir) painel.current?.scrollIntoView({ block: "start" });
-  }, [abrir]);
   // O acesso ficou pronto agora: o pagamento aparece já, sem esperar a página voltar do servidor
   const [ligada, setLigada] = useState(false);
   const [cpf, setCpf] = useState("");
@@ -106,7 +102,8 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, abrir = false
 
   return (
     <section
-      ref={painel}
+      // A montagem chega em /p/...#contratar: a página abre já aqui
+      id={abrir ? "contratar" : undefined}
       className="scroll-mt-4 space-y-5 rounded-cartao border border-linha bg-nevoa p-5 print:hidden"
       aria-label={`Contratar o plano ${conta.plano_nome}`}
     >
