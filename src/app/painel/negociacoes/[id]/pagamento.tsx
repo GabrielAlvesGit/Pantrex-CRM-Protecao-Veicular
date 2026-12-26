@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { AtualizarSozinho, BotaoDeAcao, BotaoDeCobrar, BotaoDeCopiarPix } from "@/components/painel/pagamento";
+import { CancelarProtecao } from "@/components/protecao/cancelar-protecao";
 import { Icone } from "@/components/ui/icone";
 import {
   diasDeAtraso,
+  ehMotivoDoCancelamento,
+  MOTIVOS_DO_CANCELAMENTO,
   noMeioDaFrase,
   pagosAConferir,
   pixQueFechou,
+  QUEM_CANCELOU,
+  valeAteSeCancelar,
   type Assinatura,
   type Cobranca,
   type MotivoParaConferir,
@@ -16,7 +21,7 @@ import type { Cotacao, Negociacao } from "@/domain/negociacao";
 import { linkDaProposta } from "@/infrastructure/site";
 import type { Perfil } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/formato";
-import { aceitar, cobrar, prepararPix, programar, simular } from "../pix";
+import { aceitar, cancelarAProtecao, cobrar, prepararPix, programar, simular } from "../pix";
 
 const acoesDoPix = { preparar: prepararPix, cobrar };
 
@@ -288,7 +293,7 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
           <div className="border-t border-linha pt-5">
             <h3 className="text-lg font-bold">Mensalidade</h3>
             {assinatura ? (
-              <Mensalidade assinatura={assinatura} />
+              <Mensalidade negociacao={negociacao} assinatura={assinatura} mensalidades={mensalidades} />
             ) : (
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-3">
                 <p className="text-grafite">A mensalidade ainda não está programada no Asaas.</p>
@@ -319,14 +324,37 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
   );
 }
 
-/** RF48. O plano e a forma da mensalidade */
-function Mensalidade({ assinatura: a }: { assinatura: Assinatura }) {
+/** RF48 e RF49. O plano e a forma da mensalidade e, para quem cuida da venda, o cancelamento */
+function Mensalidade({ negociacao, assinatura: a, mensalidades }: { negociacao: Negociacao; assinatura: Assinatura; mensalidades: Cobranca[] }) {
   const forma =
     a.forma === "pix" ? "no Pix, pelo link de cada mês" : a.automatica ? `cobrada sozinha ${noMeioDaFrase(a)}` : "no cartão, pelo link de cada mês";
+  if (a.cancelada_em) {
+    const motivo = a.motivo_do_cancelamento && ehMotivoDoCancelamento(a.motivo_do_cancelamento) ? MOTIVOS_DO_CANCELAMENTO[a.motivo_do_cancelamento] : null;
+    return (
+      <div role="status" className="mt-2 rounded-campo bg-nevoa px-4 py-3">
+        <p className="font-semibold">
+          Proteção cancelada em {dataBr(hojeEmSaoPaulo(new Date(a.cancelada_em)))} {a.quem_cancelou ? QUEM_CANCELOU[a.quem_cancelou] : ""}
+        </p>
+        <p className="dinheiro mt-1 text-grafite">
+          Plano {a.plano_nome}, {reais(a.valor_centavos)} por mês. {motivo ? `Motivo: ${motivo}.` : ""}
+          {a.detalhe_do_cancelamento ? ` "${a.detalhe_do_cancelamento}"` : ""} {a.vale_ate ? `Vale até ${dataBr(a.vale_ate)}.` : ""}
+        </p>
+      </div>
+    );
+  }
+  const pagas = mensalidades.filter((c) => c.status === "paga").map((c) => c.vencimento);
   return (
-    <p className="dinheiro mt-1 text-grafite">
-      Plano {a.plano_nome}: {reais(a.valor_centavos)} todo mês, {forma}. A primeira vence em {dataBr(a.primeiro_vencimento)}.
-    </p>
+    <div className="mt-1 space-y-4">
+      <p className="dinheiro text-grafite">
+        Plano {a.plano_nome}: {reais(a.valor_centavos)} todo mês, {forma}. A primeira vence em {dataBr(a.primeiro_vencimento)}.
+      </p>
+      <CancelarProtecao
+        quem="equipe"
+        acao={cancelarAProtecao.bind(null, negociacao.id)}
+        valeAte={valeAteSeCancelar(a.primeiro_vencimento, pagas)}
+        de={`de ${negociacao.cliente_nome}`}
+      />
+    </div>
   );
 }
 

@@ -4,12 +4,23 @@ import { refresh } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import { gerarCobranca, programarMensalidade, type SemCobranca } from "@/application/cobranca";
-import { lerCpf, pagosAConferir, pixQueFechou, primeiraCobranca, type PixFeito, type PreparoDoPix } from "@/domain/cobranca";
+import { cancelarProtecao } from "@/application/protecao";
+import {
+  DETALHE_DO_CANCELAMENTO,
+  lerCpf,
+  MOTIVOS_DO_CANCELAMENTO,
+  pagosAConferir,
+  pixQueFechou,
+  primeiraCobranca,
+  type MotivoDoCancelamento,
+  type PixFeito,
+  type PreparoDoPix,
+} from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
 import { acharEtapa } from "@/domain/negociacao";
 import { asaas, ErroDoAsaas, simularAtraso, simularPagamento, situacaoDaChave } from "@/infrastructure/asaas";
 import { linkDaProposta } from "@/infrastructure/site";
-import { aceitarNoBanco, bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
+import { aceitarNoBanco, bancoDaProtecao, bancoDeCobrancas, lerCobrancas } from "@/infrastructure/supabase/cobrancas";
 import { ErroDoBanco, lerCotacoesDaNegociacao, lerNegociacao, lerPipelines, moverNegociacao } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, reais } from "@/lib/formato";
@@ -29,7 +40,7 @@ const MOTIVO: Record<SemCobranca, string> = {
   sem_link: "O Asaas não mandou a página de pagamento. Tente de novo em alguns minutos.",
 };
 
-function explicarFalha(e: unknown): Retorno {
+function explicarFalha(e: unknown, padrao = "Não deu para gerar o Pix agora. Tente de novo."): Retorno {
   if (e instanceof ErroDoAsaas) {
     if (e.codigo === "sem_chave") return { erro: SEM_ASAAS };
     if (e.status === 400 && /cpf/i.test(`${e.codigo ?? ""} ${e.descricao}`)) return { erros: { cpf: "O Asaas não aceitou este CPF. Confira os números." } };
@@ -38,7 +49,7 @@ function explicarFalha(e: unknown): Retorno {
     return { erro: "O Asaas não respondeu agora. Tente de novo em alguns minutos." };
   }
   if (e instanceof ErroDoBanco && e.explicacao) return { erro: e.explicacao };
-  return { erro: "Não deu para gerar o Pix agora. Tente de novo." };
+  return { erro: padrao };
 }
 
 /**
@@ -257,4 +268,37 @@ export async function simular(negociacao: string, cobranca: string, oque: "pagam
     return explicarFalha(e);
   }
   return { ok: oque === "pagamento" ? "Pagamento simulado. O aviso do Asaas chega em alguns segundos." : "Vencimento simulado. O aviso do Asaas chega em alguns segundos." };
+}
+
+const regraDoCancelamento = z.object({
+  negociacao: id,
+  motivo: z.enum(Object.keys(MOTIVOS_DO_CANCELAMENTO) as [MotivoDoCancelamento, ...MotivoDoCancelamento[]], "Escolha o motivo do cancelamento."),
+  detalhe: z.string().max(DETALHE_DO_CANCELAMENTO, `Escreva até ${DETALHE_DO_CANCELAMENTO} caracteres.`),
+});
+
+/**
+ * RF49. Quem cuida da venda (o vendedor dela ou o administrador) cancela a proteção pelo painel. A
+ * negociação é lida com a sessão: a de outro vendedor não volta, e o cancelamento não acontece.
+ */
+export async function cancelarAProtecao(negociacao: string, motivo: string, detalhe: string): Promise<Retorno> {
+  const perfil = await exigirSessao();
+  const r = regraDoCancelamento.safeParse({ negociacao, motivo, detalhe });
+  if (!r.success) return { erro: r.error.issues[0]?.message ?? "Escolha o motivo do cancelamento." };
+  try {
+    if (!(await lerNegociacao(r.data.negociacao))) return { erro: SUMIU };
+    const c = await cancelarProtecao(
+      { asaas, banco: bancoDaProtecao },
+      { negociacao: r.data.negociacao, quem: "equipe", autor: perfil.id, motivo: r.data.motivo, detalhe: r.data.detalhe },
+    );
+    if (c.situacao === "erro") {
+      if (c.motivo === "ja_cancelada") return { erro: "Esta proteção já estava cancelada. Atualize a página." };
+      if (c.motivo === "sem_assinatura") return { erro: "Esta venda ainda não tem mensalidade programada no Asaas: não há o que cancelar." };
+      return { erro: "Escolha o motivo do cancelamento." };
+    }
+    refresh();
+    return { ok: `Proteção cancelada. Ela vale até ${dataBr(c.vale_ate)}, e as mensalidades em aberto saíram do Asaas.` };
+  } catch (e) {
+    console.error("Proteção não cancelada:", e instanceof Error ? e.message : e);
+    return explicarFalha(e, "Não deu para cancelar agora. Tente de novo.");
+  }
 }
