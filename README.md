@@ -74,7 +74,8 @@ No Supabase, desligue o cadastro público em **Authentication › Sign In**: que
 | --- | --- |
 | `npm run dev` | Sobe o sistema na máquina |
 | `npm test` | Roda os testes |
-| `npm run verificar` | Testes, tipos, lint e build |
+| `npm run teste:banco` | Roda os testes do banco num Postgres na memória (PGlite), com todas as migrations em ordem: não precisa de chave nem de internet |
+| `npm run verificar` | Testes, testes do banco, tipos, lint e build |
 | `npm run conexao` | Testa o acesso ao Supabase |
 | `npm run carga` | Devolve preços e planos aos valores do `data/dados.json` |
 | `npm run usuarios` | Cria um administrador e dois vendedores de teste |
