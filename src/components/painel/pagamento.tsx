@@ -38,7 +38,7 @@ export function BotaoDeAcao({ acao, rotulo, icone, estilo = "secundario" }: {
   acao: () => Promise<Retorno>;
   rotulo: string;
   icone?: NomeDoIcone;
-  estilo?: "principal" | "secundario" | "discreto";
+  estilo?: "principal" | "secundario" | "discreto" | "perigo";
 }) {
   const [ocupado, iniciar] = useTransition();
   return (

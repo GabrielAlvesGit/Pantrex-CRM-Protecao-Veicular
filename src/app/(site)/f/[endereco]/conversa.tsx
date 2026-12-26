@@ -488,7 +488,7 @@ function Resumo({ pedeVeiculo, semVeiculo, textoDe, naConta }: { pedeVeiculo: bo
 }
 
 function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }) {
-  const { cliente, numero, vendedor, proposta, comVeiculo, naConta } = pronto;
+  const { cliente, numero, vendedor, proposta, comVeiculo, foraDaTabela, naConta } = pronto;
   return (
     <>
       <DoBot>
@@ -497,9 +497,11 @@ function Final({ pronto, pedeVeiculo }: { pronto: Pronto; pedeVeiculo: boolean }
       <DoBot>
         {proposta
           ? `A sua cotação já saiu, com os planos e os preços de hoje. ${vendedor} vai atender você e tirar as dúvidas pelo WhatsApp.`
-          : comVeiculo
-            ? `${vendedor} vai conferir os valores do seu veículo e chamar você no WhatsApp.`
-            : `${vendedor} vai chamar você no WhatsApp${pedeVeiculo ? " com os planos e os valores" : ""}.`}
+          : foraDaTabela
+            ? `O seu veículo não tem plano na nossa tabela de preços. ${vendedor} confere os dados com você pelo WhatsApp: se algum estiver errado, a cotação é refeita.`
+            : comVeiculo
+              ? `${vendedor} vai conferir os valores do seu veículo e chamar você no WhatsApp.`
+              : `${vendedor} vai chamar você no WhatsApp${pedeVeiculo ? " com os planos e os valores" : ""}.`}
       </DoBot>
       {naConta && <DoBot>O pedido também está na sua área do cliente: lá você vê a proposta, paga e acompanha, quando quiser.</DoBot>}
     </>

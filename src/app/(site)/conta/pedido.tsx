@@ -7,6 +7,7 @@ import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, plural, reais } from "@/lib/for
 
 const SITUACAO: Record<SituacaoDoPedido["tipo"], [nome: string, tom: string]> = {
   em_analise: ["Em análise", "bg-ceu-claro text-noite"],
+  fora_da_tabela: ["Fora da tabela", "bg-aurora text-noite"],
   proposta_pronta: ["Proposta pronta", "bg-ceu-claro text-indigo-fundo"],
   proposta_vencida: ["Proposta vencida", "bg-nevoa text-grafite"],
   pix_vencido: ["Pix vencido", "bg-aurora text-noite"],
@@ -91,6 +92,16 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, conversar, pagamento
   switch (s.tipo) {
     case "em_analise":
       return { texto: <p>{vendedor} confere os dados do seu veículo e manda a proposta pelo WhatsApp.</p>, acoes: null };
+    case "fora_da_tabela":
+      return {
+        texto: (
+          <p>
+            Este veículo não tem plano na nossa tabela de preços. {vendedor} confere os dados com você pelo WhatsApp: se algum estiver
+            errado, a cotação é refeita.
+          </p>
+        ),
+        acoes: pedir("O meu veículo ficou fora da tabela. Pode conferir os dados comigo?", `Falar com ${vendedor}`),
+      };
     case "proposta_pronta":
       return {
         texto: <p>Os planos e os preços valem até {dataBr(s.ate)}. Escolha o plano e pague pelo Pix ou pelo cartão.</p>,

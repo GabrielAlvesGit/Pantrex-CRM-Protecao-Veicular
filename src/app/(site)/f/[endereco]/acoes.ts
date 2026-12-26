@@ -147,6 +147,8 @@ export interface Pronto {
   proposta: string | null;
   /** O veículo entrou no pedido (achado na FIPE) */
   comVeiculo: boolean;
+  /** A cotação saiu sem plano para o veículo: o consultor confere os dados com o cliente */
+  foraDaTabela: boolean;
   /** RF47: o pedido entrou na conta do cliente, que acompanha pela área do cliente */
   naConta: boolean;
 }
@@ -179,15 +181,16 @@ export async function enviar(recebido: unknown): Promise<Envio> {
       conversa: dados.conversa, cliente_nome: dados.nome, cliente_celular: dados.celular, cliente_email: dados.email, uf: dados.uf, ...veiculo,
       ...(naConta && { conta_id: logada.id }),
     });
-    const proposta = await cotar(pedido, dados.conversa);
+    const cotacao = await cotar(pedido, dados.conversa);
     return {
       pronto: {
         numero: pedido.numero,
         vendedor: pedido.vendedor,
         whatsapp: pedido.whatsapp,
         cliente: primeiroNome(dados.nome),
-        proposta,
+        proposta: cotacao?.status === "ok" ? cotacao.token : null,
         comVeiculo: "marca" in veiculo,
+        foraDaTabela: cotacao?.status === "fora_da_tabela",
         naConta,
       },
     };
@@ -212,13 +215,12 @@ async function veiculoDaFipe(campos: Record<string, unknown>) {
 }
 
 /** O pedido já entrou: se a cotação falhar, o vendedor cota pelo painel, e o cliente não fica sem resposta */
-async function cotar(pedido: PedidoRecebido, chave: string): Promise<string | null> {
+async function cotar(pedido: PedidoRecebido, chave: string) {
   try {
-    const r = await cotarPeloSite(
+    return await cotarPeloSite(
       { fontes: fontesDoServidor, gravador: gravadorDeCotacao, sortearToken: () => randomBytes(18).toString("base64url") },
       { negociacao: pedido.negociacao, autor: pedido.autor, chave, hoje: hojeEmSaoPaulo() },
     );
-    return r?.token ?? null;
   } catch (e) {
     console.error(e);
     return null;

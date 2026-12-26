@@ -121,13 +121,14 @@ export async function gerarCotacao(
 
 /**
  * RF41. A conversa do site cota sozinha, com a base de quem vai atender e sem plano escolhido: a
- * proposta mostra todos. Devolve o endereço da proposta só quando há planos para mostrar; sem
- * veículo, sem estado ou fora da tabela, o pedido segue sem ela e o vendedor completa.
+ * proposta mostra todos. Devolve o endereço da proposta só quando há planos para mostrar. Fora da
+ * tabela, a cotação fica gravada com o motivo e o cliente fica sabendo; sem veículo ou sem estado,
+ * o pedido segue sem cotação e o vendedor completa.
  */
 export async function cotarPeloSite(
   deps: { fontes: FontesDePreco; gravador: GravadorDeCotacao; sortearToken: () => string },
   pedido: { negociacao: Negociacao; autor: { id: string; nome: string; whatsapp: string; base_id: string }; chave: string; hoje: string },
-): Promise<{ token: string } | null> {
+): Promise<{ status: "ok"; token: string } | { status: "fora_da_tabela" } | null> {
   const { negociacao, autor, chave, hoje } = pedido;
   if (!podeCotar(negociacao)) return null;
   const r = await gerarCotacao(
@@ -140,5 +141,6 @@ export async function cotarPeloSite(
       autor: { id: autor.id, nome: autor.nome, whatsapp: autor.whatsapp },
     },
   );
-  return r.situacao === "gerada" && r.status === "ok" ? { token: r.token } : null;
+  if (r.situacao !== "gerada") return null;
+  return r.status === "ok" ? { status: "ok", token: r.token } : { status: "fora_da_tabela" };
 }

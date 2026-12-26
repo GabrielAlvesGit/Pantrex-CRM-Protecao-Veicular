@@ -187,9 +187,17 @@ const pedido = (p: Partial<PedidoDoCliente> = {}): PedidoDoCliente => ({
 });
 
 describe("em que pé está o pedido, para o cliente (RF47)", () => {
-  it("sem proposta, ou sem plano para o veículo: o consultor está analisando", () => {
+  it("sem proposta: o consultor está analisando", () => {
     expect(situacaoDoPedido(pedido({ cotacao: null }), HOJE)).toEqual({ tipo: "em_analise" });
-    expect(situacaoDoPedido(pedido({ cotacao: { token: "t", valida_ate: null, status: "fora_da_tabela" } }), HOJE)).toEqual({ tipo: "em_analise" });
+  });
+
+  it("sem plano para o veículo: fora da tabela, até o consultor cotar de novo ou encerrar", () => {
+    const fora = { token: "t", valida_ate: null, status: "fora_da_tabela" };
+    expect(situacaoDoPedido(pedido({ cotacao: fora }), HOJE)).toEqual({ tipo: "fora_da_tabela" });
+    // Encerrado pelo consultor, o pedido não fica preso em "Fora da tabela"
+    expect(situacaoDoPedido(pedido({ cotacao: fora, etapa_tipo: "perdida" }), HOJE)).toEqual({ tipo: "encerrado" });
+    // Uma cotação nova com plano substitui a anterior
+    expect(situacaoDoPedido(pedido(), HOJE)).toEqual({ tipo: "proposta_pronta", ate: "2027-01-02" });
   });
 
   it("proposta pronta até a validade; depois dela, vencida", () => {

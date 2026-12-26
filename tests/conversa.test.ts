@@ -255,7 +255,7 @@ describe("a cotação que a conversa gera (RF41)", () => {
 
   it("cota com a base de quem atende, sem plano escolhido, e marca que veio do site", async () => {
     const { cotar, gravadas } = preparar("P08");
-    expect(await cotar()).toEqual({ token: "tok" });
+    expect(await cotar()).toEqual({ status: "ok", token: "tok" });
     expect(gravadas).toHaveLength(1);
     expect(gravadas[0]).toMatchObject({ origem: "site", criado_por: "v1", chave: "k1", status: "ok", mensalidade_centavos: null });
     expect(gravadas[0]!.retrato.entrada).toMatchObject({ base: "ligados-internos", plano: null, cupom_pct: null });
@@ -272,9 +272,9 @@ describe("a cotação que a conversa gera (RF41)", () => {
     expect(r.planos.map((p) => [p.plano, p.mensalidade_final_centavos])).toEqual(esperado.planos.map((p) => [p.plano, p.mensalidade_final_centavos]));
   });
 
-  it("fora da tabela grava a cotação, mas não mostra proposta ao cliente", async () => {
+  it("fora da tabela grava a cotação e avisa, sem mostrar proposta ao cliente", async () => {
     const { cotar, gravadas } = preparar("P06");
-    expect(await cotar()).toBeNull();
+    expect(await cotar()).toEqual({ status: "fora_da_tabela" });
     expect(gravadas[0]?.status).toBe("fora_da_tabela");
   });
 

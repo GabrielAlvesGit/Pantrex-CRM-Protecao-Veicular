@@ -81,6 +81,8 @@ export interface PedidoDoCliente {
 
 export type SituacaoDoPedido =
   | { tipo: "em_analise" }
+  /** A última cotação não achou plano para o veículo: o consultor confere os dados com o cliente */
+  | { tipo: "fora_da_tabela" }
   | { tipo: "proposta_pronta"; ate: string }
   | { tipo: "proposta_vencida" }
   | { tipo: "pix_vencido" }
@@ -145,6 +147,7 @@ export function situacaoDoPedido(
     const pix = cobrancas.filter((c) => c.tipo === "primeira" && c.status === "pendente").sort((a, b) => b.criada_em.localeCompare(a.criada_em))[0];
     return { tipo: "aguardando", vencimento: selo.vencimento, link: pix?.link ?? null };
   }
+  if (cotacao?.status === "fora_da_tabela") return { tipo: "fora_da_tabela" };
   if (!cotacao || cotacao.status !== "ok" || !cotacao.valida_ate) return { tipo: "em_analise" };
   if (cotacao.valida_ate < hoje) return { tipo: "proposta_vencida" };
   if (selo?.tipo === "vencido") return { tipo: "pix_vencido" };

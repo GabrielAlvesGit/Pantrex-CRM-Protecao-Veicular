@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { regraDaPipeline, regraDoFormulario } from "@/application/pipelines";
 import {
-  acharEtapa, antesDoEnvio, ehDeVenda, etapasDeEntrada, etapasDoTipo, gruposParaMover, nomeDoVeiculo, podeCotar, type Negociacao, type Pipeline,
+  acharEtapa, antesDoEnvio, ehDeVenda, etapasDeEntrada, etapasDoTipo, foraDaTabelaParaOCliente, gruposParaMover, nomeDoVeiculo, podeCotar,
+  type Negociacao, type Pipeline,
 } from "@/domain/negociacao";
+import { reais } from "@/lib/formato";
 import { validar } from "@/lib/formulario";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -132,3 +134,20 @@ describe("regra do formulário (RF34)", () => {
   });
 });
 
+describe("aviso ao cliente quando o veículo fica fora da tabela", () => {
+  const quem = { cliente: "  Gabriel Josué Viana ", vendedor: "Júlia", veiculo: "Chevrolet Onix 1.0" };
+  const aviso = (r: Parameters<typeof foraDaTabelaParaOCliente>[0]) => foraDaTabelaParaOCliente(r, quem, reais);
+
+  it("começa pelo primeiro nome, assina com quem atende e pede para conferir os dados", () => {
+    const texto = aviso({ motivo: "nao_coberto", teto_centavos: null, cobre_desde: null });
+    expect(texto.startsWith("Olá, Gabriel! Aqui é Júlia, da Pantrex.")).toBe(true);
+    expect(texto).toContain("Conferi a cotação do Chevrolet Onix 1.0 e, por enquanto, não consigo fazer a proteção: esse modelo não está na nossa tabela de preços.");
+    expect(texto).toContain("me conta aqui que eu refaço a cotação");
+  });
+
+  it("diz o motivo de cada caso, sem o nome interno da categoria", () => {
+    expect(aviso({ motivo: "ano_nao_coberto", teto_centavos: null, cobre_desde: 2010 })).toContain("para essa marca, a nossa cobertura começa no ano 2010.");
+    expect(aviso({ motivo: "sem_faixa", teto_centavos: null, cobre_desde: null })).toContain("ainda não temos preço para esse tipo de veículo.");
+    expect(aviso({ motivo: "acima_do_teto", teto_centavos: 30000000, cobre_desde: null })).toContain(`o valor FIPE dele passa do limite de ${reais(30000000)} que a gente cobre.`);
+  });
+});

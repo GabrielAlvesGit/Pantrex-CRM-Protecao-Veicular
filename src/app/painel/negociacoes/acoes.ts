@@ -12,7 +12,8 @@ import type { ResultadoDaCotacao } from "@/domain/tipos";
 import { asaas } from "@/infrastructure/asaas";
 import { bancoDeCobrancas } from "@/infrastructure/supabase/cobrancas";
 import {
-  ErroDoBanco, fontesDePreco, gravadorDeCotacao, lerNegociacao, lerPipelines, moverNegociacao, registrarEnvio, salvarNegociacao,
+  ErroDoBanco, fontesDePreco, gravadorDeCotacao, lerCotacoesDaNegociacao, lerNegociacao, lerPipelines, moverNegociacao, registrarEnvio,
+  salvarNegociacao,
 } from "@/infrastructure/supabase/repositorios";
 import { exigirSessao, type Perfil } from "@/infrastructure/supabase/sessao";
 import { validar, type Retorno } from "@/lib/formulario";
@@ -60,6 +61,31 @@ export async function mover(negociacao: string, para: string, motivo?: string): 
   }
   refresh();
   return {};
+}
+
+/**
+ * O veículo ficou fora da tabela e não há outro dado a corrigir: a negociação vai para a etapa de perda
+ * da própria pipeline, com o motivo já escrito. Só vale enquanto a cotação mais recente é a sem plano.
+ */
+export async function encerrarForaDaTabela(negociacao: string): Promise<Retorno> {
+  await exigirSessao();
+  if (!z.uuid().safeParse(negociacao).success) return { erro: "Negociação inválida." };
+  try {
+    const [n, pipelines, cotacoes] = await Promise.all([lerNegociacao(negociacao), lerPipelines(), lerCotacoesDaNegociacao(negociacao)]);
+    if (!n) return { erro: "Essa negociação não existe mais. Atualize a página." };
+    if (cotacoes[0]?.status !== "fora_da_tabela") return { erro: "A cotação mais recente já tem plano. Atualize a página." };
+    const onde = acharEtapa(pipelines, n.etapa_id);
+    if (onde?.etapa.tipo !== "aberta" || onde.pipeline.arquivada) return { erro: "Esta negociação já saiu das etapas em aberto. Atualize a página." };
+    const perda = [...onde.pipeline.etapas].sort((a, b) => a.ordem - b.ordem).find((e) => e.tipo === "perdida");
+    if (!perda) return { erro: `A pipeline ${onde.pipeline.nome} não tem etapa de perda. Mova a negociação pela lista de etapas.` };
+    await moverNegociacao(n.id, perda.id, "Veículo fora da tabela");
+  } catch (e) {
+    console.error(e);
+    if (e instanceof ErroDoBanco && e.explicacao) return { erro: e.explicacao };
+    return { erro: "Não deu para encerrar a negociação. Tente de novo." };
+  }
+  refresh();
+  return { ok: "Negociação encerrada: veículo fora da tabela." };
 }
 
 export async function marcarEnvio(cotacao: string, meio: "whatsapp" | "link"): Promise<Retorno> {

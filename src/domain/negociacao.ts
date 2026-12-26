@@ -207,3 +207,30 @@ export function explicarForaDaTabela(
       return `O valor FIPE passa do limite de ${emReais(r.teto_centavos ?? 0)} ${tipo}.`;
   }
 }
+
+/** O motivo de não haver plano, dito para o cliente: sem o nome da categoria, que é coisa da tabela */
+function porQueFicouFora(r: Pick<ResultadoForaDaTabela, "motivo" | "teto_centavos" | "cobre_desde">, emReais: (centavos: number) => string): string {
+  switch (r.motivo) {
+    case "nao_coberto":
+      return "esse modelo não está na nossa tabela de preços";
+    case "ano_nao_coberto":
+      return `para essa marca, a nossa cobertura começa no ano ${r.cobre_desde}`;
+    case "sem_faixa":
+      return "ainda não temos preço para esse tipo de veículo";
+    case "acima_do_teto":
+      return `o valor FIPE dele passa do limite de ${emReais(r.teto_centavos ?? 0)} que a gente cobre`;
+  }
+}
+
+/** A mensagem do vendedor no WhatsApp quando o veículo fica fora da tabela, com o pedido para conferir os dados */
+export function foraDaTabelaParaOCliente(
+  r: Pick<ResultadoForaDaTabela, "motivo" | "teto_centavos" | "cobre_desde">,
+  quem: { cliente: string; vendedor: string; veiculo: string },
+  emReais: (centavos: number) => string,
+): string {
+  return [
+    `Olá, ${quem.cliente.trim().split(/\s+/)[0]}! Aqui é ${quem.vendedor}, da Pantrex.`,
+    `Conferi a cotação do ${quem.veiculo} e, por enquanto, não consigo fazer a proteção: ${porQueFicouFora(r, emReais)}.`,
+    "Se algum dado estiver diferente do documento do veículo, como o modelo, a versão ou o ano, me conta aqui que eu refaço a cotação.",
+  ].join("\n\n");
+}

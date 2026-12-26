@@ -120,7 +120,12 @@ export default async function DetalheDaNegociacao({ params, searchParams }: Page
                   {ultima && cotavel && <BotaoLink estilo="secundario" icone="mais" href={`/painel/negociacoes/${id}/cotar`}>Nova cotação</BotaoLink>}
                 </div>
                 {ultima ? (
-                  <CartaoDaCotacao cotacao={ultima} negociacao={negociacao} atual />
+                  <CartaoDaCotacao
+                    cotacao={ultima}
+                    negociacao={negociacao}
+                    atual
+                    emAberto={onde?.etapa.tipo === "aberta" && !onde.pipeline.arquivada}
+                  />
                 ) : !cotavel ? (
                   <Vazio titulo="Falta o veículo para cotar">
                     <p>O contato já está salvo. Com o veículo e o estado, os preços aparecem na hora.</p>
