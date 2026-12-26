@@ -194,6 +194,7 @@ export async function programar(negociacao: string): Promise<Retorno> {
     if (!(await lerNegociacao(negociacao))) return { erro: SUMIU };
     const r = await programarMensalidade({ asaas, banco: bancoDeCobrancas }, negociacao);
     if (r === "sem_pagamento") return { erro: "A mensalidade é programada depois que o primeiro Pix é pago." };
+    if (r === "em_andamento") return { erro: "A mensalidade está sendo programada agora. Atualize a página em alguns segundos." };
     refresh();
     return { ok: r === "programada" ? "Mensalidade programada no Asaas." : "A mensalidade já estava programada." };
   } catch (e) {
@@ -279,6 +280,7 @@ const regraDoCancelamento = z.object({
 /**
  * RF49. Quem cuida da venda (o vendedor dela ou o administrador) cancela a proteção pelo painel. A
  * negociação é lida com a sessão: a de outro vendedor não volta, e o cancelamento não acontece.
+ * Em até 7 dias do primeiro pagamento, o servidor devolve o pagamento pelo Asaas antes de cancelar.
  */
 export async function cancelarAProtecao(negociacao: string, motivo: string, detalhe: string): Promise<Retorno> {
   const perfil = await exigirSessao();
@@ -288,17 +290,33 @@ export async function cancelarAProtecao(negociacao: string, motivo: string, deta
     if (!(await lerNegociacao(r.data.negociacao))) return { erro: SUMIU };
     const c = await cancelarProtecao(
       { asaas, banco: bancoDaProtecao },
-      { negociacao: r.data.negociacao, quem: "equipe", autor: perfil.id, motivo: r.data.motivo, detalhe: r.data.detalhe },
+      { negociacao: r.data.negociacao, quem: "equipe", autor: perfil.id, motivo: r.data.motivo, detalhe: r.data.detalhe, hoje: hojeEmSaoPaulo() },
     );
     if (c.situacao === "erro") {
       if (c.motivo === "ja_cancelada") return { erro: "Esta proteção já estava cancelada. Atualize a página." };
       if (c.motivo === "sem_assinatura") return { erro: "Esta venda ainda não tem mensalidade programada no Asaas: não há o que cancelar." };
+      if (c.motivo === "ocupada") return { erro: "Outra mudança desta mensalidade está em andamento no Asaas. Espere um instante e tente de novo." };
+      if (c.motivo === "devolvido_sem_cancelar") {
+        refresh();
+        return { erro: "A devolução ao cliente já foi feita no Asaas, mas o cancelamento não terminou agora. Tente de novo em alguns minutos: a devolução não se repete." };
+      }
       return { erro: "Escolha o motivo do cancelamento." };
     }
     refresh();
+    if (c.reembolso) {
+      return {
+        ok: c.reembolso.ja_devolvido
+          ? `Proteção cancelada. O pagamento de ${reais(c.reembolso.valor_centavos)} já tinha voltado para o cliente, a proteção acaba hoje e as mensalidades em aberto saíram do Asaas.`
+          : `Proteção cancelada. ${reais(c.reembolso.valor_centavos)} voltam para o cliente pelo Asaas, a proteção acaba hoje e as mensalidades em aberto saíram do Asaas.`,
+      };
+    }
     return { ok: `Proteção cancelada. Ela vale até ${dataBr(c.vale_ate)}, e as mensalidades em aberto saíram do Asaas.` };
   } catch (e) {
     console.error("Proteção não cancelada:", e instanceof Error ? e.message : e);
+    // A devolução vem antes de tudo: se o Asaas recusou (falta de saldo, por exemplo), nada mudou
+    if (e instanceof ErroDoAsaas && e.status === 400) {
+      return { erro: `O Asaas recusou: ${e.descricao.replace(/[.\s]+$/, "")}. A proteção não foi cancelada.` };
+    }
     return explicarFalha(e, "Não deu para cancelar agora. Tente de novo.");
   }
 }

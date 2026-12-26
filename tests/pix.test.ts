@@ -74,6 +74,7 @@ function cobranca(parte: Partial<Cobranca>): Cobranca {
     cartao_bandeira: null,
     cartao_final: null,
     comprovante: null,
+    contestada_em: null,
     paga_em: null,
     criada_em: "2026-12-25T10:00:00Z",
     ...parte,
@@ -94,6 +95,12 @@ function montar(
     recusa?: CobrancaRecusada;
     /** A cotação mais recente da negociação no banco */
     ultima?: string;
+    /** Assinaturas que o Asaas ainda tem com a referência da venda */
+    sobras?: string[];
+    /** O Asaas não apaga a assinatura */
+    apagarFalha?: boolean;
+    /** Outra operação da venda está no Asaas */
+    ocupada?: boolean;
   } = {},
 ) {
   const chamadas: string[] = [];
@@ -124,7 +131,12 @@ function montar(
     ),
     pagamentosDaAssinatura: async () => [{ id: "pay_mes1", value: 248.05, dueDate: "2027-01-25", status: "PENDING", invoiceUrl: null }],
     mudarValorDaAssinatura: async (id, valor) => void chamadas.push(`mudar valor ${id} ${valor}`),
-    apagarAssinatura: async (id) => void chamadas.push(`apagar assinatura ${id}`),
+    apagarAssinatura: async (id) => {
+      chamadas.push(`apagar assinatura ${id}`);
+      if (opcoes.apagarFalha) throw new Error("o Asaas não respondeu");
+    },
+    assinaturasDaVenda: async (referencia) => (chamadas.push(`procurar assinaturas ${referencia}`), opcoes.sobras ?? []),
+    devolverPagamento: async (id) => void chamadas.push(`devolver ${id}`),
   };
   const banco: BancoDeCobrancas = {
     pixDaNegociacao: async () => existentes,
@@ -138,6 +150,8 @@ function montar(
     cancelarNoBanco: async (id, autor) => void chamadas.push(`cancelar no banco ${id} por ${autor ?? "cliente"}`),
     vendaParaProgramar: async () => null,
     registrarAssinatura: async () => true,
+    reservar: async (negociacao, operacao) => (chamadas.push(`reservar ${negociacao} ${operacao}`), opcoes.ocupada ? null : "res-1"),
+    liberar: async (negociacao, reserva) => void chamadas.push(`liberar ${negociacao} ${reserva}`),
   };
   return { asaas, banco, chamadas, gravados };
 }
@@ -353,6 +367,9 @@ describe("cotação nova (RF44)", () => {
   });
 });
 
+const RESERVAR = "reservar neg-1 programar";
+const LIBERAR = "liberar neg-1 res-1";
+
 describe("programar a mensalidade (RF44)", () => {
   const venda: VendaParaProgramar = {
     numero: 42,
@@ -380,8 +397,9 @@ describe("programar a mensalidade (RF44)", () => {
     );
     expect(r).toBe("programada");
     // 01h30 de 26/12 em UTC ainda é 25/12 em São Paulo
-    expect(chamadas).toEqual(["criar assinatura pix cus_1 24805 2027-01-25"]);
+    expect(chamadas).toEqual([RESERVAR, "procurar assinaturas neg-1", "criar assinatura pix cus_1 24805 2027-01-25", LIBERAR]);
     expect(registradas[0]).toMatchObject({
+      reserva: "res-1",
       asaas_id: "sub_nova",
       forma: "pix",
       plano: "essencial",
@@ -402,7 +420,13 @@ describe("programar a mensalidade (RF44)", () => {
       "neg-1",
     );
     expect(r).toBe("programada");
-    expect(chamadas).toEqual(["ler cartao pay_pago", "criar assinatura cartao cus_1 24805 2027-01-25 com tok_abc12345 200.10.20.30"]);
+    expect(chamadas).toEqual([
+      RESERVAR,
+      "procurar assinaturas neg-1",
+      "ler cartao pay_pago",
+      "criar assinatura cartao cus_1 24805 2027-01-25 com tok_abc12345 200.10.20.30",
+      LIBERAR,
+    ]);
     expect(registradas[0]).toMatchObject({ forma: "cartao", cartao_bandeira: "VISA", cartao_final: "2220", automatica: true });
     // O token nunca chega ao banco
     expect(JSON.stringify(registradas[0])).not.toContain("tok_abc12345");
@@ -420,7 +444,7 @@ describe("programar a mensalidade (RF44)", () => {
         { asaas, banco: { ...banco, vendaParaProgramar: async () => noCartao(ip), registrarAssinatura: async (p) => (registradas.push(p), true) } },
         "neg-1",
       );
-      expect(chamadas.at(-1)).toBe("criar assinatura cartao cus_1 24805 2027-01-25");
+      expect(chamadas.at(-2)).toBe("criar assinatura cartao cus_1 24805 2027-01-25");
       expect(registradas[0]).toMatchObject({ forma: "cartao", automatica: false });
     }
   });
@@ -437,6 +461,49 @@ describe("programar a mensalidade (RF44)", () => {
     const { asaas, banco, chamadas } = montar();
     const r = await programarMensalidade({ asaas, banco: { ...banco, vendaParaProgramar: async () => venda, registrarAssinatura: async () => false } }, "neg-1");
     expect(r).toBe("ja_estava");
-    expect(chamadas.at(-1)).toBe("apagar assinatura sub_nova");
+    expect(chamadas.slice(-2)).toEqual(["apagar assinatura sub_nova", LIBERAR]);
+  });
+
+  it("uma tentativa que caiu no meio deixou uma assinatura no Asaas: ela sai antes da nova nascer", async () => {
+    const { asaas, banco, chamadas } = montar({ sobras: ["sub_orfa"] });
+    expect(await programarMensalidade({ asaas, banco: { ...banco, vendaParaProgramar: async () => venda } }, "neg-1")).toBe("programada");
+    expect(chamadas).toEqual([
+      RESERVAR,
+      "procurar assinaturas neg-1",
+      "apagar assinatura sub_orfa",
+      "criar assinatura pix cus_1 24805 2027-01-25",
+      LIBERAR,
+    ]);
+  });
+
+  it("se a assinatura que sobrou não sai do Asaas, a nova não nasce: o cliente nunca paga duas", async () => {
+    const { asaas, banco, chamadas } = montar({ sobras: ["sub_orfa"], apagarFalha: true });
+    await expect(programarMensalidade({ asaas, banco: { ...banco, vendaParaProgramar: async () => venda } }, "neg-1")).rejects.toThrow("não respondeu");
+    expect(chamadas).toEqual([RESERVAR, "procurar assinaturas neg-1", "apagar assinatura sub_orfa", LIBERAR]);
+  });
+
+  it("com outra programação da venda em andamento, espera: nada é criado", async () => {
+    const { asaas, banco, chamadas } = montar({ ocupada: true });
+    expect(await programarMensalidade({ asaas, banco: { ...banco, vendaParaProgramar: async () => venda } }, "neg-1")).toBe("em_andamento");
+    expect(chamadas).toEqual([RESERVAR]);
+  });
+
+  it("outra chamada programou entre a primeira leitura e a reserva: confere de novo e não cria outra", async () => {
+    const { asaas, banco, chamadas } = montar();
+    let leituras = 0;
+    const vendaParaProgramar = async () => (leituras++ === 0 ? venda : { ...venda, programada: true });
+    expect(await programarMensalidade({ asaas, banco: { ...banco, vendaParaProgramar } }, "neg-1")).toBe("ja_estava");
+    expect(chamadas).toEqual([RESERVAR, LIBERAR]);
+  });
+
+  it("o banco falha ao gravar: a assinatura nova sai do Asaas, e o erro sobe", async () => {
+    const { asaas, banco, chamadas } = montar();
+    const registrarAssinatura = async (): Promise<boolean> => {
+      throw new Error("o banco não respondeu");
+    };
+    await expect(programarMensalidade({ asaas, banco: { ...banco, vendaParaProgramar: async () => venda, registrarAssinatura } }, "neg-1")).rejects.toThrow(
+      "não respondeu",
+    );
+    expect(chamadas.slice(-2)).toEqual(["apagar assinatura sub_nova", LIBERAR]);
   });
 });

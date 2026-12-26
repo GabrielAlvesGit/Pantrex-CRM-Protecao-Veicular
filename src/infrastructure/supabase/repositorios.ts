@@ -109,13 +109,13 @@ export type NegociacaoNaLista = Negociacao & {
   vendedor: { nome: string } | null;
   /** plano_nome: o plano escolhido na cotação, calculado pelo banco a partir do retrato */
   cotacoes: (Pick<Cotacao, "id" | "numero" | "token" | "status" | "valida_ate" | "mensalidade_centavos"> & { plano_nome: string | null })[];
-  /** RF44: os Pix da venda e as mensalidades dela que venceram */
+  /** RF44 e RF48: os Pix da venda e as cobranças dela que venceram ou foram contestadas no cartão */
   pix: CobrancaNoCard[];
-  /** RF45: num caso de inadimplência, as mensalidades vencidas que entraram nele */
+  /** RF45 e RF48: num caso de inadimplência, as cobranças vencidas ou contestadas que entraram nele */
   atrasadas: CobrancaNoCard[];
 };
 
-const NO_CARD = "tipo, status, conferir, vencimento, valor_centavos, paga_em, criada_em";
+const NO_CARD = "tipo, status, conferir, vencimento, valor_centavos, paga_em, criada_em, contestada_em";
 const COM_RESUMO =
   "*, vendedor:perfis(nome), cotacoes(id, numero, token, status, valida_ate, mensalidade_centavos, plano_nome), " +
   `pix:cobrancas!cobrancas_negociacao_id_fkey(${NO_CARD}), atrasadas:cobrancas!cobrancas_caso_id_fkey(${NO_CARD})`;
@@ -131,11 +131,11 @@ export async function listarNegociacoes(etapas: string[], limite: number): Promi
       .in("etapa_id", etapas)
       .order("atualizado_em", { ascending: false })
       .order("numero", { referencedTable: "cotacoes", ascending: false })
-      // A venda pode ter anos de mensalidades: no card, só o Pix e as vencidas contam
-      .or("tipo.eq.primeira,status.eq.vencida", { referencedTable: "pix" })
+      // A venda pode ter anos de mensalidades: no card, só o Pix, as vencidas e as contestadas contam
+      .or("tipo.eq.primeira,status.eq.vencida,contestada_em.not.is.null", { referencedTable: "pix" })
       .order("criada_em", { referencedTable: "pix", ascending: false })
       .limit(20, { referencedTable: "pix" })
-      .eq("atrasadas.status", "vencida")
+      .or("status.eq.vencida,contestada_em.not.is.null", { referencedTable: "atrasadas" })
       .limit(20, { referencedTable: "atrasadas" })
       .limit(limite)
       .returns<NegociacaoNaLista[]>(),

@@ -100,6 +100,16 @@ async function jaApagada(caminho: string): Promise<boolean> {
   }
 }
 
+/** O Asaas recusa devolver duas vezes. Devolvido, ou com a devolução a caminho, é o que se queria */
+async function jaDevolvido(caminho: string): Promise<boolean> {
+  try {
+    const { status } = await pedir<{ status?: string }>("GET", caminho);
+    return status === "REFUNDED" || status === "REFUND_REQUESTED" || status === "REFUND_IN_PROGRESS";
+  } catch {
+    return false;
+  }
+}
+
 /** Só os campos que o sistema usa: o Asaas manda mais, e pode mandar campos novos */
 interface Pagamento {
   id: string;
@@ -235,6 +245,27 @@ export const asaas: Asaas = {
     return lista.data.map(paraOSistema);
   },
 
+  async assinaturasDaVenda(referencia) {
+    const lista = await pedir<Lista<{ id: string; deleted?: boolean; externalReference?: string | null }>>(
+      "GET",
+      `/subscriptions?externalReference=${encodeURIComponent(referencia)}&limit=20`,
+    );
+    // A referência é conferida aqui também: um filtro ignorado traria as assinaturas de todos os clientes
+    return lista.data.filter((s) => !s.deleted && s.externalReference === referencia).map((s) => s.id);
+  },
+
+  async devolverPagamento(pagamento, descricao) {
+    const caminho = `/payments/${encodeURIComponent(pagamento)}`;
+    try {
+      // Sem valor, o Asaas devolve o pagamento inteiro
+      await pedir("POST", `${caminho}/refund`, { description: descricao });
+    } catch (e) {
+      // Já devolvido, por uma tentativa anterior ou no painel do Asaas: o que se queria já aconteceu
+      if (e instanceof ErroDoAsaas && e.status === 400 && (await jaDevolvido(caminho))) return;
+      throw e;
+    }
+  },
+
   async mudarValorDaAssinatura(assinatura, valor_centavos, descricao) {
     await pedir("PUT", `/subscriptions/${encodeURIComponent(assinatura)}`, {
       value: reaisParaOAsaas(valor_centavos),
@@ -275,6 +306,12 @@ const EVENTOS = [
   // RF48: o cartão que não passou, para o vendedor saber que o cliente tentou
   "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED",
   "PAYMENT_REPROVED_BY_RISK_ANALYSIS",
+  // RF48: a contestação no banco do cartão, até ele decidir
+  "PAYMENT_CHARGEBACK_REQUESTED",
+  "PAYMENT_CHARGEBACK_DISPUTE",
+  "PAYMENT_AWAITING_CHARGEBACK_REVERSAL",
+  // RF49: a devolução que não aconteceu
+  "PAYMENT_REFUND_DENIED",
 ];
 
 /** Liga o aviso de pagamento, ou atualiza o que já existe com este endereço (e o token da chave atual) */

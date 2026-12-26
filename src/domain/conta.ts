@@ -1,4 +1,4 @@
-import { seloDoPagamento, valeAteSeCancelar, type CobrancaNoCard, type FormaDePagamento, type QuemCancelou } from "./cobranca";
+import { reembolsoDaVenda, seloDoPagamento, valeAteSeCancelar, type CobrancaNoCard, type FormaDePagamento, type QuemCancelou, type Reembolso } from "./cobranca";
 import type { Leitura } from "./conversa";
 import type { ResultadoOk, TipoDeVeiculo } from "./tipos";
 
@@ -33,6 +33,8 @@ export interface CobrancaDoCliente extends CobrancaNoCard {
   /** O comprovante do Asaas, só nas pagas */
   comprovante: string | null;
   link: string | null;
+  /** O cliente contestou o pagamento no banco do cartão */
+  contestada_em: string | null;
 }
 
 /** A mensalidade programada, como a área do cliente recebe */
@@ -49,6 +51,12 @@ export interface AssinaturaDoCliente {
   cancelada_em: string | null;
   quem_cancelou: QuemCancelou | null;
   vale_ate: string | null;
+  /** O que voltou para ele no cancelamento em até 7 dias */
+  reembolso_centavos: number | null;
+  /** A troca pedida, que vale quando a primeira mensalidade no valor novo for paga */
+  troca_plano: string | null;
+  troca_plano_nome: string | null;
+  troca_valor_centavos: number | null;
 }
 
 /** Um pedido na área do cliente: o que é dele, sem o histórico nem as anotações da equipe */
@@ -181,6 +189,15 @@ export function valeAteSeCancelarHoje(pedido: Pick<PedidoDoCliente, "assinatura"
   return valeAteSeCancelar(a.primeiro_vencimento, pagas);
 }
 
+/**
+ * RF49. O que volta para o cliente se ele cancelar hoje, pela mesma regra do servidor: o pagamento
+ * que fechou a venda, em até 7 dias. Null: nada volta.
+ */
+export function reembolsoSeCancelarHoje(pedido: Pick<PedidoDoCliente, "assinatura" | "cobrancas">, hoje: string): Reembolso | null {
+  if (!pedido.assinatura || pedido.assinatura.cancelada_em) return null;
+  return reembolsoDaVenda(pedido.cobrancas, hoje);
+}
+
 /** Um plano da proposta mais recente, na troca. Os valores saem do servidor; a tela só mostra. */
 export interface PlanoParaTrocar {
   plano: string;
@@ -190,17 +207,20 @@ export interface PlanoParaTrocar {
   atual: boolean;
   /** O mesmo plano de hoje, mas com o valor da proposta nova */
   seu: boolean;
+  /** A troca que ele já pediu: vale quando a primeira mensalidade no valor novo for paga */
+  pedido: boolean;
 }
 
 /** Os planos da proposta mais recente, para trocar, com o mesmo valor que o servidor cobra (primeiraCobranca) */
 export function planosParaTrocar(
   resultado: Pick<ResultadoOk, "planos">,
-  hoje: Pick<AssinaturaDoCliente, "plano" | "plano_nome" | "valor_centavos">,
+  hoje: Pick<AssinaturaDoCliente, "plano" | "plano_nome" | "valor_centavos" | "troca_plano" | "troca_valor_centavos">,
 ): PlanoParaTrocar[] {
   return resultado.planos.map((p) => {
     // Assinatura antiga, de antes de guardar o plano: vale o nome
     const seu = hoje.plano ? p.plano === hoje.plano : p.nome === hoje.plano_nome;
     const atual = seu && p.mensalidade_final_centavos === hoje.valor_centavos;
-    return { plano: p.plano, nome: p.nome, mensalidade_centavos: p.mensalidade_final_centavos, atual, seu: seu && !atual };
+    const pedido = hoje.troca_valor_centavos !== null && p.plano === hoje.troca_plano && p.mensalidade_final_centavos === hoje.troca_valor_centavos;
+    return { plano: p.plano, nome: p.nome, mensalidade_centavos: p.mensalidade_final_centavos, atual, seu: seu && !atual, pedido };
   });
 }

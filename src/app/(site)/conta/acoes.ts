@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { entrarNaArea, regraDaNovaSenha, regraDeEntrar, type Entrada } from "@/application/conta";
-import { cancelarProtecao, trocarPlano, type SemTroca } from "@/application/protecao";
+import { cancelarProtecao, desfazerTroca, trocarPlano, type Desistencia, type SemTroca } from "@/application/protecao";
 import { DETALHE_DO_CANCELAMENTO, motivosDoCancelamento, type MotivoDoCancelamento } from "@/domain/cobranca";
 import { asaas } from "@/infrastructure/asaas";
 import { contarAcesso, ipDe } from "@/infrastructure/supabase/bloqueio";
@@ -75,6 +75,7 @@ export async function sair() {
 // ------------------------------------------------------------------ a proteção (RF49 e RF50)
 const SEM_PEDIDO = "Não achamos este pedido na sua conta. Atualize a página.";
 const FALE_COM_O_VENDEDOR = "Tente de novo em alguns minutos ou fale com o seu vendedor pelo WhatsApp.";
+const OCUPADA = "Outra mudança desta proteção está sendo feita agora. Espere um instante e tente de novo.";
 const MOTIVOS_DO_CLIENTE = motivosDoCancelamento("cliente") as [MotivoDoCancelamento, ...MotivoDoCancelamento[]];
 
 const regraDoCancelamento = z.object({
@@ -85,7 +86,8 @@ const regraDoCancelamento = z.object({
 
 /**
  * RF49. O cliente cancela a proteção na área dele, sem precisar chamar ninguém. O pedido é lido
- * pela conta logada: o número de um pedido de outra pessoa não acha nada.
+ * pela conta logada: o número de um pedido de outra pessoa não acha nada. Em até 7 dias do primeiro
+ * pagamento, o dinheiro volta inteiro antes do cancelamento.
  */
 export async function cancelarMinhaProtecao(numero: number, motivo: string, detalhe: string): Promise<Retorno> {
   const conta = await exigirConta();
@@ -96,18 +98,31 @@ export async function cancelarMinhaProtecao(numero: number, motivo: string, deta
     if (!pedido) return { erro: SEM_PEDIDO };
     const c = await cancelarProtecao(
       { asaas, banco: bancoDaProtecao },
-      { negociacao: pedido.id, quem: "cliente", autor: null, motivo: r.data.motivo, detalhe: r.data.detalhe },
+      { negociacao: pedido.id, quem: "cliente", autor: null, motivo: r.data.motivo, detalhe: r.data.detalhe, hoje: hojeEmSaoPaulo() },
     );
     if (c.situacao === "erro") {
       if (c.motivo === "ja_cancelada") return { erro: "Esta proteção já estava cancelada. Atualize a página." };
       if (c.motivo === "sem_assinatura") return { erro: "A mensalidade deste pedido ainda não começou. Para cancelar, fale com o seu vendedor." };
+      if (c.motivo === "ocupada") return { erro: OCUPADA };
+      if (c.motivo === "devolvido_sem_cancelar") {
+        refresh();
+        return { erro: "A devolução do seu pagamento já foi feita, mas o cancelamento não terminou agora. Tente de novo em alguns minutos para encerrar a proteção." };
+      }
       return { erro: "Escolha o motivo do cancelamento." };
     }
     refresh();
+    if (c.reembolso) {
+      return {
+        ok: c.reembolso.ja_devolvido
+          ? `Proteção cancelada. Os ${reais(c.reembolso.valor_centavos)} do primeiro pagamento já tinham voltado para você, e nada mais será cobrado.`
+          : `Proteção cancelada. Os ${reais(c.reembolso.valor_centavos)} voltam para você pelo mesmo meio do pagamento, e nada mais será cobrado.`,
+      };
+    }
     return { ok: `Proteção cancelada. Ela vale até ${dataBr(c.vale_ate)}, e nada mais será cobrado.` };
   } catch (e) {
     console.error("Cancelamento pela área do cliente:", e instanceof Error ? e.message : e);
-    return { erro: `O cancelamento não foi feito agora. ${FALE_COM_O_VENDEDOR}` };
+    // Nada mudou: a devolução, quando há, vem antes de tudo
+    return { erro: `O cancelamento não foi feito agora, e a proteção segue valendo. ${FALE_COM_O_VENDEDOR}` };
   }
 }
 
@@ -117,11 +132,13 @@ const SEM_TROCA: Record<SemTroca, string> = {
   sem_plano: "Este plano não está na proposta mais recente. Atualize a página e escolha de novo.",
   antiga: "Chegou uma proposta mais nova. Atualize a página e escolha de novo.",
   vencida: "A proposta mais recente venceu. Peça uma nova ao seu vendedor para trocar de plano.",
+  ocupada: OCUPADA,
 };
 
 /**
- * RF50. O cliente troca de plano entre os da proposta mais recente do pedido, ainda válida. Daqui
- * sai só o nome do plano: o valor vem do retrato da cotação, lido aqui no servidor.
+ * RF50. O cliente pede a troca de plano entre os da proposta mais recente do pedido, ainda válida.
+ * Daqui sai só o nome do plano: o valor vem do retrato da cotação, lido aqui no servidor. O plano
+ * novo vale quando a primeira mensalidade no valor novo for paga.
  */
 export async function trocarMeuPlano(numero: number, plano: string): Promise<Retorno> {
   const conta = await exigirConta();
@@ -136,11 +153,36 @@ export async function trocarMeuPlano(numero: number, plano: string): Promise<Ret
       { negociacao: pedido, cotacao: pedido.cotacao, ultima: true, plano, hoje: hojeEmSaoPaulo(), quem: "cliente", autor: null },
     );
     if (r.situacao === "erro") return { erro: SEM_TROCA[r.motivo] };
-    if (r.situacao === "igual") return { erro: "Esse já é o seu plano, com o mesmo valor." };
+    if (r.situacao === "igual") return { erro: "Nada mudou: esse já é o seu plano, ou a troca que você pediu. Atualize a página." };
     refresh();
-    return { ok: `Plano trocado para o ${r.plano_nome}. A mensalidade de ${reais(r.valor_centavos)} vale a partir da próxima cobrança.` };
+    if (r.situacao === "desfeita") return { ok: `Troca desfeita. Continua o plano ${r.plano_nome}, de ${reais(r.valor_centavos)} por mês.` };
+    return { ok: `Troca pedida para o ${r.plano_nome}. Ele começa a valer quando a primeira mensalidade de ${reais(r.valor_centavos)} for paga.` };
   } catch (e) {
     console.error("Troca de plano pela área do cliente:", e instanceof Error ? e.message : e);
-    return { erro: `O plano não foi trocado agora. ${FALE_COM_O_VENDEDOR}` };
+    return { erro: `A troca não foi pedida agora. ${FALE_COM_O_VENDEDOR}` };
+  }
+}
+
+const SEM_DESISTENCIA: Record<Extract<Desistencia, { situacao: "erro" }>["motivo"], string> = {
+  sem_assinatura: SEM_TROCA.sem_assinatura,
+  cancelada: SEM_TROCA.cancelada,
+  sem_troca: "Não há troca pedida para desfazer. Se a mensalidade no valor novo já foi paga, o plano novo já vale. Atualize a página.",
+  ocupada: OCUPADA,
+};
+
+/** RF50. O cliente desiste da troca pedida, antes de ela valer: fica o plano de hoje */
+export async function desfazerMinhaTroca(numero: number): Promise<Retorno> {
+  const conta = await exigirConta();
+  if (!Number.isSafeInteger(numero)) return { erro: SEM_PEDIDO };
+  try {
+    const pedido = await pedidoDaConta(conta.id, numero);
+    if (!pedido) return { erro: SEM_PEDIDO };
+    const r = await desfazerTroca({ asaas, banco: bancoDaProtecao }, { negociacao: pedido, quem: "cliente", autor: null });
+    if (r.situacao === "erro") return { erro: SEM_DESISTENCIA[r.motivo] };
+    refresh();
+    return { ok: `Troca desfeita. Continua o plano ${r.plano_nome}, de ${reais(r.valor_centavos)} por mês.` };
+  } catch (e) {
+    console.error("Troca desfeita pela área do cliente:", e instanceof Error ? e.message : e);
+    return { erro: `A troca não foi desfeita agora. ${FALE_COM_O_VENDEDOR}` };
   }
 }

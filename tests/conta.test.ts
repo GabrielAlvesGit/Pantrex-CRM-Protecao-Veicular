@@ -7,6 +7,7 @@ import {
   pagamentosDoCliente,
   planosParaTrocar,
   proximaMensalidade,
+  reembolsoSeCancelarHoje,
   situacaoDoPedido,
   valeAteSeCancelarHoje,
   veiculoDoPedido,
@@ -144,6 +145,7 @@ const cobranca = (c: Partial<CobrancaDoCliente> = {}): CobrancaDoCliente => ({
   cartao_final: null,
   comprovante: null,
   link: "https://sandbox.asaas.com/i/primeira",
+  contestada_em: null,
   ...c,
 });
 
@@ -159,6 +161,10 @@ const assinatura = (a: Partial<AssinaturaDoCliente> = {}): AssinaturaDoCliente =
   cancelada_em: null,
   quem_cancelou: null,
   vale_ate: null,
+  reembolso_centavos: null,
+  troca_plano: null,
+  troca_plano_nome: null,
+  troca_valor_centavos: null,
   ...a,
 });
 
@@ -296,12 +302,39 @@ describe("a página do pedido (RF48 a RF50)", () => {
     const plano = (codigo: string, nome: string, mensalidade: number) => ({ plano: codigo, nome, mensalidade_final_centavos: mensalidade }) as PlanoCotado;
     const resultado = { planos: [plano("essencial", "Essencial", 24_805), plano("completo", "Completo", 31_990)] };
     expect(planosParaTrocar(resultado, assinatura())).toEqual([
-      { plano: "essencial", nome: "Essencial", mensalidade_centavos: 24_805, atual: true, seu: false },
-      { plano: "completo", nome: "Completo", mensalidade_centavos: 31_990, atual: false, seu: false },
+      { plano: "essencial", nome: "Essencial", mensalidade_centavos: 24_805, atual: true, seu: false, pedido: false },
+      { plano: "completo", nome: "Completo", mensalidade_centavos: 31_990, atual: false, seu: false, pedido: false },
     ]);
     // O mesmo plano com o valor de uma proposta nova dá para escolher, e aparece como o seu
     expect(planosParaTrocar(resultado, assinatura({ valor_centavos: 23_000 }))[0]).toMatchObject({ atual: false, seu: true });
     // Mensalidade antiga, sem o código do plano: vale o nome
     expect(planosParaTrocar(resultado, assinatura({ plano: null, plano_nome: "Completo", valor_centavos: 31_990 }))[1]).toMatchObject({ atual: true });
+  });
+
+  it("a troca já pedida aparece marcada, e só com o mesmo valor: uma proposta nova com outro valor é outro pedido", () => {
+    const plano = (codigo: string, nome: string, mensalidade: number) => ({ plano: codigo, nome, mensalidade_final_centavos: mensalidade }) as PlanoCotado;
+    const resultado = { planos: [plano("essencial", "Essencial", 24_805), plano("completo", "Completo", 31_990)] };
+    const pedida = assinatura({ troca_plano: "completo", troca_plano_nome: "Completo", troca_valor_centavos: 31_990 });
+    expect(planosParaTrocar(resultado, pedida).map((o) => [o.plano, o.atual, o.pedido])).toEqual([
+      ["essencial", true, false],
+      ["completo", false, true],
+    ]);
+    expect(planosParaTrocar(resultado, { ...pedida, troca_valor_centavos: 30_000 })[1]).toMatchObject({ pedido: false });
+  });
+
+  it("o que volta se cancelar hoje: o pagamento da venda, em até 7 dias, pela mesma regra do servidor (RF49)", () => {
+    // Pago em 26/12 às 10h: o prazo vai até 02/01
+    expect(reembolsoSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga, janeiro] }, "2027-01-02")).toEqual({
+      valor_centavos: 40_000,
+      forma: "cartao",
+      ja_devolvido: false,
+    });
+    expect(reembolsoSeCancelarHoje({ assinatura: assinatura(), cobrancas: [paga] }, "2027-01-03")).toBeNull();
+    // Contestado no cartão, quem devolve é o banco; em conferência, não fechou a venda
+    expect(reembolsoSeCancelarHoje({ assinatura: assinatura(), cobrancas: [{ ...paga, contestada_em: "2026-12-27T10:00:00Z" }] }, "2026-12-28")).toBeNull();
+    expect(reembolsoSeCancelarHoje({ assinatura: assinatura(), cobrancas: [{ ...paga, conferir: "dobro" }] }, "2026-12-28")).toBeNull();
+    // Cancelada ou sem mensalidade, não há o que cancelar
+    expect(reembolsoSeCancelarHoje({ assinatura: assinatura({ cancelada_em: "2026-12-27T10:00:00Z" }), cobrancas: [paga] }, "2026-12-28")).toBeNull();
+    expect(reembolsoSeCancelarHoje({ assinatura: null, cobrancas: [paga] }, "2026-12-28")).toBeNull();
   });
 });

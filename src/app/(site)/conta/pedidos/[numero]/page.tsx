@@ -2,17 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CancelarProtecao } from "@/components/protecao/cancelar-protecao";
-import { TrocarDePlano } from "@/components/protecao/trocar-de-plano";
+import { ManterOPlano, TrocarDePlano } from "@/components/protecao/trocar-de-plano";
 import { TituloDaPagina } from "@/components/site/titulo-da-pagina";
 import { Aviso, Vazio } from "@/components/ui/aviso";
 import { BotaoLink } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
 import { Toasts } from "@/components/ui/toast";
-import { noMeioDaFrase, type SituacaoDaCobranca } from "@/domain/cobranca";
+import { DIAS_DE_ARREPENDIMENTO, noMeioDaFrase, type SituacaoDaCobranca } from "@/domain/cobranca";
 import {
   pagamentosDoCliente,
   planosParaTrocar,
   proximaMensalidade,
+  reembolsoSeCancelarHoje,
   situacaoDoPedido,
   valeAteSeCancelarHoje,
   veiculoDoPedido,
@@ -24,7 +25,7 @@ import {
 import type { Cotacao } from "@/domain/negociacao";
 import { exigirConta, lerMinhaConta, pedidoDaConta } from "@/infrastructure/supabase/conta";
 import { dataBr, hojeEmSaoPaulo, linkDoWhatsapp, reais } from "@/lib/formato";
-import { cancelarMinhaProtecao, trocarMeuPlano } from "../../acoes";
+import { cancelarMinhaProtecao, desfazerMinhaTroca, trocarMeuPlano } from "../../acoes";
 
 export const metadata: Metadata = { title: "Pagamentos e plano", robots: { index: false } };
 
@@ -167,6 +168,9 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
   if (a.cancelada_em) {
     const s = situacaoDoPedido(pedido, hoje);
     const vigente = s.tipo === "cancelada" && s.vigente;
+    // RF49: cancelada em até 7 dias, o primeiro pagamento volta inteiro
+    const primeira = pedido.cobrancas.find((c) => c.tipo === "primeira" && (c.status === "paga" || c.status === "estornada") && !c.conferir);
+    const devolvida = primeira?.status === "estornada";
     return (
       <>
         <p className="flex flex-wrap items-center gap-3">
@@ -179,6 +183,14 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
           {vigente ? ". Depois disso, o veículo fica sem cobertura." : "."} Nada mais é cobrado. Para voltar, peça uma proposta nova a{" "}
           {pedido.vendedor}.
         </p>
+        {a.reembolso_centavos ? (
+          <p className="text-grafite">
+            Cancelada em até {DIAS_DE_ARREPENDIMENTO} dias do primeiro pagamento: os{" "}
+            <strong className="dinheiro text-noite">{reais(a.reembolso_centavos)}</strong> {devolvida ? "voltaram" : "voltam"} para você pelo mesmo meio do
+            pagamento.
+            {!devolvida && primeira?.forma === "cartao" ? " No cartão, o estorno pode levar até 10 dias úteis para aparecer na fatura." : ""}
+          </p>
+        ) : null}
         <div className="flex flex-col gap-3 sm:flex-row">{pedirProposta("Cancelei a minha proteção e quero voltar. Pode mandar uma proposta nova?")}</div>
       </>
     );
@@ -187,10 +199,14 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
   const proxima = proximaMensalidade(pedido.cobrancas);
   const vencimento = proxima?.vencimento ?? (a.primeiro_vencimento >= hoje ? a.primeiro_vencimento : null);
   const valeAte = valeAteSeCancelarHoje(pedido);
+  const reembolso = reembolsoSeCancelarHoje(pedido, hoje);
   // RF50: a troca usa a proposta mais recente, ainda válida; vencida, quem refaz é o vendedor
   const resultado = cotacao?.status === "ok" && cotacao.retrato.resultado.status === "ok" ? cotacao.retrato.resultado : null;
   const opcoes: PlanoParaTrocar[] = resultado && resultado.valida_ate >= hoje ? planosParaTrocar(resultado, a) : [];
-  const daParaTrocar = opcoes.some((o) => !o.atual);
+  const daParaTrocar = opcoes.some((o) => !o.atual && !o.pedido);
+  // A troca pedida vale quando a primeira mensalidade no valor novo for paga. Até lá, vale o plano de hoje
+  const pedida = a.troca_plano_nome && a.troca_valor_centavos ? { nome: a.troca_plano_nome, valor_centavos: a.troca_valor_centavos } : null;
+  const comValorNovo = pedida && proxima?.valor_centavos === pedida.valor_centavos ? proxima : null;
 
   return (
     <>
@@ -223,7 +239,19 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
         )}
       </ul>
 
-      {!daParaTrocar && (
+      {pedida && (
+        <Aviso tom="neutro" titulo={`Troca pedida para o plano ${pedida.nome}`}>
+          <p className="dinheiro mt-1">
+            {reais(pedida.valor_centavos)} por mês. Começa a valer quando a primeira mensalidade no valor novo for paga
+            {comValorNovo ? `, a que vence em ${dataBr(comValorNovo.vencimento)}` : ""}. Até lá, vale o {a.plano_nome}.
+          </p>
+          <div className="mt-3">
+            <ManterOPlano acao={desfazerMinhaTroca.bind(null, pedido.numero)} plano={a.plano_nome} />
+          </div>
+        </Aviso>
+      )}
+
+      {!daParaTrocar && !pedida && (
         <p className="text-grafite">Para trocar de plano, peça uma proposta nova a {pedido.vendedor}. Com ela, a troca é feita aqui, sem adesão de novo.</p>
       )}
       <div className="flex flex-col gap-3 border-t border-linha pt-4 sm:flex-row sm:flex-wrap">
@@ -233,11 +261,20 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
             acao={trocarMeuPlano.bind(null, pedido.numero)}
             proxima={vencimento}
             hoje={{ nome: a.plano_nome, valor_centavos: a.valor_centavos }}
+            pedida={pedida}
           />
         ) : (
           pedirProposta("Quero trocar de plano. Pode mandar uma proposta nova?")
         )}
-        {valeAte && <CancelarProtecao quem="cliente" acao={cancelarMinhaProtecao.bind(null, pedido.numero)} valeAte={valeAte} de={`do plano ${a.plano_nome}`} />}
+        {valeAte && (
+          <CancelarProtecao
+            quem="cliente"
+            acao={cancelarMinhaProtecao.bind(null, pedido.numero)}
+            valeAte={valeAte}
+            reembolso={reembolso}
+            de={`do plano ${a.plano_nome}`}
+          />
+        )}
       </div>
     </>
   );
@@ -247,10 +284,19 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, conversar }: {
 function Pagamento({ c, hoje, automatica }: { c: CobrancaDoCliente; hoje: string; automatica: boolean }) {
   // O aviso de vencida do Asaas chega um pouco depois do dia: a tela não espera por ele
   const venceu = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje);
-  const [texto, tom] = c.status === "paga" && c.conferir ? (["Em conferência", "bg-aurora text-noite"] as const) : venceu ? SITUACAO.vencida : SITUACAO[c.status];
+  const contestada = c.status === "paga" && c.contestada_em !== null;
+  const [texto, tom] = contestada
+    ? (["Contestada", "bg-perigo-claro text-perigo"] as const)
+    : c.status === "paga" && c.conferir
+      ? (["Em conferência", "bg-aurora text-noite"] as const)
+      : venceu
+        ? SITUACAO.vencida
+        : SITUACAO[c.status];
   const quando =
     c.paga_em && (c.status === "paga" || c.status === "estornada")
-      ? `Paga em ${diaDe(c.paga_em)}${c.status === "estornada" ? " e devolvida" : ""}`
+      ? `Paga em ${diaDe(c.paga_em)}${
+          c.status === "estornada" ? (c.contestada_em ? " e devolvida pelo banco do cartão" : " e devolvida") : contestada ? ", contestada no banco do cartão" : ""
+        }`
       : venceu
         ? `Venceu em ${dataBr(c.vencimento)}`
         : c.status === "pendente"

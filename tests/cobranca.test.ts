@@ -14,7 +14,10 @@ import {
   pixQueFechou,
   primeiraCobranca,
   reaisParaOAsaas,
+  reembolsoDaVenda,
+  reembolsoSeCancelar,
   seloDoPagamento,
+  ultimoDiaDoArrependimento,
   valeAteSeCancelar,
   vencimentoDoPix,
 } from "@/domain/cobranca";
@@ -126,14 +129,24 @@ describe("o valor que vai para o Asaas", () => {
 describe("o selo do card do funil (RF44 e RF45)", () => {
   const HOJE = "2026-12-26";
   const pix = (
-    status: "pendente" | "paga" | "vencida" | "cancelada",
+    status: "pendente" | "paga" | "vencida" | "cancelada" | "estornada",
     vencimento = "2026-12-27",
     criada_em = "2026-12-25T10:00:00Z",
     conferir: "antigo" | null = null,
+    contestada_em: string | null = null,
   ) =>
-    ({ tipo: "primeira", status, conferir, vencimento, valor_centavos: 54_805, paga_em: status === "paga" ? "2026-12-25T14:03:00Z" : null, criada_em }) as const;
-  const mes = (status: "pendente" | "paga" | "vencida", vencimento: string, valor = 24_805) =>
-    ({ tipo: "mensalidade", status, conferir: null, vencimento, valor_centavos: valor, paga_em: null, criada_em: `${vencimento}T00:00:00Z` }) as const;
+    ({
+      tipo: "primeira",
+      status,
+      conferir,
+      vencimento,
+      valor_centavos: 54_805,
+      paga_em: status === "paga" || status === "estornada" ? "2026-12-25T14:03:00Z" : null,
+      criada_em,
+      contestada_em,
+    }) as const;
+  const mes = (status: "pendente" | "paga" | "vencida", vencimento: string, valor = 24_805, contestada_em: string | null = null) =>
+    ({ tipo: "mensalidade", status, conferir: null, vencimento, valor_centavos: valor, paga_em: null, criada_em: `${vencimento}T00:00:00Z`, contestada_em }) as const;
 
   it("sem cobrança, nada", () => {
     expect(seloDoPagamento([], HOJE)).toBeNull();
@@ -181,6 +194,22 @@ describe("o selo do card do funil (RF44 e RF45)", () => {
     // Um Pix pendente mais novo não esconde o dinheiro que já chegou
     expect(seloDoPagamento([pix("pendente"), aConferir], HOJE)).toEqual({ tipo: "conferir" });
     expect(seloDoPagamento([pix("paga"), aConferir], HOJE)).toEqual({ tipo: "pago", em: "2026-12-25T14:03:00Z" });
+  });
+
+  it("o pagamento contestado no cartão vem antes do pago, que ele desmente (RF48)", () => {
+    const contestado = pix("paga", "2026-12-27", "2026-12-25T10:00:00Z", null, "2026-12-26T09:00:00Z");
+    expect(seloDoPagamento([contestado], HOJE)).toEqual({ tipo: "contestado", total_centavos: 54_805, devolvido: false });
+    // O banco do cartão deu razão ao cliente: o dinheiro voltou para ele. A soma junta tudo o que foi contestado
+    const devolvido = pix("estornada", "2026-12-27", "2026-12-25T10:00:00Z", null, "2026-12-26T09:00:00Z");
+    expect(seloDoPagamento([devolvido, mes("paga", "2027-01-25", 24_805, "2027-01-26T10:00:00Z")], HOJE)).toEqual({
+      tipo: "contestado",
+      total_centavos: 79_610,
+      devolvido: true,
+    });
+    // A mensalidade vencida ainda vem antes: é o que o vendedor cobra
+    expect(seloDoPagamento([contestado, mes("vencida", "2026-12-20")], HOJE)).toMatchObject({ tipo: "atrasado", quantas: 1 });
+    // Revertida a contestação, o pago volta
+    expect(seloDoPagamento([pix("paga")], HOJE)).toEqual({ tipo: "pago", em: "2026-12-25T14:03:00Z" });
   });
 });
 
@@ -294,8 +323,46 @@ describe("o pagamento no histórico", () => {
     );
     // Um motivo que o sistema não conhece não aparece
     expect(conta('{"acao": "cancelada", "quem": "equipe", "motivo": "toString"}')).toBe("Proteção cancelada no painel");
+    expect(conta('{"acao": "cancelada", "quem": "cliente", "motivo": "preco", "vencimento": "2026-12-28", "abertas": 0, "reembolso": 54805}')).toBe(
+      "Proteção cancelada pelo cliente, na área do cliente. Motivo: Ficou caro. Cancelada em até 7 dias do pagamento: R$ 548,05 devolvidos ao cliente. Vale até 28/12/2026",
+    );
+    expect(conta('{"acao": "troca_pedida", "de": "Essencial", "plano": "Completo", "valor": 31990, "quem": "cliente"}')).toBe(
+      "Troca de plano pedida pelo cliente, na área do cliente: de Essencial para Completo, R$ 319,90 por mês. Vale quando a primeira mensalidade no valor novo for paga",
+    );
+    expect(conta('{"acao": "troca_pedida", "de": "Essencial", "plano": "Completo", "valor": 31990, "quem": "equipe"}')).toBe(
+      "Troca de plano pedida no painel: de Essencial para Completo, R$ 319,90 por mês. Vale quando a primeira mensalidade no valor novo for paga",
+    );
+    expect(conta('{"acao": "troca_desfeita", "de": "Completo", "plano": "Essencial", "valor": 24805, "quem": "cliente"}')).toBe(
+      "Troca para o Completo desfeita pelo cliente, na área do cliente. Continua o plano Essencial, R$ 248,05 por mês",
+    );
     expect(conta('{"acao": "plano_trocado", "de": "Essencial", "plano": "Completo", "valor": 31990, "quem": "cliente"}')).toBe(
-      "Plano trocado de Essencial para Completo pelo cliente, na área do cliente. Mensalidade de R$ 319,90 a partir da próxima cobrança",
+      "Plano trocado de Essencial para Completo: a primeira mensalidade de R$ 319,90 foi paga",
+    );
+  });
+
+  it("conta a contestação no cartão, do começo ao fim, e a devolução que o Asaas não fez (RF48 e RF49)", () => {
+    const conta = (detalhe: string) => contarPagamento(lerPagamentoDoHistorico(detalhe)!, false, reais, dataBr).replaceAll("\u00a0", " ");
+    expect(conta('{"acao": "contestado", "tipo": "primeira", "forma": "cartao", "valor": 54805, "cartao": "VISA", "final": "2220"}')).toBe(
+      "Pagamento de R$ 548,05 (cartão Visa final 2220) contestado pelo cliente no banco do cartão. O dinheiro pode voltar para ele",
+    );
+    // No caso de inadimplência, o evento não traz o cartão
+    expect(conta('{"acao": "contestado", "tipo": "mensalidade", "valor": 24805, "vencimento": "2027-01-25"}')).toBe(
+      "Mensalidade de R$ 248,05 contestada pelo cliente no banco do cartão. O dinheiro pode voltar para ele",
+    );
+    expect(conta('{"acao": "aberto", "venda": 14, "valor": 54805, "vencimento": "2026-12-27", "motivo": "contestado", "tipo": "primeira"}')).toBe(
+      "Entrou na inadimplência: pagamento de R$ 548,05 do pedido 14 contestado no banco do cartão",
+    );
+    expect(conta('{"acao": "aberto", "venda": 14, "valor": 24805, "vencimento": "2027-01-25", "motivo": "contestado", "tipo": "mensalidade"}')).toBe(
+      "Entrou na inadimplência: mensalidade de R$ 248,05 do pedido 14 contestada no banco do cartão",
+    );
+    expect(conta('{"acao": "contestacao_revertida", "tipo": "primeira", "forma": "cartao", "valor": 54805}')).toBe(
+      "O banco do cartão deu razão à Pantrex: o pagamento de R$ 548,05 continua pago",
+    );
+    expect(conta('{"acao": "contestacao_revertida", "tipo": "mensalidade", "forma": "cartao", "valor": 24805}')).toBe(
+      "O banco do cartão deu razão à Pantrex: a mensalidade de R$ 248,05 continua paga",
+    );
+    expect(conta('{"acao": "devolucao_negada", "tipo": "primeira", "forma": "pix", "valor": 54805}')).toBe(
+      "O Asaas não conseguiu devolver o pagamento de R$ 548,05. Devolva ao cliente por outro meio",
     );
   });
 });
@@ -328,6 +395,49 @@ describe("o cancelamento (RF49)", () => {
     expect(valeAteSeCancelar("2027-01-31", ["2027-01-31"])).toBe("2027-02-27");
     // Uma paga antes do primeiro vencimento não encurta a proteção
     expect(valeAteSeCancelar("2027-01-25", ["2026-12-01"])).toBe("2027-01-24");
+  });
+
+  it("o prazo de 7 dias conta no calendário de São Paulo, com o 7º dia dentro", () => {
+    // 01h30 de 26/12 em UTC ainda é 25/12 em São Paulo: o prazo vai até 01/01
+    expect(ultimoDiaDoArrependimento("2026-12-26T01:30:00Z")).toBe("2027-01-01");
+    const pago = { valor_centavos: 54_805, paga_em: "2026-12-26T01:30:00Z", status: "paga", contestada_em: null } as const;
+    expect(reembolsoSeCancelar(pago, "2026-12-26")).toEqual({ valor_centavos: 54_805, ja_devolvido: false });
+    expect(reembolsoSeCancelar(pago, "2027-01-01")).toEqual({ valor_centavos: 54_805, ja_devolvido: false });
+    expect(reembolsoSeCancelar(pago, "2027-01-02")).toBeNull();
+    expect(reembolsoSeCancelar(null, "2026-12-26")).toBeNull();
+    expect(reembolsoSeCancelar({ ...pago, paga_em: null }, "2026-12-26")).toBeNull();
+  });
+
+  it("contestado no cartão, nada volta pelo cancelamento; já devolvido, não volta de novo, mesmo depois do prazo", () => {
+    const pago = { valor_centavos: 54_805, paga_em: "2026-12-26T01:30:00Z", status: "paga", contestada_em: null } as const;
+    expect(reembolsoSeCancelar({ ...pago, contestada_em: "2026-12-27T10:00:00Z" }, "2026-12-28")).toBeNull();
+    expect(reembolsoSeCancelar({ ...pago, status: "estornada" }, "2027-03-01")).toEqual({ valor_centavos: 54_805, ja_devolvido: true });
+    expect(reembolsoSeCancelar({ ...pago, status: "cancelada" }, "2026-12-28")).toBeNull();
+  });
+
+  it("o pagamento que conta é o que fechou a venda, como no servidor: a 1ª cobrança paga mais antiga, sem nada a conferir", () => {
+    type Pago = Parameters<typeof reembolsoDaVenda>[0][number];
+    const c = (parte: Partial<Pago> = {}): Pago => ({
+      tipo: "primeira",
+      status: "paga",
+      conferir: null,
+      paga_em: "2026-12-26T01:30:00Z",
+      valor_centavos: 54_805,
+      forma: "pix",
+      contestada_em: null,
+      ...parte,
+    });
+    expect(reembolsoDaVenda([c({ paga_em: "2026-12-27T10:00:00Z", valor_centavos: 61_990, conferir: "dobro" }), c()], "2026-12-28")).toEqual({
+      valor_centavos: 54_805,
+      forma: "pix",
+      ja_devolvido: false,
+    });
+    expect(reembolsoDaVenda([c({ paga_em: "2026-12-27T10:00:00Z", valor_centavos: 61_990 }), c()], "2026-12-28")?.valor_centavos).toBe(54_805);
+    expect(reembolsoDaVenda([c({ forma: "cartao" })], "2026-12-28")).toMatchObject({ forma: "cartao" });
+    expect(reembolsoDaVenda([c({ status: "estornada" })], "2027-03-01")).toMatchObject({ ja_devolvido: true });
+    // A mensalidade paga não é o pagamento da venda, e sem pagamento nada volta
+    expect(reembolsoDaVenda([c({ tipo: "mensalidade" })], "2026-12-28")).toBeNull();
+    expect(reembolsoDaVenda([], "2026-12-28")).toBeNull();
   });
 
   it("o cliente não escolhe mensalidade em aberto como motivo; a equipe escolhe", () => {

@@ -1,11 +1,21 @@
 import "server-only";
-import type { BancoDeCobrancas, CobrancaRecusada, VendaParaProgramar } from "@/application/cobranca";
+import type { BancoDeCobrancas, CobrancaRecusada, ReservaNoAsaas, VendaParaProgramar } from "@/application/cobranca";
 import type { BancoDaProtecao } from "@/application/protecao";
-import type { Assinatura, Cobranca } from "@/domain/cobranca";
+import type { Assinatura, Cobranca, PagamentoDaVenda } from "@/domain/cobranca";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Uma operação no Asaas por venda de cada vez (a função do banco trava a negociação para reservar) */
+const reservaNoAsaas: ReservaNoAsaas = {
+  async reservar(negociacao, operacao) {
+    return dados<string | null>(await clienteSecreto().rpc("reservar_no_asaas", { p_negociacao: negociacao, p_operacao: operacao }));
+  },
+  async liberar(negociacao, reserva) {
+    dados(await clienteSecreto().rpc("liberar_no_asaas", { p_negociacao: negociacao, p_reserva: reserva }));
+  },
+};
 
 /** Os códigos que registrar_cobranca devolve quando confere a negociação travada */
 const RECUSA_DA_COBRANCA = new Map<string, CobrancaRecusada>([
@@ -17,6 +27,8 @@ const RECUSA_DA_COBRANCA = new Map<string, CobrancaRecusada>([
 
 /** RF44 e RF45. Quem grava é o servidor, com a chave secreta, depois de falar com o Asaas. */
 export const bancoDeCobrancas: BancoDeCobrancas = {
+  ...reservaNoAsaas,
+
   async pixDaNegociacao(negociacao) {
     return dados(
       await clienteSecreto()
@@ -89,9 +101,28 @@ export const bancoDeCobrancas: BancoDeCobrancas = {
 
 /** RF49 e RF50. Quem grava é o servidor, depois de conferir que o pedido é de quem pede. */
 export const bancoDaProtecao: BancoDaProtecao = {
+  ...reservaNoAsaas,
+
   async assinaturaDaVenda(negociacao) {
     if (!UUID.test(negociacao)) return null;
     return dados(await clienteSecreto().from("assinaturas").select("*").eq("negociacao_id", negociacao).maybeSingle<Assinatura>());
+  },
+
+  async pagamentoDaVenda(negociacao) {
+    if (!UUID.test(negociacao)) return null;
+    return dados(
+      await clienteSecreto()
+        .from("cobrancas")
+        .select("asaas_id, forma, valor_centavos, paga_em, status, contestada_em")
+        .eq("negociacao_id", negociacao)
+        .eq("tipo", "primeira")
+        .in("status", ["paga", "estornada"])
+        // O pagamento a conferir não fechou a venda: quem decide é o vendedor
+        .is("conferir", null)
+        .order("paga_em", { ascending: true })
+        .limit(1)
+        .maybeSingle<PagamentoDaVenda>(),
+    );
   },
 
   async cancelarProtecao(p) {
@@ -108,7 +139,15 @@ export const bancoDaProtecao: BancoDaProtecao = {
     if (error?.code === "PX004") return "cancelada";
     if (error?.code === "P0002") return "sem_assinatura";
     if (error) throw new ErroDoBanco(error.code ?? "", error.message);
-    return (data as { resultado: "trocado" | "igual" }).resultado;
+    return (data as { resultado: "pedida" | "desfeita" | "igual" }).resultado;
+  },
+
+  async desfazerTroca(p) {
+    const { data, error } = await clienteSecreto().rpc("desfazer_troca", { p });
+    if (error?.code === "PX004") return "cancelada";
+    if (error?.code === "P0002") return "sem_assinatura";
+    if (error) throw new ErroDoBanco(error.code ?? "", error.message);
+    return (data as { resultado: "desfeita" | "sem_troca" }).resultado;
   },
 };
 

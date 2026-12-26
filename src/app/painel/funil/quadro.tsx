@@ -498,7 +498,9 @@ function SeloDoPix({ selo }: { selo: SeloDoPagamento }) {
           ? ["bg-aurora text-noite", "alerta", "Conferir pagamento"]
           : selo.tipo === "vencido"
             ? ["bg-perigo-claro text-perigo", "pix", "Pix vencido"]
-            : [
+            : selo.tipo === "contestado"
+              ? ["bg-perigo-claro text-perigo", "cartao", selo.devolvido ? "Devolvido pelo cartão" : "Contestado no cartão"]
+              : [
                 "bg-perigo-claro text-perigo",
                 "alerta",
                 `${selo.quantas > 1 ? `${selo.quantas} atrasadas` : "Atrasada"} há ${selo.dias} ${plural(selo.dias, "dia", "dias")}`,

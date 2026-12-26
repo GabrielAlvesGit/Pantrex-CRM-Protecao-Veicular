@@ -33,6 +33,12 @@ const EVENTOS: Record<string, string> = {
   PAYMENT_OVERDUE: "Cobrança vencida",
   PAYMENT_DELETED: "Cobrança apagada",
   PAYMENT_REFUNDED: "Pagamento devolvido",
+  PAYMENT_REFUND_DENIED: "Devolução negada",
+  PAYMENT_CREDIT_CARD_CAPTURE_REFUSED: "Cartão recusado",
+  PAYMENT_REPROVED_BY_RISK_ANALYSIS: "Cartão recusado na análise de risco",
+  PAYMENT_CHARGEBACK_REQUESTED: "Contestação no cartão",
+  PAYMENT_CHARGEBACK_DISPUTE: "Contestação em disputa",
+  PAYMENT_AWAITING_CHARGEBACK_REVERSAL: "Contestação revertida",
 };
 
 /** O que o Asaas diz da conta. Fora do ar, a página mostra o resto e explica. */

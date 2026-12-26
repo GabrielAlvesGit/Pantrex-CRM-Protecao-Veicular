@@ -3,6 +3,7 @@ import { AtualizarSozinho, BotaoDeAcao, BotaoDeCobrar, BotaoDeCopiarPix } from "
 import { CancelarProtecao } from "@/components/protecao/cancelar-protecao";
 import { Icone } from "@/components/ui/icone";
 import {
+  DIAS_DE_ARREPENDIMENTO,
   diasDeAtraso,
   ehMotivoDoCancelamento,
   MOTIVOS_DO_CANCELAMENTO,
@@ -10,10 +11,12 @@ import {
   pagosAConferir,
   pixQueFechou,
   QUEM_CANCELOU,
+  reembolsoDaVenda,
   valeAteSeCancelar,
   type Assinatura,
   type Cobranca,
   type MotivoParaConferir,
+  type Reembolso,
   type SituacaoDaCobranca,
 } from "@/domain/cobranca";
 import { primeiroNome } from "@/domain/conversa";
@@ -34,6 +37,7 @@ const SITUACAO: Record<SituacaoDaCobranca, [texto: string, tom: string]> = {
 };
 
 const A_CONFERIR: [texto: string, tom: string] = ["A conferir", "bg-aurora text-noite"];
+const CONTESTADA: [texto: string, tom: string] = ["Contestada", "bg-perigo-claro text-perigo"];
 
 /** Por que o pagamento não fechou a venda sozinho, nas palavras de quem decide */
 const POR_QUE: Record<MotivoParaConferir, string> = {
@@ -58,7 +62,8 @@ const aCobranca = (c: Cobranca) => (c.forma === "cartao" ? `A cobrança no cart�
 const Selo = ({ c, hoje }: { c: Cobranca; hoje: string }) => {
   // O aviso de vencida do Asaas chega um pouco depois do dia: a tela não espera por ele
   const venceu = c.status === "vencida" || (c.status === "pendente" && c.vencimento < hoje);
-  const [texto, tom] = c.status === "paga" && c.conferir ? A_CONFERIR : venceu ? SITUACAO.vencida : SITUACAO[c.status];
+  const [texto, tom] =
+    c.status === "paga" && c.contestada_em ? CONTESTADA : c.status === "paga" && c.conferir ? A_CONFERIR : venceu ? SITUACAO.vencida : SITUACAO[c.status];
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap ${tom}`}>{texto}</span>;
 };
 
@@ -156,8 +161,10 @@ function Mensalidades({ negociacao, lista, perfil, hoje, automatica = false }: {
               <strong className="dinheiro">{reais(c.valor_centavos)}</strong>
               <span className="dinheiro block text-sm text-grafite">
                 {c.status === "paga"
-                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}`
-                  : atraso
+                  ? `Venceu em ${dataBr(c.vencimento)}, paga em ${dataDoPagamento(c)} ${noMeioDaFrase(c)}${c.contestada_em ? ", contestada no banco do cartão" : ""}`
+                  : c.status === "estornada"
+                    ? `${c.paga_em ? `Paga em ${dataDoPagamento(c)} e devolvida` : "Devolvida"}${c.contestada_em ? " pelo banco do cartão" : ""}`
+                    : atraso
                     ? `Venceu em ${dataBr(c.vencimento)}, há ${atraso} ${plural(atraso, "dia", "dias")}`
                     : `Vence em ${dataBr(c.vencimento)}${sozinha ? ", cobrada sozinha no cartão" : ""}`}
               </span>
@@ -230,6 +237,12 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
               {reais(paga.valor_centavos)} {noMeioDaFrase(paga)}: a adesão e a 1ª mensalidade do plano {paga.plano_nome}.
             </p>
             <Comprovante c={paga} />
+            {paga.contestada_em && (
+              <p role="alert" className="mt-3 rounded-campo bg-perigo-claro px-4 py-3 text-perigo">
+                <strong>O cliente contestou este pagamento no banco do cartão.</strong> O pedido foi para a inadimplência. Se o banco der razão à
+                Pantrex, o caso se resolve sozinho. Se der razão ao cliente, o dinheiro volta para ele.
+              </p>
+            )}
             {aMais.length > 0 && (
               <p role="alert" className="dinheiro mt-3 rounded-campo bg-perigo-claro px-4 py-3 text-perigo">
                 <strong>Chegou mais de um pagamento desta venda.</strong> Devolva pelo Asaas {plural(aMais.length, "o que veio", "os que vieram")} a
@@ -279,7 +292,9 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
             <p className="text-grafite">
               {ultimo
                 ? ultimo.status === "estornada"
-                  ? `O pagamento de ${reais(ultimo.valor_centavos)} foi devolvido ao cliente.`
+                  ? ultimo.contestada_em
+                    ? `O banco do cartão deu razão ao cliente: o pagamento de ${reais(ultimo.valor_centavos)} voltou para ele.`
+                    : `O pagamento de ${reais(ultimo.valor_centavos)} foi devolvido ao cliente.`
                   : ultimo.status === "cancelada"
                     ? `${aCobranca(ultimo)} ${ultimo.forma === "cartao" ? "foi cancelada" : "foi cancelado"}. Nenhuma cobrança em aberto.`
                     : `${aCobranca(ultimo)} venceu em ${dataBr(ultimo.vencimento)} sem pagamento.`
@@ -289,11 +304,16 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
           </div>
         )}
 
-        {paga && (
+        {(paga || assinatura) && (
           <div className="border-t border-linha pt-5">
             <h3 className="text-lg font-bold">Mensalidade</h3>
             {assinatura ? (
-              <Mensalidade negociacao={negociacao} assinatura={assinatura} mensalidades={mensalidades} />
+              <Mensalidade
+                negociacao={negociacao}
+                assinatura={assinatura}
+                mensalidades={mensalidades}
+                reembolso={assinatura.cancelada_em ? null : reembolsoDaVenda(pixes, hoje)}
+              />
             ) : (
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-3">
                 <p className="text-grafite">A mensalidade ainda não está programada no Asaas.</p>
@@ -324,8 +344,14 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
   );
 }
 
-/** RF48 e RF49. O plano e a forma da mensalidade e, para quem cuida da venda, o cancelamento */
-function Mensalidade({ negociacao, assinatura: a, mensalidades }: { negociacao: Negociacao; assinatura: Assinatura; mensalidades: Cobranca[] }) {
+/** RF48 a RF50. O plano e a forma da mensalidade, a troca pedida e, para quem cuida da venda, o cancelamento */
+function Mensalidade({ negociacao, assinatura: a, mensalidades, reembolso }: {
+  negociacao: Negociacao;
+  assinatura: Assinatura;
+  mensalidades: Cobranca[];
+  /** Cancelada hoje, o que volta para o cliente (em até 7 dias do pagamento) */
+  reembolso: Reembolso | null;
+}) {
   const forma =
     a.forma === "pix" ? "no Pix, pelo link de cada mês" : a.automatica ? `cobrada sozinha ${noMeioDaFrase(a)}` : "no cartão, pelo link de cada mês";
   if (a.cancelada_em) {
@@ -338,6 +364,7 @@ function Mensalidade({ negociacao, assinatura: a, mensalidades }: { negociacao: 
         <p className="dinheiro mt-1 text-grafite">
           Plano {a.plano_nome}, {reais(a.valor_centavos)} por mês. {motivo ? `Motivo: ${motivo}.` : ""}
           {a.detalhe_do_cancelamento ? ` "${a.detalhe_do_cancelamento}"` : ""} {a.vale_ate ? `Vale até ${dataBr(a.vale_ate)}.` : ""}
+          {a.reembolso_centavos ? ` Cancelada em até ${DIAS_DE_ARREPENDIMENTO} dias do pagamento: ${reais(a.reembolso_centavos)} devolvidos ao cliente.` : ""}
         </p>
       </div>
     );
@@ -348,10 +375,19 @@ function Mensalidade({ negociacao, assinatura: a, mensalidades }: { negociacao: 
       <p className="dinheiro text-grafite">
         Plano {a.plano_nome}: {reais(a.valor_centavos)} todo mês, {forma}. A primeira vence em {dataBr(a.primeiro_vencimento)}.
       </p>
+      {a.troca_plano_nome && a.troca_valor_centavos ? (
+        <p className="dinheiro rounded-campo bg-ceu-claro px-4 py-3 text-noite">
+          <strong>
+            Troca pedida {a.troca_quem === "equipe" ? "no painel" : "pelo cliente"} para o plano {a.troca_plano_nome}
+          </strong>
+          : {reais(a.troca_valor_centavos)} por mês. Vale quando a primeira mensalidade no valor novo for paga. Até lá, vale o {a.plano_nome}.
+        </p>
+      ) : null}
       <CancelarProtecao
         quem="equipe"
         acao={cancelarAProtecao.bind(null, negociacao.id)}
         valeAte={valeAteSeCancelar(a.primeiro_vencimento, pagas)}
+        reembolso={reembolso}
         de={`de ${negociacao.cliente_nome}`}
       />
     </div>
@@ -372,6 +408,10 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
   const doCaso = cobrancas.filter((c) => c.caso_id === caso.id).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const abertas = doCaso.filter((c) => c.status === "vencida" || c.status === "pendente");
   const total = abertas.reduce((soma, c) => soma + c.valor_centavos, 0);
+  // RF48: contestada no cartão, espera o banco; devolvida pelo banco, fica até alguém resolver
+  const emDisputa = doCaso.filter((c) => c.status === "paga" && c.contestada_em);
+  const devolvidas = doCaso.filter((c) => c.status === "estornada" && c.contestada_em);
+  const soma = (lista: Cobranca[]) => reais(lista.reduce((s, c) => s + c.valor_centavos, 0));
 
   return (
     <section aria-labelledby="titulo-mensalidades">
@@ -385,11 +425,22 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
           </Link>
           . Quando todas as mensalidades forem pagas, ele vai sozinho para a etapa de pago.
         </p>
-        {abertas.length > 0 ? (
+        {abertas.length > 0 && (
           <p className="dinheiro text-lg font-bold text-perigo">
             {reais(total)} em atraso, {abertas.length} {plural(abertas.length, "mensalidade", "mensalidades")}
           </p>
-        ) : (
+        )}
+        {emDisputa.length > 0 && (
+          <p className="dinheiro text-perigo">
+            <strong>{soma(emDisputa)} em contestação no banco do cartão.</strong> Se o banco der razão à Pantrex, essa parte se resolve sozinha.
+          </p>
+        )}
+        {devolvidas.length > 0 && (
+          <p className="dinheiro text-perigo">
+            <strong>{soma(devolvidas)} devolvidos ao cliente pelo banco do cartão.</strong> Combine o pagamento com ele e mova o caso quando resolver.
+          </p>
+        )}
+        {abertas.length === 0 && emDisputa.length === 0 && devolvidas.length === 0 && (
           <p className="flex items-center gap-2 font-semibold text-sucesso">
             <Icone nome="visto" /> Tudo em dia.
           </p>

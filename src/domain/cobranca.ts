@@ -1,3 +1,4 @@
+import { hojeEmSaoPaulo } from "@/lib/formato";
 import { somarDias } from "./motor/basico";
 import type { ResultadoOk } from "./tipos";
 
@@ -47,6 +48,11 @@ export interface Cobranca {
   cartao_final: string | null;
   /** O comprovante do Asaas, quando a cobrança é paga */
   comprovante: string | null;
+  /**
+   * O cliente pediu ao banco do cartão para desfazer o pagamento (RF48). Continua marcado se o banco
+   * der razão ao cliente e o dinheiro voltar; sai se der razão à Pantrex. Null: nenhuma contestação.
+   */
+  contestada_em: string | null;
   paga_em: string | null;
   criada_em: string;
 }
@@ -73,6 +79,19 @@ export interface Assinatura {
   detalhe_do_cancelamento: string | null;
   /** O último dia que a proteção cobre, depois do cancelamento */
   vale_ate: string | null;
+  /** RF49: o que voltou para o cliente, no cancelamento em até 7 dias do pagamento */
+  reembolso_centavos: number | null;
+  /**
+   * RF50: a troca pedida, que vale quando a primeira mensalidade no valor novo for paga. Até lá, vale
+   * o plano de hoje. Null: nenhuma troca pedida.
+   */
+  troca_plano: string | null;
+  troca_plano_nome: string | null;
+  troca_valor_centavos: number | null;
+  troca_cotacao_id: string | null;
+  troca_pedida_em: string | null;
+  troca_quem: QuemCancelou | null;
+  troca_autor: string | null;
   criada_em: string;
 }
 
@@ -147,6 +166,54 @@ export const DETALHE_DO_CANCELAMENTO = 500;
 export function valeAteSeCancelar(primeiroVencimento: string, mensalidadesPagas: string[]): string {
   const fim = mensalidadesPagas.map(mesQueVem).reduce((maior, d) => (d > maior ? d : maior), primeiroVencimento);
   return somarDias(fim, -1);
+}
+
+/** Cancelada em até 7 dias do primeiro pagamento, a proteção acaba no dia e o pagamento volta inteiro */
+export const DIAS_DE_ARREPENDIMENTO = 7;
+
+/** O pagamento que fechou a venda (a adesão e a 1ª mensalidade), como o reembolso precisa */
+export type PagamentoDaVenda = Pick<Cobranca, "asaas_id" | "forma" | "valor_centavos" | "paga_em" | "status" | "contestada_em">;
+
+/** O último dia para cancelar com o dinheiro de volta. Conta no calendário de São Paulo: pago em 25/12, vai até 01/01 */
+export const ultimoDiaDoArrependimento = (pagaEm: string) => somarDias(hojeEmSaoPaulo(new Date(pagaEm)), DIAS_DE_ARREPENDIMENTO);
+
+/**
+ * RF49. O que volta para o cliente se ele cancelar hoje. Null: nada volta, e a proteção vale até o
+ * último dia pago. Contestado no cartão, quem devolve é o banco do cartão. Já devolvido (uma
+ * tentativa anterior caiu no meio, ou a equipe devolveu no Asaas), não sai de novo.
+ */
+export function reembolsoSeCancelar(
+  pago: Pick<PagamentoDaVenda, "valor_centavos" | "paga_em" | "status" | "contestada_em"> | null | undefined,
+  hoje: string,
+): { valor_centavos: number; ja_devolvido: boolean } | null {
+  if (!pago?.paga_em || pago.contestada_em) return null;
+  if (pago.status === "estornada") return { valor_centavos: pago.valor_centavos, ja_devolvido: true };
+  if (pago.status !== "paga" || hoje > ultimoDiaDoArrependimento(pago.paga_em)) return null;
+  return { valor_centavos: pago.valor_centavos, ja_devolvido: false };
+}
+
+/** O que a tela do cancelamento conta: quanto volta, por onde e se já voltou */
+export interface Reembolso {
+  valor_centavos: number;
+  forma: FormaDePagamento;
+  /** Já devolvido antes: o cancelamento não devolve de novo, e a proteção acaba no dia */
+  ja_devolvido: boolean;
+}
+
+/**
+ * RF49. O reembolso se cancelar hoje, a partir das cobranças da venda e pela mesma regra do
+ * servidor: o pagamento que fechou a venda é a 1ª cobrança paga (ou já devolvida), sem nada a
+ * conferir, a mais antiga.
+ */
+export function reembolsoDaVenda(
+  cobrancas: Pick<Cobranca, "tipo" | "status" | "conferir" | "paga_em" | "valor_centavos" | "forma" | "contestada_em">[],
+  hoje: string,
+): Reembolso | null {
+  const pago = cobrancas
+    .filter((c) => c.tipo === "primeira" && (c.status === "paga" || c.status === "estornada") && c.paga_em !== null && !c.conferir)
+    .sort((a, b) => (a.paga_em ?? "").localeCompare(b.paga_em ?? ""))[0];
+  const volta = reembolsoSeCancelar(pago, hoje);
+  return volta && pago ? { ...volta, forma: pago.forma } : null;
 }
 
 /** O CPF só com os números, conferido pelos dois dígitos do fim. Null: não é um CPF. */
@@ -244,9 +311,14 @@ export type SeloDoPagamento =
   | { tipo: "pago"; em: string }
   | { tipo: "conferir" }
   | { tipo: "vencido" }
-  | { tipo: "atrasado"; dias: number; total_centavos: number; quantas: number };
+  | { tipo: "atrasado"; dias: number; total_centavos: number; quantas: number }
+  /** RF48: pagamento contestado no banco do cartão. devolvido: o banco deu razão ao cliente */
+  | { tipo: "contestado"; total_centavos: number; devolvido: boolean };
 
-export type CobrancaNoCard = Pick<Cobranca, "tipo" | "status" | "conferir" | "vencimento" | "valor_centavos" | "paga_em" | "criada_em">;
+export type CobrancaNoCard = Pick<
+  Cobranca,
+  "tipo" | "status" | "conferir" | "vencimento" | "valor_centavos" | "paga_em" | "criada_em" | "contestada_em"
+>;
 
 type PixPago = Pick<Cobranca, "tipo" | "status" | "conferir" | "paga_em">;
 
@@ -281,6 +353,15 @@ export function seloDoPagamento(cobrancas: CobrancaNoCard[], hoje: string): Selo
       quantas: vencidas.length,
     };
   }
+  // RF48: o banco do cartão pode tirar o dinheiro. Vem antes do pago, que ele desmente
+  const contestadas = cobrancas.filter((c) => c.contestada_em !== null && (c.status === "paga" || c.status === "estornada"));
+  if (contestadas.length) {
+    return {
+      tipo: "contestado",
+      total_centavos: contestadas.reduce((soma, c) => soma + c.valor_centavos, 0),
+      devolvido: contestadas.some((c) => c.status === "estornada"),
+    };
+  }
   const fechou = pixQueFechou(cobrancas);
   if (fechou?.paga_em) return { tipo: "pago", em: fechou.paga_em };
   // O dinheiro chegou, mas a venda espera o vendedor: aceitar ou devolver
@@ -306,7 +387,12 @@ export const ACOES_DO_PAGAMENTO = [
   "aberto",
   "regularizado",
   "cancelada",
+  "troca_pedida",
+  "troca_desfeita",
   "plano_trocado",
+  "contestado",
+  "contestacao_revertida",
+  "devolucao_negada",
 ] as const;
 
 export type AcaoDoPagamento = (typeof ACOES_DO_PAGAMENTO)[number];
@@ -329,13 +415,19 @@ export interface PagamentoNoHistorico {
   conferir?: MotivoParaConferir;
   /** A mensalidade no cartão que o Asaas cobra sozinho */
   automatica?: boolean;
-  /** No cancelamento */
+  /** No cancelamento e na troca de plano: quem pediu */
   quem?: QuemCancelou;
+  /** No cancelamento, o motivo escolhido. No caso aberto, "contestado": abriu por contestação do cartão */
   motivo?: string;
   abertas?: number;
-  /** Na troca de plano: o plano de antes */
+  /** No cancelamento em até 7 dias: o que voltou para o cliente */
+  reembolso?: number;
+  /** Na troca de plano: o plano de antes. Na troca desfeita: o plano que tinha sido pedido */
   de?: string;
 }
+
+/** Quem pediu a troca de plano, no meio da frase */
+const QUEM_PEDIU: Record<QuemCancelou, string> = { cliente: " pelo cliente, na área do cliente", equipe: " no painel" };
 
 /** O pagamento que chegou e não fechou a venda, como o histórico conta. "pelo": "pelo Pix" ou "no cartão" */
 const CHEGOU_A_CONFERIR: Record<MotivoParaConferir, (valor: string, pelo: string, cartao: boolean) => string> = {
@@ -404,6 +496,11 @@ export function contarPagamento(
         cartao ? (p.automatica ? ", cobrada no cartão todo mês" : ", paga no cartão pelo link de cada mês") : ""
       }${p.vencimento ? `: a primeira vence em ${emData(p.vencimento)}` : ""}`;
     case "aberto":
+      if (p.motivo === "contestado") {
+        return `Entrou na inadimplência: ${mensalidade ? "mensalidade" : "pagamento"} de ${valor}${p.venda ? ` do pedido ${p.venda}` : ""} ${
+          mensalidade ? "contestada" : "contestado"
+        } no banco do cartão`;
+      }
       return `Entrou na inadimplência: mensalidade de ${valor}${p.venda ? ` do pedido ${p.venda}` : ""}${
         p.vencimento ? ` venceu em ${emData(p.vencimento)}` : " venceu"
       }`;
@@ -411,13 +508,30 @@ export function contarPagamento(
       return "Mensalidades em dia de novo";
     case "cancelada": {
       const motivo = ehMotivoDoCancelamento(p.motivo) ? MOTIVOS_DO_CANCELAMENTO[p.motivo] : null;
-      return `Proteção cancelada ${QUEM_CANCELOU[p.quem === "cliente" ? "cliente" : "equipe"]}${motivo ? `. Motivo: ${motivo}` : ""}${
+      const devolvido = p.reembolso ? `. Cancelada em até ${DIAS_DE_ARREPENDIMENTO} dias do pagamento: ${emReais(p.reembolso)} devolvidos ao cliente` : "";
+      return `Proteção cancelada ${QUEM_CANCELOU[p.quem === "cliente" ? "cliente" : "equipe"]}${motivo ? `. Motivo: ${motivo}` : ""}${devolvido}${
         p.vencimento ? `. Vale até ${emData(p.vencimento)}` : ""
       }`;
     }
+    case "troca_pedida":
+      return `Troca de plano pedida${QUEM_PEDIU[p.quem === "equipe" ? "equipe" : "cliente"]}${p.de ? `: de ${p.de}` : ":"} para ${p.plano ?? "outro"}${
+        valor ? `, ${valor} por mês` : ""
+      }. Vale quando a primeira mensalidade no valor novo for paga`;
+    case "troca_desfeita":
+      return `Troca${p.de ? ` para o ${p.de}` : " de plano"} desfeita${QUEM_PEDIU[p.quem === "equipe" ? "equipe" : "cliente"]}. Continua o plano ${p.plano ?? "de hoje"}${
+        valor ? `, ${valor} por mês` : ""
+      }`;
     case "plano_trocado":
-      return `Plano trocado${p.de ? ` de ${p.de}` : ""} para ${p.plano ?? "outro"}${p.quem === "cliente" ? " pelo cliente, na área do cliente" : ""}. ${
-        valor ? `Mensalidade de ${valor}` : "A mensalidade nova vale"
-      } a partir da próxima cobrança`;
+      return `Plano trocado${p.de ? ` de ${p.de}` : ""} para ${p.plano ?? "outro"}: ${
+        valor ? `a primeira mensalidade de ${valor} foi paga` : "a primeira mensalidade no valor novo foi paga"
+      }`;
+    case "contestado":
+      return `${mensalidade ? "Mensalidade" : "Pagamento"} de ${valor}${qual ? ` (cartão ${qual})` : ""} ${
+        mensalidade ? "contestada" : "contestado"
+      } pelo cliente no banco do cartão. O dinheiro pode voltar para ele`;
+    case "contestacao_revertida":
+      return `O banco do cartão deu razão à Pantrex: ${mensalidade ? "a mensalidade" : "o pagamento"} de ${valor} continua ${mensalidade ? "paga" : "pago"}`;
+    case "devolucao_negada":
+      return `O Asaas não conseguiu devolver o pagamento de ${valor}. Devolva ao cliente por outro meio`;
   }
 }

@@ -43,10 +43,17 @@ export interface Asaas {
     cartao: { token: string; ip: string } | null;
   }): Promise<{ id: string; automatica: boolean }>;
   pagamentosDaAssinatura(assinatura: string): Promise<PagamentoDoAsaas[]>;
+  /**
+   * As assinaturas da venda que seguem no Asaas, achadas pela referência (a negociação). Uma
+   * tentativa que caiu no meio pode ter deixado uma sem o banco saber.
+   */
+  assinaturasDaVenda(referencia: string): Promise<string[]>;
   /** RF50. O valor novo vale nas mensalidades que esperam pagamento e nas próximas */
   mudarValorDaAssinatura(assinatura: string, valor_centavos: number, descricao: string): Promise<void>;
   /** Já apagada conta como apagada: quem pede de novo quer o mesmo */
   apagarAssinatura(assinatura: string): Promise<void>;
+  /** RF49. Devolve o pagamento inteiro. Já devolvido conta como devolvido */
+  devolverPagamento(pagamento: string, descricao: string): Promise<void>;
 }
 
 export interface CartaoDoPagamento {
@@ -109,8 +116,22 @@ export interface VendaParaProgramar {
  */
 export type CobrancaRecusada = "repetido" | "ja_pago" | "antiga";
 
+/** O que se faz no Asaas com a mensalidade de uma venda: uma coisa de cada vez */
+export type OperacaoNoAsaas = "programar" | "trocar" | "desfazer" | "cancelar";
+
+/**
+ * A venda fica reservada enquanto o servidor fala com o Asaas sobre a mensalidade dela: dois
+ * pedidos ao mesmo tempo podiam deixar duas assinaturas, ou um valor que o banco não conhece.
+ */
+export interface ReservaNoAsaas {
+  /** Null: outra operação desta venda está no Asaas agora. A reserva vence sozinha em 5 minutos */
+  reservar(negociacao: string, operacao: OperacaoNoAsaas): Promise<string | null>;
+  /** Repetir não faz mal. A gravação com a reserva já a encerra */
+  liberar(negociacao: string, reserva: string): Promise<void>;
+}
+
 /** O que o sistema grava. A implementação chama as funções do banco com a chave do servidor. */
-export interface BancoDeCobrancas {
+export interface BancoDeCobrancas extends ReservaNoAsaas {
   /** As cobranças da venda (as primeiras, no Pix ou no cartão), da mais nova para a mais antiga */
   pixDaNegociacao(negociacao: string): Promise<Cobranca[]>;
   /** A cotação mais recente da negociação, a única que gera cobrança */
@@ -119,9 +140,10 @@ export interface BancoDeCobrancas {
   registrarCobranca(p: CobrancaParaGravar): Promise<{ id: string } | { recusa: CobrancaRecusada }>;
   cancelarNoBanco(asaasId: string, autor: string | null): Promise<void>;
   vendaParaProgramar(negociacao: string): Promise<VendaParaProgramar | null>;
-  /** false: a mensalidade já estava programada */
+  /** false: a mensalidade já estava programada. Só grava com a reserva desta programação */
   registrarAssinatura(p: {
     negociacao_id: string;
+    reserva: string;
     asaas_id: string;
     forma: FormaDePagamento;
     plano: string;
@@ -306,59 +328,117 @@ export async function cancelarPixDeOutraCotacao(
   return velhos.length;
 }
 
-export type Programacao = "programada" | "ja_estava" | "sem_pagamento";
+/**
+ * Faz a operação com a venda reservada e libera no fim, deu certo ou não. "ocupada": outra
+ * operação desta venda está no Asaas agora.
+ */
+export async function comReserva<T>(
+  banco: ReservaNoAsaas,
+  negociacao: string,
+  operacao: OperacaoNoAsaas,
+  fazer: (reserva: string) => Promise<T>,
+): Promise<T | "ocupada"> {
+  const reserva = await banco.reservar(negociacao, operacao);
+  if (!reserva) return "ocupada";
+  try {
+    return await fazer(reserva);
+  } finally {
+    // Sem liberar, a reserva vence sozinha em 5 minutos
+    await banco.liberar(negociacao, reserva).catch((e: unknown) => console.error("Reserva da venda não liberada:", mensagemDoErro(e)));
+  }
+}
+
+const mensagemDoErro = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Desfaz no Asaas o que o banco não gravou, com mais duas tentativas: deixar pela metade pode cobrar
+ * o cliente em dobro. Se não der de vez, fica no log do servidor, para desfazer no painel do Asaas.
+ */
+export async function insistir(oque: string, passo: () => Promise<unknown>, esperas: readonly number[] = [200, 600]): Promise<boolean> {
+  for (let tentativa = 0; ; tentativa++) {
+    try {
+      await passo();
+      return true;
+    } catch (e) {
+      const espera = esperas[tentativa];
+      if (espera === undefined) {
+        console.error(`Asaas: não deu para ${oque}.`, mensagemDoErro(e));
+        return false;
+      }
+      await new Promise((pronto) => setTimeout(pronto, espera));
+    }
+  }
+}
+
+/** em_andamento: outra programação desta venda está no Asaas agora */
+export type Programacao = "programada" | "ja_estava" | "sem_pagamento" | "em_andamento";
 
 /**
  * RF44 e RF48. Depois do primeiro pagamento, a mensalidade passa a ser cobrada pelo Asaas, no mesmo
  * dia do pagamento: Pix todo mês, ou o mesmo cartão. Roda depois do aviso de pago e pelo botão da
- * negociação, se o Asaas estava fora do ar na hora; duas chamadas juntas deixam uma assinatura só.
+ * negociação, se o Asaas estava fora do ar na hora. A venda fica reservada do começo ao fim: duas
+ * chamadas juntas, ou uma que caiu no meio, nunca deixam duas assinaturas.
  */
 export async function programarMensalidade(deps: { asaas: Asaas; banco: BancoDeCobrancas }, negociacao: string): Promise<Programacao> {
   const { asaas, banco } = deps;
-  const venda = await banco.vendaParaProgramar(negociacao);
-  if (!venda?.pago || !venda.asaas_cliente) return "sem_pagamento";
-  if (venda.programada) return "ja_estava";
+  // Sem o que programar, nem reserva a venda
+  const antes = await banco.vendaParaProgramar(negociacao);
+  if (!antes?.pago || !antes.asaas_cliente) return "sem_pagamento";
+  if (antes.programada) return "ja_estava";
 
-  const { asaas_id, forma, plano, plano_nome, cotacao_id, mensalidade_centavos, paga_em } = venda.pago;
-  const primeiro = mesQueVem(hojeEmSaoPaulo(new Date(paga_em)));
-  // No cartão, o Asaas diz qual foi (para a tela) e devolve o token, que só passa por aqui
-  const vazio: CartaoDoPagamento = { token: null, bandeira: null, final: null };
-  const cartao = forma === "cartao" ? await asaas.lerCartao(asaas_id).catch(() => vazio) : vazio;
-  const assinatura = await asaas.criarAssinatura({
-    cliente: venda.asaas_cliente,
-    forma,
-    valor_centavos: mensalidade_centavos,
-    primeiro_vencimento: primeiro,
-    descricao: `Pantrex, mensalidade do plano ${plano_nome} (pedido ${venda.numero})`,
-    referencia: negociacao,
-    cartao: cartao.token && venda.ip ? { token: cartao.token, ip: venda.ip } : null,
-  });
-  // As cobranças que o Asaas já criou entram agora; as próximas chegam pelos avisos
-  const pagamentos = await asaas.pagamentosDaAssinatura(assinatura.id).catch(() => []);
+  const feito = await comReserva(banco, negociacao, "programar", async (reserva): Promise<Programacao> => {
+    // De novo, com a venda reservada: outra chamada pode ter programado entre a leitura e a reserva
+    const venda = await banco.vendaParaProgramar(negociacao);
+    if (!venda?.pago || !venda.asaas_cliente) return "sem_pagamento";
+    if (venda.programada) return "ja_estava";
+    // Uma tentativa que caiu no meio pode ter deixado uma assinatura no Asaas sem o banco saber. Ela
+    // sai antes da nova; se não sair, a nova não nasce
+    for (const sobra of await asaas.assinaturasDaVenda(negociacao)) await asaas.apagarAssinatura(sobra);
 
-  let gravada: boolean;
-  try {
-    gravada = await banco.registrarAssinatura({
-      negociacao_id: negociacao,
-      asaas_id: assinatura.id,
+    const { asaas_id, forma, plano, plano_nome, cotacao_id, mensalidade_centavos, paga_em } = venda.pago;
+    const primeiro = mesQueVem(hojeEmSaoPaulo(new Date(paga_em)));
+    // No cartão, o Asaas diz qual foi (para a tela) e devolve o token, que só passa por aqui
+    const vazio: CartaoDoPagamento = { token: null, bandeira: null, final: null };
+    const cartao = forma === "cartao" ? await asaas.lerCartao(asaas_id).catch(() => vazio) : vazio;
+    const assinatura = await asaas.criarAssinatura({
+      cliente: venda.asaas_cliente,
       forma,
-      plano,
-      plano_nome,
-      cotacao_id,
       valor_centavos: mensalidade_centavos,
       primeiro_vencimento: primeiro,
-      cartao_bandeira: cartao.bandeira,
-      cartao_final: cartao.final,
-      automatica: assinatura.automatica,
-      pagamentos,
+      descricao: `Pantrex, mensalidade do plano ${plano_nome} (pedido ${venda.numero})`,
+      referencia: negociacao,
+      cartao: cartao.token && venda.ip ? { token: cartao.token, ip: venda.ip } : null,
     });
-  } catch (e) {
-    await asaas.apagarAssinatura(assinatura.id).catch(() => {});
-    throw e;
-  }
-  if (!gravada) {
-    await asaas.apagarAssinatura(assinatura.id).catch(() => {});
-    return "ja_estava";
-  }
-  return "programada";
+    // As cobranças que o Asaas já criou entram agora; as próximas chegam pelos avisos
+    const pagamentos = await asaas.pagamentosDaAssinatura(assinatura.id).catch(() => []);
+
+    const apagar = () => insistir("apagar a assinatura que o banco não gravou", () => asaas.apagarAssinatura(assinatura.id));
+    let gravada: boolean;
+    try {
+      gravada = await banco.registrarAssinatura({
+        negociacao_id: negociacao,
+        reserva,
+        asaas_id: assinatura.id,
+        forma,
+        plano,
+        plano_nome,
+        cotacao_id,
+        valor_centavos: mensalidade_centavos,
+        primeiro_vencimento: primeiro,
+        cartao_bandeira: cartao.bandeira,
+        cartao_final: cartao.final,
+        automatica: assinatura.automatica,
+        pagamentos,
+      });
+    } catch (e) {
+      await apagar();
+      throw e;
+    }
+    if (!gravada) {
+      await apagar();
+      return "ja_estava";
+    }
+    return "programada";
+  });
+  return feito === "ocupada" ? "em_andamento" : feito;
 }
