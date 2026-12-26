@@ -170,7 +170,7 @@ export function PagarNoCartao({ valor_centavos, pagar }: {
         </Botao>
         <p className="flex gap-2 text-sm text-grafite">
           <Icone nome="senha" className="mt-0.5 size-4 shrink-0 text-indigo" />
-          <span>Os dados do cartão vão direto para o Asaas, que processa o pagamento. A Pantrex não guarda o número, a validade nem o código de segurança.</span>
+          <span>Os dados do cartão seguem para o Asaas, que processa o pagamento. A Pantrex não guarda o número, a validade nem o código de segurança.</span>
         </p>
       </div>
     </form>

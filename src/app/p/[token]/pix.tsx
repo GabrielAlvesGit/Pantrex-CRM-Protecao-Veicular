@@ -201,7 +201,7 @@ export function QueroEstePlano({ token, conta, pedeCpf, principal, abrir = false
               </Botao>
             </div>
             <p className="text-sm text-grafite">
-              No cartão, você digita os dados aqui mesmo. Eles vão direto para o Asaas, que processa o pagamento: a Pantrex não guarda o número do cartão.
+              No cartão, você digita os dados aqui mesmo. Eles seguem para o Asaas, que processa o pagamento: a Pantrex não guarda o número do cartão.
             </p>
           </div>
         </form>
