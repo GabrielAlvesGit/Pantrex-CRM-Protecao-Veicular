@@ -52,8 +52,12 @@ export interface Asaas {
   mudarValorDaAssinatura(assinatura: string, valor_centavos: number, descricao: string): Promise<void>;
   /** Já apagada conta como apagada: quem pede de novo quer o mesmo */
   apagarAssinatura(assinatura: string): Promise<void>;
-  /** RF49. Devolve o pagamento inteiro. Já devolvido conta como devolvido */
-  devolverPagamento(pagamento: string, descricao: string): Promise<void>;
+  /**
+   * RF49. Devolve o pagamento inteiro. Já devolvido conta como devolvido. Recusado pelo Asaas, sobe
+   * como erro, e nada mudou. sem_confirmacao: o Asaas não respondeu, ou respondeu com erro dele, e
+   * não deu para ver se a devolução saiu.
+   */
+  devolverPagamento(pagamento: string, descricao: string): Promise<"devolvido" | "sem_confirmacao">;
 }
 
 export interface CartaoDoPagamento {

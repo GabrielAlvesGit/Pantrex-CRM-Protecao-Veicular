@@ -101,6 +101,8 @@ function montar(
     /** O Asaas não responde a apagar nem a mudar o valor */
     asaasFalha?: boolean;
     devolverFalha?: boolean;
+    /** O Asaas não respondeu à devolução, e não deu para ver se ela saiu */
+    devolverSemConfirmacao?: boolean;
     sobrasFalha?: boolean;
     /** O que o Asaas acha de assinaturas ainda ativas com a referência da venda */
     sobras?: string[];
@@ -125,6 +127,7 @@ function montar(
     devolverPagamento: async (pagamento: string, descricao: string) => {
       chamadas.push(`devolver ${pagamento} ${descricao}`);
       if (opcoes.devolverFalha) throw new Error("saldo insuficiente para devolver");
+      return opcoes.devolverSemConfirmacao ? ("sem_confirmacao" as const) : ("devolvido" as const);
     },
   };
   const banco: BancoDaProtecao = {
@@ -279,6 +282,13 @@ describe("cancelar em até 7 dias do pagamento (RF49)", () => {
     const { deps, chamadas } = montar({ pagamento: PAGO, devolverFalha: true });
     await expect(cancelarProtecao(deps, cancelamento())).rejects.toThrow("saldo insuficiente");
     expect(chamadas).toEqual([RESERVAR("cancelar"), `devolver pay_1 ${DEVOLUCAO}`, LIBERAR]);
+  });
+
+  it("o Asaas não confirma a devolução: nada é cancelado, e a tela pede para tentar de novo", async () => {
+    const { deps, chamadas, gravados } = montar({ pagamento: PAGO, devolverSemConfirmacao: true });
+    expect(await cancelarProtecao(deps, cancelamento())).toEqual({ situacao: "erro", motivo: "devolucao_sem_confirmacao" });
+    expect(chamadas).toEqual([RESERVAR("cancelar"), `devolver pay_1 ${DEVOLUCAO}`, LIBERAR]);
+    expect(gravados).toEqual([]);
   });
 
   it("devolveu e o passo seguinte falhou: conta que o dinheiro voltou, em vez de dizer que nada mudou", async () => {

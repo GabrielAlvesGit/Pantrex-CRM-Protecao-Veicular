@@ -62,10 +62,15 @@ const descricao = (plano: string, numero: number) => `Pantrex, mensalidade do pl
 /**
  * ocupada: outra operação desta venda está no Asaas agora. devolvido_sem_cancelar: o dinheiro voltou
  * para o cliente, e o passo seguinte falhou; repetir termina o cancelamento sem devolver de novo.
+ * devolucao_sem_confirmacao: o Asaas não confirmou a devolução; nada foi cancelado, e repetir não
+ * devolve duas vezes.
  */
 export type Cancelamento =
   | { situacao: "cancelada"; vale_ate: string; reembolso: { valor_centavos: number; ja_devolvido: boolean } | null }
-  | { situacao: "erro"; motivo: "sem_assinatura" | "ja_cancelada" | "motivo" | "ocupada" | "devolvido_sem_cancelar" };
+  | {
+      situacao: "erro";
+      motivo: "sem_assinatura" | "ja_cancelada" | "motivo" | "ocupada" | "devolvido_sem_cancelar" | "devolucao_sem_confirmacao";
+    };
 
 /**
  * RF49. O cliente, na área dele, ou a equipe, no painel, cancela a proteção. Quem chama confere
@@ -89,8 +94,12 @@ export async function cancelarProtecao(
 
     const reembolso = reembolsoSeCancelar(pago, pedido.hoje);
     const devolveAgora = pago !== null && reembolso !== null && !reembolso.ja_devolvido;
-    // Se o Asaas recusar a devolução, nada mudou: o erro sobe como está
-    if (devolveAgora) await deps.asaas.devolverPagamento(pago.asaas_id, "Pantrex: proteção cancelada em até 7 dias do pagamento");
+    // Se o Asaas recusar a devolução, nada mudou: o erro sobe como está. Sem a confirmação dele, o
+    // dinheiro pode ter voltado ou não: nada é cancelado, e a próxima tentativa vê o que aconteceu
+    if (devolveAgora) {
+      const devolucao = await deps.asaas.devolverPagamento(pago.asaas_id, "Pantrex: proteção cancelada em até 7 dias do pagamento");
+      if (devolucao === "sem_confirmacao") return erro("devolucao_sem_confirmacao");
+    }
 
     try {
       await deps.asaas.apagarAssinatura(a.asaas_id);

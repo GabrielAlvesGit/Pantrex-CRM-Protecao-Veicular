@@ -201,17 +201,25 @@ export interface Reembolso {
 }
 
 /**
- * RF49. O reembolso se cancelar hoje, a partir das cobranças da venda e pela mesma regra do
- * servidor: o pagamento que fechou a venda é a 1ª cobrança paga (ou já devolvida), sem nada a
- * conferir, a mais antiga.
+ * O pagamento que fechou a venda (a adesão e a 1ª mensalidade), sem nada a conferir: o pago que
+ * vale hoje, o mais antigo; sem ele, o último já devolvido. Uma devolução antiga não esconde o
+ * pagamento que vale. A tela e o servidor usam esta mesma regra.
  */
+export function pagamentoQueFechou<T extends Pick<Cobranca, "tipo" | "status" | "conferir" | "paga_em">>(cobrancas: T[]): T | null {
+  const da = (status: "paga" | "estornada") =>
+    cobrancas
+      .filter((c) => c.tipo === "primeira" && c.status === status && c.paga_em !== null && !c.conferir)
+      .sort((a, b) => (a.paga_em ?? "").localeCompare(b.paga_em ?? ""));
+  const devolvidos = da("estornada");
+  return da("paga")[0] ?? devolvidos[devolvidos.length - 1] ?? null;
+}
+
+/** RF49. O reembolso se cancelar hoje, a partir das cobranças da venda e pela mesma regra do servidor */
 export function reembolsoDaVenda(
   cobrancas: Pick<Cobranca, "tipo" | "status" | "conferir" | "paga_em" | "valor_centavos" | "forma" | "contestada_em">[],
   hoje: string,
 ): Reembolso | null {
-  const pago = cobrancas
-    .filter((c) => c.tipo === "primeira" && (c.status === "paga" || c.status === "estornada") && c.paga_em !== null && !c.conferir)
-    .sort((a, b) => (a.paga_em ?? "").localeCompare(b.paga_em ?? ""))[0];
+  const pago = pagamentoQueFechou(cobrancas);
   const volta = reembolsoSeCancelar(pago, hoje);
   return volta && pago ? { ...volta, forma: pago.forma } : null;
 }

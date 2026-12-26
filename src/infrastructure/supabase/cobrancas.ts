@@ -1,7 +1,7 @@
 import "server-only";
 import type { BancoDeCobrancas, CobrancaRecusada, ReservaNoAsaas, VendaParaProgramar } from "@/application/cobranca";
 import type { BancoDaProtecao } from "@/application/protecao";
-import type { Assinatura, Cobranca, PagamentoDaVenda } from "@/domain/cobranca";
+import { pagamentoQueFechou, type Assinatura, type Cobranca, type PagamentoDaVenda } from "@/domain/cobranca";
 import { clienteDaSessao, clienteSecreto } from "./clientes";
 import { dados, ErroDoBanco } from "./repositorios";
 
@@ -110,19 +110,21 @@ export const bancoDaProtecao: BancoDaProtecao = {
 
   async pagamentoDaVenda(negociacao) {
     if (!UUID.test(negociacao)) return null;
-    return dados(
+    const pagos = dados(
       await clienteSecreto()
         .from("cobrancas")
-        .select("asaas_id, forma, valor_centavos, paga_em, status, contestada_em")
+        .select("tipo, conferir, asaas_id, forma, valor_centavos, paga_em, status, contestada_em")
         .eq("negociacao_id", negociacao)
         .eq("tipo", "primeira")
         .in("status", ["paga", "estornada"])
         // O pagamento a conferir não fechou a venda: quem decide é o vendedor
         .is("conferir", null)
         .order("paga_em", { ascending: true })
-        .limit(1)
-        .maybeSingle<PagamentoDaVenda>(),
+        // Paga ou devolvida e sem nada a conferir, quase sempre há uma só: o limite só protege a leitura
+        .limit(50)
+        .returns<(PagamentoDaVenda & Pick<Cobranca, "tipo" | "conferir">)[]>(),
     );
+    return pagamentoQueFechou(pagos ?? []);
   },
 
   async cancelarProtecao(p) {

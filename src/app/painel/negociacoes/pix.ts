@@ -300,7 +300,13 @@ export async function cancelarAProtecao(negociacao: string, motivo: string, deta
         refresh();
         return { erro: "A devolução ao cliente já foi feita no Asaas, mas o cancelamento não terminou agora. Tente de novo em alguns minutos: a devolução não se repete." };
       }
-      return { erro: "Escolha o motivo do cancelamento." };
+      if (c.motivo === "devolucao_sem_confirmacao") {
+        refresh();
+        return { erro: "O Asaas não confirmou a devolução agora, e a proteção não foi cancelada. Tente de novo em alguns minutos: se a devolução já saiu, ela não se repete." };
+      }
+      if (c.motivo === "motivo") return { erro: "Escolha o motivo do cancelamento." };
+      const semTexto: never = c.motivo;
+      return semTexto;
     }
     refresh();
     if (c.reembolso) {

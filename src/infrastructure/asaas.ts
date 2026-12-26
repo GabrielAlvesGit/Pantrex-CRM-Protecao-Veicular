@@ -259,10 +259,16 @@ export const asaas: Asaas = {
     try {
       // Sem valor, o Asaas devolve o pagamento inteiro
       await pedir("POST", `${caminho}/refund`, { description: descricao });
+      return "devolvido";
     } catch (e) {
-      // Já devolvido, por uma tentativa anterior ou no painel do Asaas: o que se queria já aconteceu
-      if (e instanceof ErroDoAsaas && e.status === 400 && (await jaDevolvido(caminho))) return;
-      throw e;
+      // Já devolvido, por uma tentativa anterior ou no painel do Asaas, ou devolvido agora com a
+      // resposta perdida no caminho: o que se queria já aconteceu
+      if (await jaDevolvido(caminho)) return "devolvido";
+      // O Asaas respondeu que não devolveu, ou nem foi chamado (sem a chave): nada mudou
+      if (e instanceof ErroDoAsaas && e.status < 500) throw e;
+      // Sem resposta, ou com erro do próprio Asaas: a devolução pode ter saído e ainda não aparecer
+      console.error("Devolução sem confirmação do Asaas:", e instanceof Error ? e.message : e);
+      return "sem_confirmacao";
     }
   },
 

@@ -136,7 +136,7 @@ function montar(
       if (opcoes.apagarFalha) throw new Error("o Asaas não respondeu");
     },
     assinaturasDaVenda: async (referencia) => (chamadas.push(`procurar assinaturas ${referencia}`), opcoes.sobras ?? []),
-    devolverPagamento: async (id) => void chamadas.push(`devolver ${id}`),
+    devolverPagamento: async (id) => (chamadas.push(`devolver ${id}`), "devolvido" as const),
   };
   const banco: BancoDeCobrancas = {
     pixDaNegociacao: async () => existentes,

@@ -108,7 +108,13 @@ export async function cancelarMinhaProtecao(numero: number, motivo: string, deta
         refresh();
         return { erro: "A devolução do seu pagamento já foi feita, mas o cancelamento não terminou agora. Tente de novo em alguns minutos para encerrar a proteção." };
       }
-      return { erro: "Escolha o motivo do cancelamento." };
+      if (c.motivo === "devolucao_sem_confirmacao") {
+        refresh();
+        return { erro: "Não deu para confirmar a devolução do seu pagamento agora, e a proteção não foi cancelada. Tente de novo em alguns minutos: se a devolução já tiver saído, ela não se repete." };
+      }
+      if (c.motivo === "motivo") return { erro: "Escolha o motivo do cancelamento." };
+      const semTexto: never = c.motivo;
+      return semTexto;
     }
     refresh();
     if (c.reembolso) {

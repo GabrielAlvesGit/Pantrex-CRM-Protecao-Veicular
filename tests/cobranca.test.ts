@@ -10,6 +10,7 @@ import {
   noMeioDaFrase,
   nomeDaForma,
   nomeDoCartao,
+  pagamentoQueFechou,
   pagosAConferir,
   pixQueFechou,
   primeiraCobranca,
@@ -438,6 +439,34 @@ describe("o cancelamento (RF49)", () => {
     // A mensalidade paga não é o pagamento da venda, e sem pagamento nada volta
     expect(reembolsoDaVenda([c({ tipo: "mensalidade" })], "2026-12-28")).toBeNull();
     expect(reembolsoDaVenda([], "2026-12-28")).toBeNull();
+  });
+
+  it("uma devolução antiga não esconde o pagamento que vale hoje (o servidor usa a mesma regra)", () => {
+    type Pago = Parameters<typeof pagamentoQueFechou>[0][number];
+    const c = (parte: Partial<Pago> & { valor_centavos?: number } = {}) => ({
+      tipo: "primeira" as const,
+      status: "paga" as const,
+      conferir: null,
+      paga_em: "2026-12-20T13:00:00Z",
+      valor_centavos: 54_805,
+      forma: "pix" as const,
+      contestada_em: null,
+      ...parte,
+    });
+    const devolvida = c({ status: "estornada", paga_em: "2026-12-10T13:00:00Z", valor_centavos: 61_990 });
+    const paga = c({ paga_em: "2026-12-22T13:00:00Z" });
+    // Devolvida primeiro, paga de novo depois: vale a paga, e ela ainda está no prazo
+    expect(pagamentoQueFechou([devolvida, paga])).toBe(paga);
+    expect(reembolsoDaVenda([devolvida, paga], "2026-12-28")).toEqual({ valor_centavos: 54_805, forma: "pix", ja_devolvido: false });
+    // Só devolvidas: a última
+    const outra = c({ status: "estornada", paga_em: "2026-12-15T13:00:00Z", valor_centavos: 50_000 });
+    expect(pagamentoQueFechou([outra, devolvida])).toBe(outra);
+    expect(reembolsoDaVenda([outra, devolvida], "2027-03-01")).toEqual({ valor_centavos: 50_000, forma: "pix", ja_devolvido: true });
+    // Duas pagas valendo: a mais antiga, que fechou a venda
+    const depois = c({ paga_em: "2026-12-23T13:00:00Z", valor_centavos: 70_000 });
+    expect(pagamentoQueFechou([depois, paga])).toBe(paga);
+    // A conferir e a cancelada não fecham a venda
+    expect(pagamentoQueFechou([c({ conferir: "antigo" }), c({ status: "cancelada" })])).toBeNull();
   });
 
   it("o cliente não escolhe mensalidade em aberto como motivo; a equipe escolhe", () => {
