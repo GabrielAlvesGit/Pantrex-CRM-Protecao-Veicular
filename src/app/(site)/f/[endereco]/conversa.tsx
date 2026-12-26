@@ -8,7 +8,7 @@ import { useListaDaFipe } from "@/app/painel/negociacoes/use-fipe";
 import { origemAnotada } from "@/components/site/anotar-origem";
 import { Botao, BotaoLink } from "@/components/ui/botao";
 import { Busca } from "@/components/ui/busca";
-import { BotaoDeVer, Selecao } from "@/components/ui/campo";
+import { BotaoDeVer, ESPACO_DO_OLHO, Selecao } from "@/components/ui/campo";
 import { Icone } from "@/components/ui/icone";
 import { lerSenha } from "@/domain/conta";
 import { ehDoVeiculo, lerCelular, lerEmail, lerNome, perguntasDo, primeiroNome, proximaPergunta, type Leitura, type Pergunta } from "@/domain/conversa";
@@ -671,7 +671,7 @@ function CampoDaSenha({ entrar, email, pedir, aoEntrar, aoPedirSenha, aoRecomeca
       <input type="email" name="email" autoComplete="username" value={email} readOnly hidden />
       <label htmlFor={id} className="sr-only">{entrar ? "Senha da sua conta" : "Crie uma senha"}</label>
       <div className="flex gap-2">
-        <div className="relative min-w-0 flex-1">
+        <div className="@container relative min-w-0 flex-1">
           <input
             id={id}
             name="senha"
@@ -691,7 +691,7 @@ function CampoDaSenha({ entrar, email, pedir, aoEntrar, aoPedirSenha, aoRecomeca
             aria-invalid={erro ? true : undefined}
             aria-describedby={erro ? `${id}-ajuda ${id}-erro` : `${id}-ajuda`}
             placeholder={entrar ? "Senha da sua conta" : "Crie uma senha"}
-            className="min-h-12 w-full rounded-full border border-[#8f919b] bg-papel py-2 pr-28 pl-4 text-noite placeholder:text-grafite hover:border-indigo aria-invalid:border-perigo"
+            className={`min-h-12 w-full rounded-full border border-[#8f919b] bg-papel py-2 pl-4 text-noite placeholder:text-grafite hover:border-indigo aria-invalid:border-perigo ${ESPACO_DO_OLHO}`}
           />
           <BotaoDeVer ver={ver} aoTrocar={() => setVer(!ver)} className="rounded-full" />
         </div>

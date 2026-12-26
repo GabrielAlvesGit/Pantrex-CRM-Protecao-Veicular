@@ -56,7 +56,13 @@ export function Entrada({ rotulo, erro, ajuda, opcional, icone, rotuloOculto, cl
   );
 }
 
-/** O olho que mostra e esconde a senha digitada. Fica dentro do campo, à direita: o campo reserva `pr-28` para ele. */
+/**
+ * O espaço que o campo de senha guarda para o olho. O campo e o olho ficam num `@container`: num campo
+ * estreito (celular de 360 px, chat), o botão fica só com o olho, e a senha continua com lugar.
+ */
+export const ESPACO_DO_OLHO = "pr-28 @max-[16rem]:pr-12";
+
+/** O olho que mostra e esconde a senha digitada. Fica dentro do campo, à direita, que reserva ESPACO_DO_OLHO. */
 export function BotaoDeVer({ ver, aoTrocar, className = "rounded-campo" }: { ver: boolean; aoTrocar: () => void; className?: string }) {
   return (
     <button
@@ -66,7 +72,7 @@ export function BotaoDeVer({ ver, aoTrocar, className = "rounded-campo" }: { ver
       className={`absolute inset-y-1 right-1 inline-flex cursor-pointer items-center gap-1.5 px-3 text-sm font-semibold text-indigo-forte hover:bg-nevoa ${className}`}
     >
       <Icone nome={ver ? "ocultar" : "ver"} className="size-5" />
-      {ver ? "Ocultar" : "Mostrar"}
+      <span className="@max-[16rem]:sr-only">{ver ? "Ocultar" : "Mostrar"}</span>
     </button>
   );
 }
@@ -77,7 +83,7 @@ export function CampoDeSenha({ rotulo, erro, ajuda, opcional, icone, rotuloOcult
   const [ver, setVer] = useState(false);
   return (
     <ComMoldura {...{ rotulo, erro, ajuda, opcional, icone, rotuloOculto, className }} id={ligacao.id}>
-      <div className="relative">
+      <div className="@container relative">
         <input
           {...input}
           {...ligacao}
@@ -85,7 +91,7 @@ export function CampoDeSenha({ rotulo, erro, ajuda, opcional, icone, rotuloOcult
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          className={`${CAIXA} pr-28`}
+          className={`${CAIXA} ${ESPACO_DO_OLHO}`}
         />
         <BotaoDeVer ver={ver} aoTrocar={() => setVer(!ver)} />
       </div>
