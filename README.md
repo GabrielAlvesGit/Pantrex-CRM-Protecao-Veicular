@@ -22,7 +22,7 @@ O CRM responde três perguntas sobre cada cliente:
 
 **No site (cliente, sem login)**
 - Conversa de cotação: uma pergunta por vez, com a tabela FIPE e o preço calculado no servidor. A conversa cria o acesso à área do cliente, com o e-mail e uma senha. No fim, o pedido já cai no funil do consultor da vez, com a cotação pronta, e a área do cliente abre na montagem do plano.
-- Proposta por link, com a marca e os planos lado a lado. "Quero este plano" cobra pelo Pix ou pelo cartão (Asaas, ambiente de testes) e, para quem recebeu a proposta do vendedor, cria antes o acesso à área do cliente. O cartão é digitado no próprio Pantrex e segue para o Asaas, que processa o pagamento.
+- Proposta por link, com a marca e os planos lado a lado. "Quero este plano" cobra pelo Pix ou pelo cartão (Asaas, ambiente de testes) e, para quem recebeu a proposta do vendedor, cria antes o acesso à área do cliente. O cartão é digitado no próprio Pantrex e segue para o Asaas, que processa o pagamento. Confirmado o pagamento, a proposta leva o cliente para a área do cliente.
 
 **Na área do cliente**
 - Os pedidos, a situação de cada um e o próximo passo.

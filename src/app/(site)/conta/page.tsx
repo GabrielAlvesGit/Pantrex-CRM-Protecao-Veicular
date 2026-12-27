@@ -18,11 +18,12 @@ export const metadata: Metadata = { title: "Área do cliente", robots: { index: 
 /**
  * RF47. A área do cliente: cada pedido com a situação e o próximo passo, sem precisar chamar ninguém.
  * `?pedido=N` chega do fim da conversa e confirma o pedido que acabou de entrar, se ele for desta conta.
+ * `?pago=N` chega da proposta ou do pagamento quando o pagamento cai com a página aberta (RF57).
  * RF46: as respostas novas do consultor aparecem em cima, e o cartão de cada pedido conta as dele.
  */
 export default async function AreaDoCliente({ searchParams }: PageProps<"/conta">) {
   const conta = await exigirConta();
-  const { pedido: recemEnviado } = await searchParams;
+  const { pedido: recemEnviado, pago: recemPago } = await searchParams;
   const [lidos, conversas] = await Promise.allSettled([lerMinhaConta(), atendimentosDoCliente(conta.id)]);
   const pedidos: PedidoDoCliente[] | null = lidos.status === "fulfilled" ? lidos.value : null;
   if (lidos.status === "rejected") console.error("Área do cliente:", lidos.reason instanceof Error ? lidos.reason.message : lidos.reason);
@@ -32,6 +33,10 @@ export default async function AreaDoCliente({ searchParams }: PageProps<"/conta"
   const primeiroNome = conta.nome.trim().split(/\s+/)[0];
   const hoje = hojeEmSaoPaulo();
   const enviado = typeof recemEnviado === "string" ? pedidos?.find((p) => String(p.numero) === recemEnviado) : undefined;
+  const pago =
+    typeof recemPago === "string"
+      ? pedidos?.find((p) => String(p.numero) === recemPago && p.cobrancas.some((c) => c.status === "paga"))
+      : undefined;
   const novas = atendimentos.filter(temNovidadeParaOCliente);
   const vendedorDo = (pedido: number) => pedidos?.find((p) => p.numero === pedido)?.vendedor ?? "O seu consultor";
 
@@ -44,6 +49,11 @@ export default async function AreaDoCliente({ searchParams }: PageProps<"/conta"
         {enviado && (
           <Aviso tom="sucesso" titulo={`Pedido nº ${enviado.numero} enviado`} className="shadow-lg shadow-noite/5">
             <p>Ele já aparece aqui embaixo, com o próximo passo. Se precisar de algo, fale com {enviado.vendedor} pelo botão do pedido.</p>
+          </Aviso>
+        )}
+        {pago && (
+          <Aviso tom="sucesso" titulo={`Pagamento do pedido nº ${pago.numero} confirmado`} className="shadow-lg shadow-noite/5">
+            <p>Não precisa mandar comprovante: ele fica nos pagamentos do pedido, aqui embaixo.</p>
           </Aviso>
         )}
         {novas.length > 0 && (

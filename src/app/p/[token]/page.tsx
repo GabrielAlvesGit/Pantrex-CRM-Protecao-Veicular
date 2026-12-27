@@ -6,16 +6,18 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { pagarComCartao } from "@/app/(site)/conta/cartao";
 import { PagarNoCartao } from "@/components/pagamento/cartao";
+import { SeguirDepoisDePagar } from "@/components/pagamento/depois-de-pagar";
 import { AcompanharPagamento, QrCodeDoPix } from "@/components/pagamento/pix";
 import { BotaoLink } from "@/components/ui/botao";
 import { ComIcone, Icone, type NomeDoIcone } from "@/components/ui/icone";
 import { pagosAConferir, pixQueFechou, primeiraCobranca, type Cobranca } from "@/domain/cobranca";
-import { caminhoDoPagamento } from "@/domain/conta";
+import { areaDepoisDePagar, caminhoDoPagamento } from "@/domain/conta";
 import type { PlanoCotado } from "@/domain/tipos";
 import { situacaoDaChave } from "@/infrastructure/asaas";
 import { bancoDeCobrancas, ehACotacaoMaisRecente, lerNegociacaoDaProposta } from "@/infrastructure/supabase/cobrancas";
 import { obterConta } from "@/infrastructure/supabase/conta";
 import { lerCotacaoPeloToken } from "@/infrastructure/supabase/repositorios";
+import { obterSessao } from "@/infrastructure/supabase/sessao";
 import { dataBr, ESTADOS, hojeEmSaoPaulo, numeroDaCotacao, reais } from "@/lib/formato";
 import { CriarAreaDepois, FalarComOConsultor, type Area } from "./area";
 import { ContaDoPlano, Servicos } from "./plano";
@@ -59,12 +61,14 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
 
   // RF44 e RF48: a cobrança desta proposta, no Pix ou no cartão. Só a mais recente da negociação,
   // ainda válida, pode ser paga
-  const [cobrancas, ultima, negociacao, visitante] = await Promise.all([
+  const [cobrancas, ultima, negociacao, visitante, equipe] = await Promise.all([
     bancoDeCobrancas.pixDaNegociacao(proposta.negociacao_id),
     ehACotacaoMaisRecente(proposta.negociacao_id, proposta.id),
     lerNegociacaoDaProposta(proposta.negociacao_id),
     // RF51: quem abriu o link e já está logado na área do cliente. Mostra só o e-mail da própria sessão
     obterConta().catch(() => null),
+    // O vendedor que abre a proposta do cliente não é levado para o login do cliente quando ela é paga
+    obterSessao().catch(() => null),
   ]);
   const paga = pixQueFechou(cobrancas);
   // Pago por uma cobrança que já não valia: o vendedor confere antes de confirmar o plano
@@ -76,6 +80,15 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
   // RF56 e RF57: o dono do pedido, logado, monta o plano na área dele e digita o cartão aqui mesmo
   const dono = Boolean(negociacao?.conta_id && visitante?.id === negociacao.conta_id);
   const montar = !recebido && ultima && dono && negociacao ? `/conta/pedidos/${negociacao.numero}/plano` : null;
+  // RF57: pago com a página aberta, quem pagou segue para a área do cliente, onde ficam o comprovante e
+  // as mensalidades. Sem login, passa por ele. Quem é da equipe, ou entrou com outra conta, fica aqui
+  const aoPagar = !negociacao?.conta_id
+    ? null
+    : dono
+      ? areaDepoisDePagar(negociacao.numero)
+      : visitante || equipe
+        ? null
+        : `/conta/entrar?para=${encodeURIComponent(areaDepoisDePagar(negociacao.numero))}`;
 
   // RF51: o pagamento e as conversas com o consultor ficam na área do cliente do pedido. Pela proposta,
   // ela só nasce com o e-mail que o consultor anotou
@@ -140,6 +153,15 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
   return (
     <div className="bg-areia pb-24 md:py-12 print:bg-transparent print:p-0">
       <MarcarVisualizacao token={token} />
+      <SeguirDepoisDePagar
+        pago={Boolean(paga)}
+        destino={aoPagar}
+        texto={
+          dono
+            ? "Abrindo a sua área do cliente, onde ficam o comprovante e as mensalidades."
+            : "Abrindo a entrada da sua área do cliente, onde ficam o comprovante e as mensalidades."
+        }
+      />
       <main className="mx-auto max-w-4xl overflow-clip bg-papel md:rounded-cartao md:border md:border-linha print:max-w-none print:rounded-none print:border-0">
         <header className="amanhecer-faixa px-6 pt-8 pb-12 text-white md:px-12 md:pt-10 md:pb-14">
           <div className="flex items-start justify-between gap-6">
@@ -158,8 +180,8 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
                 </p>
                 {/* O link da proposta circula: o comprovante e o cartão ficam só na área do cliente e no painel */}
                 <p>
-                  Plano {paga.plano_nome} contratado, pago {paga.forma === "cartao" ? "no cartão" : "no Pix"}. O {primeiroNome} vai
-                  falar com você sobre os próximos passos.
+                  Plano {paga.plano_nome} contratado, pago {paga.forma === "cartao" ? "no cartão" : "no Pix"}. {primeiroNome} vai falar
+                  com você sobre os próximos passos.
                 </p>
                 {/* RF50: uma proposta mais nova, depois da venda, serve para trocar de plano na área do cliente */}
                 {negociacao?.conta_id &&
@@ -190,7 +212,7 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
                 <p className="flex items-center gap-2 font-semibold">
                   <Icone nome="visto" /> Pagamento recebido{aConferir.paga_em && ` em ${dataBr(hojeEmSaoPaulo(new Date(aConferir.paga_em)))}`}
                 </p>
-                <p>O {primeiroNome} vai confirmar o seu plano e falar com você.</p>
+                <p>{primeiroNome} vai confirmar o seu plano e falar com você.</p>
               </div>
               {area !== "tem" && <CriarAreaDepois token={token} area={area} consultor={primeiroNome} />}
             </div>
@@ -214,7 +236,7 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
                 <p className="font-semibold">Esta proposta foi atualizada</p>
                 {negociacao?.conta_id ? (
                   <p>
-                    O {primeiroNome} preparou uma proposta mais nova para você. Ela está na sua{" "}
+                    {primeiroNome} preparou uma proposta mais nova para você. Ela está na sua{" "}
                     <Link href="/conta" className="font-semibold underline underline-offset-4">
                       área do cliente
                     </Link>
@@ -222,7 +244,7 @@ export default async function Proposta({ params, searchParams }: PageProps<"/p/[
                   </p>
                 ) : (
                   <p>
-                    O {primeiroNome} preparou uma proposta mais nova para você. Toque em Falar com {primeiroNome}: ela fica na sua área do
+                    {primeiroNome} preparou uma proposta mais nova para você. Toque em Falar com {primeiroNome}: ela fica na sua área do
                     cliente, junto da conversa.
                   </p>
                 )}

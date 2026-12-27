@@ -4,6 +4,7 @@ import {
   type Contas, type Entrada, type Ligacao, type PedidoDaProposta, type TipoDaConta,
 } from "@/application/conta";
 import {
+  areaDepoisDePagar,
   contarVeiculo,
   correcaoDoVeiculo,
   destinoDaArea,
@@ -230,16 +231,19 @@ describe("a área do cliente pela proposta (RF51)", () => {
     }
   });
 
-  it("o login volta só para uma conversa ou um pagamento da própria área", () => {
+  it("o login volta só para uma conversa, um pagamento ou o aviso de pagamento da própria área", () => {
     const pagar = "/conta/pedidos/12/pagar/3f1c9a52-8d4e-4b7a-9c21-5e6f7a8b9c0d";
-    for (const bom of ["/conta/pedidos/12/atendimentos", "/conta/pedidos/12/atendimentos?assunto=proposta_nova", "/conta/atendimentos/7", pagar])
-      expect(destinoDaArea(bom)).toBe(bom);
+    const bons = ["/conta/pedidos/12/atendimentos", "/conta/pedidos/12/atendimentos?assunto=proposta_nova", "/conta/atendimentos/7", pagar];
+    for (const bom of [...bons, areaDepoisDePagar(12)]) expect(destinoDaArea(bom)).toBe(bom);
+    expect(areaDepoisDePagar(12)).toBe("/conta?pago=12");
     for (const ruim of [
       "//golpe.com/conta/atendimentos/7", "https://golpe.com", "/conta", "/painel", "/conta/pedidos/0/atendimentos",
       "/conta/pedidos/12/atendimentos?assunto=x&para=//golpe.com", "/conta/atendimentos/7\n", "/conta/../painel",
       "/conta/atendimentos/7#x", null, 7, ["/conta/atendimentos/7"],
       // RF57: só o id de uma cobrança, inteiro
       "/conta/pedidos/12/pagar/x", `${pagar}?para=//golpe.com`, `${pagar}/..`, "/conta/pedidos/12/pagar/",
+      // O aviso do pagamento: só o número do pedido, e nada depois
+      "/conta?pago=0", "/conta?pago=x", "/conta?pago=12&para=//golpe.com", "/conta?pago=12#x", "/conta?pago=", "/conta/?pago=12",
     ])
       expect(destinoDaArea(ruim)).toBeNull();
   });

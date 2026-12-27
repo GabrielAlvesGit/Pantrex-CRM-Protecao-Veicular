@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { pagarComCartao } from "@/app/(site)/conta/cartao";
 import { PagarNoCartao } from "@/components/pagamento/cartao";
+import { SeguirDepoisDePagar } from "@/components/pagamento/depois-de-pagar";
 import { AcompanharPagamento, QrCodeDoPix } from "@/components/pagamento/pix";
 import { TituloDaPagina } from "@/components/site/titulo-da-pagina";
 import { Aviso } from "@/components/ui/aviso";
@@ -9,7 +10,7 @@ import { BotaoLink } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
 import { ComOrdinais } from "@/components/ui/ordinais";
 import { diasDeAtraso, noMeioDaFrase, type Cobranca } from "@/domain/cobranca";
-import { caminhoDoPagamento } from "@/domain/conta";
+import { areaDepoisDePagar, caminhoDoPagamento } from "@/domain/conta";
 import { asaas } from "@/infrastructure/asaas";
 import { cobrancaParaPagar, obterConta, type CobrancaParaPagar } from "@/infrastructure/supabase/conta";
 import { dataBr, hojeEmSaoPaulo, plural, reais } from "@/lib/formato";
@@ -61,6 +62,7 @@ export default async function PagarACobranca({ params }: PageProps<"/conta/pedid
 
   return (
     <Moldura numero={numero}>
+      <SeguirDepoisDePagar pago={c.status === "paga"} destino={areaDepoisDePagar(numero)} texto="Abrindo a sua área do cliente, onde fica o comprovante." />
       <section aria-labelledby="titulo-cobranca" className="rounded-cartao border border-linha bg-papel p-5 shadow-lg shadow-noite/5 md:p-6">
         <h2 id="titulo-cobranca" className="font-titulo text-2xl font-bold">
           {c.tipo === "primeira" ? <ComOrdinais>Adesão e 1ª mensalidade</ComOrdinais> : "Mensalidade"}

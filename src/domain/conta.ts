@@ -21,11 +21,11 @@ export function lerSenha(texto: string): Leitura {
 
 // ------------------------------------------------------------------ a área do cliente (RF47)
 /**
- * Para onde o login leva quando o link pede: as conversas de um pedido, um atendimento ou o pagamento
- * de uma cobrança (RF57), e nada mais
+ * Para onde o login leva quando o link pede: as conversas de um pedido, um atendimento, o pagamento
+ * de uma cobrança (RF57) ou a área com o aviso do pagamento que acabou de cair, e nada mais
  */
 const DESTINOS =
-  /^\/conta\/(?:pedidos\/[1-9]\d{0,14}\/(?:atendimentos(?:\?assunto=[a-z_]{1,30})?|pagar\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|atendimentos\/[1-9]\d{0,14})$/;
+  /^\/conta(?:\?pago=[1-9]\d{0,14}|\/(?:pedidos\/[1-9]\d{0,14}\/(?:atendimentos(?:\?assunto=[a-z_]{1,30})?|pagar\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|atendimentos\/[1-9]\d{0,14}))$/;
 
 /**
  * RF51. A proposta leva quem tem área à conversa com o consultor, passando pelo login. Só um endereço
@@ -37,6 +37,9 @@ export function destinoDaArea(para: unknown): string | null {
 
 /** RF57. Onde o cliente paga uma cobrança na Pantrex, no Pix ou no cartão, sem ir para o Asaas */
 export const caminhoDoPagamento = (numero: number, cobranca: string) => `/conta/pedidos/${numero}/pagar/${cobranca}`;
+
+/** RF57. A área do cliente com o aviso do pagamento que caiu com a proposta ou a cobrança aberta */
+export const areaDepoisDePagar = (numero: number) => `/conta?pago=${numero}`;
 
 export type TipoDaEtapa = "aberta" | "ganha" | "perdida";
 

@@ -33,7 +33,7 @@ Use dados fictícios. O Pantrex não manda e-mail: o endereço serve para entrar
 1. Na montagem, o cliente escolhe o plano e marca os adicionais que quiser. A barra de baixo mostra o total, que o servidor refaz a cada escolha. **Ver a proposta e pagar** gera a proposta com essa escolha e abre o pagamento.
 2. Quem recebeu a proposta do vendedor abre o link e toca em **Quero este plano**. Se ainda não tem conta, cria o acesso ali, com o e-mail que deu a ele. A proposta mostra os planos lado a lado, com o que cada um cobre, e vale por 7 dias.
 3. Digite o CPF de quem paga e escolha **Pagar no Pix** ou **Pagar no cartão**. O cartão é digitado no próprio Pantrex e segue para o Asaas, que processa o pagamento. O Pantrex não guarda o número, a validade nem o código de segurança.
-4. Com o pagamento confirmado, o pedido vai sozinho para **Venda**, e a mensalidade passa a ser cobrada todo mês, no mesmo dia. A que estiver em aberto aparece no pedido, com o botão **Pagar**.
+4. Com o pagamento confirmado, a tela mostra **Pagamento confirmado** e leva o cliente para a área do cliente, onde ficam o comprovante e as mensalidades. Quem não está logado passa antes pelo login. O pedido vai sozinho para **Venda**, e a mensalidade passa a ser cobrada todo mês, no mesmo dia. A que estiver em aberto aparece no pedido, com o botão **Pagar**.
 
 <img src="imagens/14-montar-plano.png" width="300" alt="A montagem do plano no celular, com o plano Essencial, um adicional marcado e o total na barra de baixo"> <img src="imagens/03-proposta.png" width="300" alt="A proposta no celular, com o cliente, o veículo e a validade">
 
