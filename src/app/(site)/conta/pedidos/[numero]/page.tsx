@@ -244,10 +244,10 @@ function Protecao({ pedido, assinatura: a, cotacao, hoje, falar }: {
           <Icone nome={a.forma === "cartao" ? "cartao" : "pix"} className="mt-0.5 size-5 shrink-0" />
           <span>
             {a.forma === "pix"
-              ? "No Pix: o link de cada mês aparece aqui."
+              ? "No Pix: cada mensalidade aparece em Pagamentos. Toque em Pagar para ver o QR Code e o copia e cola."
               : a.automatica
                 ? `Cobrada sozinha ${noMeioDaFrase(a)}, todo mês, no vencimento.`
-                : "No cartão, pelo link de cada mês, que aparece aqui."}
+                : "No cartão: cada mensalidade aparece em Pagamentos. Toque em Pagar e digite o cartão."}
           </span>
         </li>
         {vencimento && (

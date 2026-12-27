@@ -577,7 +577,7 @@ export function contarPagamento(
       return `Pagamento de ${valor} devolvido ao cliente${p.vale_ate ? `. A proteção cancelada passa a valer só até ${emData(p.vale_ate)}` : ""}`;
     case "programada":
       return `Mensalidade de ${valor} programada no Asaas${
-        cartao ? (p.automatica ? ", cobrada no cartão todo mês" : ", paga no cartão pelo link de cada mês") : ""
+        cartao ? (p.automatica ? ", cobrada no cartão todo mês" : ", paga no cartão pela área do cliente") : ""
       }${p.vencimento ? `: a primeira vence em ${emData(p.vencimento)}` : ""}`;
     case "aberto":
       if (p.motivo === "contestado") {

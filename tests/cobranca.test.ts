@@ -317,7 +317,7 @@ describe("o pagamento no histórico", () => {
       "Mensalidade de R$ 248,05 programada no Asaas, cobrada no cartão todo mês: a primeira vence em 25/01/2027",
     );
     expect(conta('{"acao": "programada", "forma": "cartao", "automatica": false, "valor": 24805}')).toBe(
-      "Mensalidade de R$ 248,05 programada no Asaas, paga no cartão pelo link de cada mês",
+      "Mensalidade de R$ 248,05 programada no Asaas, paga no cartão pela área do cliente",
     );
   });
 

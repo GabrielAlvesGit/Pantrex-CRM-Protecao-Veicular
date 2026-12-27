@@ -405,7 +405,7 @@ function Mensalidade({ negociacao, assinatura: a, cobrancas, hoje, reembolso }: 
   reembolso: Reembolso | null;
 }) {
   const forma =
-    a.forma === "pix" ? "no Pix, pelo link de cada mês" : a.automatica ? `cobrada sozinha ${noMeioDaFrase(a)}` : "no cartão, pelo link de cada mês";
+    a.forma === "pix" ? "no Pix, pela área do cliente" : a.automatica ? `cobrada sozinha ${noMeioDaFrase(a)}` : "no cartão, pela área do cliente";
   if (a.cancelada_em) {
     const motivo = a.motivo_do_cancelamento && ehMotivoDoCancelamento(a.motivo_do_cancelamento) ? MOTIVOS_DO_CANCELAMENTO[a.motivo_do_cancelamento] : null;
     return (
