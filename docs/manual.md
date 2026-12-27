@@ -39,7 +39,7 @@ Use dados fictícios. O Pantrex não manda e-mail: o endereço serve para entrar
 
 <img src="imagens/04-quero-este-plano.png" width="300" alt="O passo Quero este plano, com o total, o CPF e os botões do Pix e do cartão"> <img src="imagens/15-cartao.png" width="300" alt="A mensalidade paga no cartão dentro do Pantrex, com o formulário do cartão">
 
-**Pagamentos de teste.** O Pantrex usa o ambiente de testes do Asaas, sem dinheiro de verdade. No cartão, o Visa 4539 6560 4839 2220 é aprovado e o Mastercard 5184 0197 4037 3151 é recusado, com uma validade futura. Há outros nos [cartões de teste do Asaas](https://docs.asaas.com/docs/testando-pagamento-com-cart%C3%A3o-de-cr%C3%A9dito). O Pix de teste não é pago por um banco: entre como administrador, abra a negociação e toque em **Simular pagamento**.
+**Pagamentos de teste.** O Pantrex usa o ambiente de testes do Asaas, sem dinheiro de verdade. Para o CPF, use um de teste, como 529.982.247-25. No cartão, o Visa 4539 6560 4839 2220 é aprovado e o Mastercard 5184 0197 4037 3151 é recusado, com validade 12/30, código 123, CEP 01310-100 e número 120. Há outros nos [cartões de teste do Asaas](https://docs.asaas.com/docs/testando-pagamento-com-cart%C3%A3o-de-cr%C3%A9dito). O Pix de teste não é pago por um banco: entre como administrador, abra a negociação e toque em **Simular pagamento**.
 
 ## 3. A área do cliente
 
