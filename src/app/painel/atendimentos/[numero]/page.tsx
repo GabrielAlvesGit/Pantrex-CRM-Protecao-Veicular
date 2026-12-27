@@ -65,7 +65,7 @@ export default async function AtendimentoDaEquipe({ params }: PageProps<"/painel
       acoes={aberto && <MudarSituacao situacao={a.situacao} cliente={cliente} mudar={mudarComoEquipe.bind(null, a.numero, mensagens.at(-1)?.id ?? null)} />}
     >
       <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <section aria-label="Conversa" className="overflow-hidden rounded-cartao border border-linha bg-papel">
+        <section data-tutorial="conversa" aria-label="Conversa" className="overflow-hidden rounded-cartao border border-linha bg-papel">
           <div className="flex flex-wrap items-center gap-2 border-b border-linha px-5 py-3">
             <SeloDaSituacao situacao={a.situacao} />
             {esperaAEquipe(a) && <SeloDeEspera />}
@@ -101,7 +101,7 @@ export default async function AtendimentoDaEquipe({ params }: PageProps<"/painel
         </section>
 
         <aside className="space-y-6">
-          <section aria-labelledby="titulo-sobre" className="rounded-cartao border border-linha bg-papel p-5">
+          <section data-tutorial="sobre" aria-labelledby="titulo-sobre" className="rounded-cartao border border-linha bg-papel p-5">
             <h2 id="titulo-sobre" className="mb-3 text-xl font-bold">
               Sobre o atendimento
             </h2>

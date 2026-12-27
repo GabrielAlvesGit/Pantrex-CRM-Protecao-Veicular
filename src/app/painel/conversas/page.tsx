@@ -51,7 +51,7 @@ export default async function Conversas({ searchParams }: PageProps<"/painel/con
 
   return (
     <Pagina icone="conversa" titulo={TITULO} descricao={descricao}>
-      <nav aria-label="Filtros" className="mb-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+      <nav data-tutorial="filtros" aria-label="Filtros" className="mb-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         {formularios.length > 1 && (
           <ul aria-label="Formulário" className="flex flex-wrap gap-2">
             {formularios.map((f) => (
@@ -86,7 +86,7 @@ export default async function Conversas({ searchParams }: PageProps<"/painel/con
           />
           <GraficoDoFunil funil={funil} nota={semVeiculo} />
 
-          <section aria-labelledby="titulo-pararam">
+          <section data-tutorial="pararam" aria-labelledby="titulo-pararam">
             <h2 id="titulo-pararam" className="scroll-mt-6 text-xl font-bold">Quem parou no meio</h2>
             <p className="mt-1 text-grafite">
               Deixaram o nome e aceitaram o contato, mas não enviaram. Vale chamar: a pessoa já mostrou interesse.
@@ -173,7 +173,7 @@ function Resumo({ funil, temQuemChamar }: { funil: Funil; temQuemChamar: boolean
   ];
 
   return (
-    <section aria-labelledby="titulo-resumo">
+    <section data-tutorial="resumo" aria-labelledby="titulo-resumo">
       <h2 id="titulo-resumo" className="text-2xl font-bold text-balance">
         {abriram === 1 ? "A pessoa que abriu a conversa" : `Das ${abriram} pessoas que abriram a conversa`}
       </h2>

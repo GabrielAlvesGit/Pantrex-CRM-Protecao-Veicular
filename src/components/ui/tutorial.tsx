@@ -17,6 +17,8 @@ export interface Tela {
     alvo: string;
     titulo: string;
     texto: string;
+    /** O bloco só existe em parte dos casos (sem pagamento ainda, lista vazia): sem ele, o passo sai do "Começar por esta tela" */
+    opcional?: true;
   }[];
 }
 
@@ -40,6 +42,8 @@ const ouvir = (ouvinte: () => void) => {
 
 const fechar = () => trocar(FECHADO);
 const emItens = (telas: Tela[]): Item[] => telas.flatMap(({ nome, rota, passos }) => passos.map((p) => ({ ...p, tela: nome, rota })));
+/** Os passos da tela aberta: os opcionais só ficam se o bloco deles estiver nela */
+const naTela = (passos: Tela["passos"]) => passos.filter((p) => !p.opcional || acharAlvo(p.alvo));
 
 function jaViu(chave: string): boolean {
   try {
@@ -71,7 +75,9 @@ export function Tutorial({ telas, chave }: { telas: Tela[]; chave: string }) {
     if (rota && rota !== caminho) router.push(rota);
   };
   const completo = () => ir(emItens(telas.filter((t) => t.rota)), 0);
-  const soEsta = () => desta && ir(emItens([{ ...desta, rota: undefined }]), 0);
+  // Só com a escolha aberta, no navegador: é quando a página já está montada para conferir os blocos
+  const passosDesta = desta && agora.fase === "escolhendo" ? naTela(desta.passos) : (desta?.passos ?? []);
+  const soEsta = () => desta && passosDesta.length > 0 && ir(emItens([{ ...desta, rota: undefined, passos: passosDesta }]), 0);
 
   const abrirNaPrimeiraVez = useEffectEvent(() => {
     if (caminho !== telas[0]?.rota || jaViu(chave)) return;
@@ -86,7 +92,9 @@ export function Tutorial({ telas, chave }: { telas: Tela[]; chave: string }) {
     <>
       <Dialogo aberto={agora.fase === "escolhendo"} titulo="Tutorial" aoFechar={() => estado.fase === "escolhendo" && fechar()}>
         <div className="grid gap-3">
-          {desta && <Opcao titulo="Começar por esta tela" texto={`${desta.nome}, ${emPassos(desta.passos.length)}.`} aoEscolher={soEsta} />}
+          {desta && passosDesta.length > 0 && (
+            <Opcao titulo="Começar por esta tela" texto={`${desta.nome}, ${emPassos(passosDesta.length)}.`} aoEscolher={soEsta} />
+          )}
           <Opcao
             titulo="Ver o tutorial completo"
             texto={`Passa por todas as telas principais, ${emPassos(emItens(telas.filter((t) => t.rota)).length)}. Dá para sair quando quiser.`}
@@ -126,7 +134,10 @@ const acharAlvo = (alvo: string) =>
 
 /** Escurece a página, deixa só o bloco do passo aceso e põe o texto ao lado dele. */
 function Passo({ itens, i, ir }: { itens: Item[]; i: number; ir: (itens: Item[], i: number) => void }) {
-  const { alvo, titulo, texto, tela } = itens[i]!;
+  const { alvo, titulo, texto, tela, rota } = itens[i]!;
+  const caminho = usePathname();
+  // No tutorial completo, o passo de outra tela espera ela abrir: até lá, um bloco com o mesmo nome é o da tela anterior
+  const naPagina = !rota || rota === caminho;
   const janela = useRef<HTMLDialogElement>(null);
   const luz = useRef<HTMLDivElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
@@ -144,7 +155,7 @@ function Passo({ itens, i, ir }: { itens: Item[]; i: number; ir: (itens: Item[],
     let rolou = false;
     const seguir = () => {
       quadro = requestAnimationFrame(seguir);
-      const caixa = acharAlvo(alvo)?.getBoundingClientRect();
+      const caixa = naPagina ? acharAlvo(alvo)?.getBoundingClientRect() : undefined;
       if (caixa && !rolou) {
         rolou = true;
         const cabe = caixa.top >= 80 && caixa.bottom <= innerHeight - 16;
@@ -155,7 +166,7 @@ function Passo({ itens, i, ir }: { itens: Item[]; i: number; ir: (itens: Item[],
     };
     seguir();
     return () => cancelAnimationFrame(quadro);
-  }, [alvo]);
+  }, [alvo, naPagina]);
 
   return (
     <dialog

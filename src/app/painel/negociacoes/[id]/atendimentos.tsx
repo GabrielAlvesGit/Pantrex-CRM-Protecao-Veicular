@@ -27,7 +27,7 @@ export function AtendimentosDaNegociacao({ negociacao, cliente, temConta, temEma
   for (const a of lista ?? []) if (podeEscrever(a.situacao)) abertos[a.motivo] ??= { numero: a.numero, titulo: a.titulo };
 
   return (
-    <section aria-labelledby="titulo-atendimentos" className="rounded-cartao border border-linha bg-papel">
+    <section data-tutorial="conversas" aria-labelledby="titulo-atendimentos" className="rounded-cartao border border-linha bg-papel">
       <div className="p-5 md:p-6">
         <h2 id="titulo-atendimentos" className="text-2xl font-bold">
           Conversas com {primeiro}

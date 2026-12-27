@@ -65,7 +65,7 @@ export default async function Atendimentos({ searchParams }: PageProps<"/painel/
 
   return (
     <Pagina icone="atendimento" titulo="Atendimentos" descricao="As conversas dos clientes com a equipe, pela área do cliente. Quem espera resposta vem primeiro.">
-      <nav aria-label="Filtros" className="mb-8 flex flex-col gap-3">
+      <nav data-tutorial="filtros" aria-label="Filtros" className="mb-8 flex flex-col gap-3">
         <ul aria-label="Situação" className="flex flex-wrap gap-2">
           {(Object.keys(FILTROS) as Filtro[]).map((f) => (
             <li key={f}>
@@ -108,7 +108,7 @@ export default async function Atendimentos({ searchParams }: PageProps<"/painel/
               {esperando} {plural(esperando, "atendimento espera", "atendimentos esperam")} resposta da equipe.
             </p>
           )}
-          <ul className="divide-y divide-linha overflow-clip rounded-cartao border border-linha bg-papel">
+          <ul data-tutorial="lista" className="divide-y divide-linha overflow-clip rounded-cartao border border-linha bg-papel">
             {lista.map((a) => (
               <li key={a.numero}>
                 <Link

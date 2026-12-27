@@ -270,7 +270,7 @@ export function PagamentoDaVenda({ negociacao, cobrancas, assinatura, casos, cot
       : null;
 
   return (
-    <section aria-labelledby="titulo-pagamento">
+    <section data-tutorial="pagamento" aria-labelledby="titulo-pagamento">
       <h2 id="titulo-pagamento" className="mb-4 text-2xl font-bold">Pagamento</h2>
       {esperando && <AtualizarSozinho />}
       <div className="space-y-6 rounded-cartao border-2 border-linha bg-papel p-6">
@@ -480,7 +480,7 @@ export function MensalidadesDoCaso({ caso, cobrancas, venda, perfil }: {
   const soma = (lista: Cobranca[]) => reais(lista.reduce((s, c) => s + c.valor_centavos, 0));
 
   return (
-    <section aria-labelledby="titulo-mensalidades">
+    <section data-tutorial="pagamento" aria-labelledby="titulo-mensalidades">
       <h2 id="titulo-mensalidades" className="mb-4 text-2xl font-bold">Mensalidades em atraso</h2>
       {abertas.length > 0 && <AtualizarSozinho />}
       <div className="space-y-5 rounded-cartao border-2 border-linha bg-papel p-6">

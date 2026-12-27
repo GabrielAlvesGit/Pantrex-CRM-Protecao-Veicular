@@ -35,19 +35,21 @@ export function MudarSituacao({ situacao, cliente, mudar }: {
 
   return (
     <>
-      {acoes.includes("resolver") && (
-        <Botao estilo="secundario" icone="visto" ocupado={ocupado} onClick={() => simples("resolver")}>
-          Marcar como resolvido
+      <div data-tutorial="situacao" className="flex flex-wrap items-center gap-3">
+        {acoes.includes("resolver") && (
+          <Botao estilo="secundario" icone="visto" ocupado={ocupado} onClick={() => simples("resolver")}>
+            Marcar como resolvido
+          </Botao>
+        )}
+        {acoes.includes("reabrir") && (
+          <Botao estilo="secundario" icone="voltar" ocupado={ocupado} onClick={() => simples("reabrir")}>
+            Voltar para análise
+          </Botao>
+        )}
+        <Botao estilo="principal" icone="conferencia" disabled={ocupado} onClick={() => setConcluindo(true)}>
+          Concluir
         </Botao>
-      )}
-      {acoes.includes("reabrir") && (
-        <Botao estilo="secundario" icone="voltar" ocupado={ocupado} onClick={() => simples("reabrir")}>
-          Voltar para análise
-        </Botao>
-      )}
-      <Botao estilo="principal" icone="conferencia" disabled={ocupado} onClick={() => setConcluindo(true)}>
-        Concluir
-      </Botao>
+      </div>
       <Dialogo aberto={concluindo} titulo="Concluir o atendimento" aoFechar={() => setConcluindo(false)}>
         <Concluir cliente={cliente} mudar={mudar} aoFechar={() => setConcluindo(false)} />
       </Dialogo>

@@ -20,7 +20,7 @@ export default async function Conferencia() {
       </p>
 
       <h2 className="mt-14 mb-4 text-2xl font-bold">Conferir outros casos</h2>
-      <ColarCasos exemplo={JSON.stringify(casosOficiais[9], null, 2)} />
+      <div data-tutorial="outros"><ColarCasos exemplo={JSON.stringify(casosOficiais[9], null, 2)} /></div>
     </Pagina>
   );
 }

@@ -45,7 +45,7 @@ export function AreaDoCliente({ negociacao, cliente, celular, soPeloAdministrado
   const mensagem = link ? `Oi, ${primeiro}! Este é o link para criar a senha nova da sua área do cliente na Pantrex: ${link}\nEle serve uma vez só.` : "";
 
   return (
-    <section aria-labelledby="titulo-area-do-cliente" className="rounded-cartao border border-linha bg-papel p-5">
+    <section data-tutorial="area" aria-labelledby="titulo-area-do-cliente" className="rounded-cartao border border-linha bg-papel p-5">
       <h2 id="titulo-area-do-cliente" className="text-xl font-bold">Área do cliente</h2>
       <p className="mt-1 text-grafite">{primeiro} acompanha este pedido e paga pela área do cliente, sem precisar chamar você.</p>
       {link ? (

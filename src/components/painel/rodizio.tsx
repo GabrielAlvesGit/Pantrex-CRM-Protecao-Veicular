@@ -13,7 +13,7 @@ import { hojeEmSaoPaulo, juntarNomes, plural, quandoNaFrase } from "@/lib/format
 export function Rodizio({ fila }: { fila: FilaDoRodizio | null }) {
   const hoje = hojeEmSaoPaulo();
   return (
-    <section aria-labelledby="titulo-rodizio" className="rounded-cartao border border-linha bg-papel p-6">
+    <section data-tutorial="rodizio" aria-labelledby="titulo-rodizio" className="rounded-cartao border border-linha bg-papel p-6">
       <h2 id="titulo-rodizio" className="flex items-center gap-2.5 text-xl font-bold">
         <Icone nome="usuarios" className="size-5 text-indigo-forte" /> Rodízio dos vendedores
       </h2>

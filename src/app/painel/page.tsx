@@ -167,7 +167,7 @@ export default async function Inicio({ searchParams }: PageProps<"/painel">) {
         </section>
 
         <div className="space-y-8">
-          <section aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel p-6">
+          <section data-tutorial="agora" aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel p-6">
             <h2 id="titulo-funil" className="flex items-center gap-2.5 text-xl font-bold">
               <Icone nome="funil" className="size-5 text-indigo-forte" /> {principal ? principal.nome : "Funil"} agora
             </h2>

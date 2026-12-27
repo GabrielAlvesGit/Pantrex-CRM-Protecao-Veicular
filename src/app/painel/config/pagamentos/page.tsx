@@ -64,7 +64,7 @@ export default async function Pagamentos() {
   return (
     <Pagina titulo="Pagamentos" icone="pix" descricao="O Pix sai pelo Asaas, no sandbox: dá para testar o caminho inteiro, do Pix à inadimplência, sem dinheiro de verdade.">
       <div className="grid items-start gap-8 lg:grid-cols-2">
-        <section aria-labelledby="titulo-conexao" className="space-y-5 rounded-cartao border border-linha bg-papel p-6">
+        <section data-tutorial="conexao" aria-labelledby="titulo-conexao" className="space-y-5 rounded-cartao border border-linha bg-papel p-6">
           <h2 id="titulo-conexao" className="text-2xl font-bold">Conexão com o Asaas</h2>
           {chave !== "ok" ? (
             <Aviso tom="atencao" titulo="Asaas desligado">{SEM_CHAVE[chave]}</Aviso>
@@ -124,7 +124,7 @@ export default async function Pagamentos() {
           )}
         </section>
 
-        <section aria-labelledby="titulo-recebidos" className="rounded-cartao border border-linha bg-papel p-6">
+        <section data-tutorial="avisos" aria-labelledby="titulo-recebidos" className="rounded-cartao border border-linha bg-papel p-6">
           <h2 id="titulo-recebidos" className="mb-4 text-2xl font-bold">Últimos avisos recebidos</h2>
           {recebidos.length ? (
             <ul className="divide-y divide-linha border-y border-linha">

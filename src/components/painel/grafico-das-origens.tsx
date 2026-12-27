@@ -36,7 +36,7 @@ export function GraficoDasOrigens({ canais, campanhas, exemplo }: { canais: Conv
   const semRegistro = ordem.some((c) => c.canal === "sem_registro");
 
   return (
-    <figure aria-labelledby="titulo-origens" className="rounded-cartao border border-linha bg-papel px-3 py-6 md:px-6 md:py-8">
+    <figure data-tutorial="origens" aria-labelledby="titulo-origens" className="rounded-cartao border border-linha bg-papel px-3 py-6 md:px-6 md:py-8">
       <figcaption className="px-2">
         <h2 id="titulo-origens" className="text-xl font-bold">De onde vieram</h2>
         <p className="mt-1 text-grafite">{resumoDosCanais(canais)}</p>

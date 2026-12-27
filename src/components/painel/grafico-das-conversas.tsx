@@ -70,7 +70,7 @@ export function GraficoDoFunil({ funil, nota }: { funil: Funil; nota: string | n
   const limiar = pontos.findIndex((p) => p.comCelular);
 
   return (
-    <figure aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel px-3 py-6 md:px-6 md:py-8">
+    <figure data-tutorial="perguntas" aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel px-3 py-6 md:px-6 md:py-8">
       <figcaption className="px-2">
         <h2 id="titulo-funil" className="text-xl font-bold">Etapa por etapa</h2>
         <p className="mt-1 text-grafite">
