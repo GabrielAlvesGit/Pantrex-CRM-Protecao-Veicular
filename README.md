@@ -1,6 +1,6 @@
 # Pantrex CRM
 
-CRM para associações de **proteção veicular**. O cliente cota sozinho numa conversa no site, recebe o preço na hora, com a tabela real, e já cria o acesso à área do cliente. Na proposta, paga pelo Pix ou pelo cartão. Depois, conversa com o consultor pela área, sem WhatsApp. O consultor vê cada passo no funil e sabe o que fazer em seguida.
+CRM para associações de **proteção veicular**. O cliente cota sozinho numa conversa no site, recebe o preço na hora, com a tabela real, e já cria o acesso à área do cliente. Lá, monta o plano com os adicionais que quiser e paga pelo Pix ou pelo cartão, sem sair do Pantrex. Depois, conversa com o consultor pela área, sem WhatsApp. O consultor vê cada passo no funil e sabe o que fazer em seguida.
 
 - **Versão publicada:** [pantrex-crm.vercel.app](https://pantrex-crm.vercel.app)
 - **Manual de uso, com as telas:** [docs/manual.md](docs/manual.md)
@@ -21,18 +21,20 @@ O CRM responde três perguntas sobre cada cliente:
 ## O que funciona
 
 **No site (cliente, sem login)**
-- Conversa de cotação: uma pergunta por vez, com a tabela FIPE e o preço calculado no servidor. A conversa cria o acesso à área do cliente, com o e-mail e uma senha. No fim, o pedido já cai no funil do consultor da vez, com a cotação pronta.
-- Proposta por link, com a marca e os planos lado a lado. "Quero este plano" cobra pelo Pix ou pelo cartão (Asaas, ambiente de testes) e, para quem recebeu a proposta do vendedor, cria antes o acesso à área do cliente. O número do cartão é digitado na página do Asaas e nunca passa pelo CRM.
+- Conversa de cotação: uma pergunta por vez, com a tabela FIPE e o preço calculado no servidor. A conversa cria o acesso à área do cliente, com o e-mail e uma senha. No fim, o pedido já cai no funil do consultor da vez, com a cotação pronta, e a área do cliente abre na montagem do plano.
+- Proposta por link, com a marca e os planos lado a lado. "Quero este plano" cobra pelo Pix ou pelo cartão (Asaas, ambiente de testes) e, para quem recebeu a proposta do vendedor, cria antes o acesso à área do cliente. O cartão é digitado no próprio Pantrex e segue para o Asaas, que processa o pagamento.
 
 **Na área do cliente**
 - Os pedidos, a situação de cada um e o próximo passo.
-- Pagamentos com o comprovante, as próximas mensalidades e o link para pagar a que estiver em aberto.
+- Montar o plano antes de pagar: os planos lado a lado, os adicionais para marcar e o total, que o servidor refaz a cada escolha. Dali sai a proposta, já no pagamento.
+- Pagamentos com o comprovante e as próximas mensalidades. A que estiver em aberto se paga ali mesmo, no Pix (QR Code ou copia e cola) ou no cartão.
 - Trocar de plano (vale quando a primeira mensalidade no valor novo é paga) e cancelar a proteção. Em até 7 dias do primeiro pagamento, o dinheiro volta.
 - Corrigir o veículo de um pedido fora da tabela: a cotação é refeita na hora.
 - Atendimento: conversa com o consultor, por pedido e por motivo.
+- Meus dados: nome, celular, e-mail de acesso e senha. A mudança vale em todos os pedidos e fica no histórico que o consultor vê.
 
 **No painel (equipe)**
-- Início com os números do mês e a lista **Para fazer hoje**.
+- Início com os números do mês e a lista **Para fazer hoje**. O administrador vê também o rodízio dos vendedores: quem recebe o próximo pedido do site.
 - Várias pipelines configuráveis (Vendas, Reunião e Inadimplência), com movimentos automáticos ao cotar e ao enviar a proposta.
 - Negociação com cotação, histórico, Pix gerado pelo painel e cancelamento.
 - Atendimentos com os clientes, com selo dos que esperam resposta.
@@ -107,7 +109,8 @@ As dependências apontam para dentro: `app → application → domain`. O domín
 - O preço nasce no servidor, em centavos inteiros. A tela manda as escolhas, nunca valores, e o banco recusa qualquer alteração numa cotação gerada.
 - A conta do cliente fica num cookie próprio, separado da sessão da equipe, e não abre o painel.
 - O link da proposta circula, então só o e-mail anotado no pedido cria o acesso à área do cliente.
-- Do cartão, o CRM guarda só a bandeira e os 4 últimos números. O aviso de pagamento do Asaas é conferido por um token.
+- O cartão passa pelo servidor só para chegar ao Asaas: não é gravado nem vai para o log, e o CRM guarda só a bandeira e os 4 últimos números. Cada cobrança aceita uma tentativa de cartão por vez. O aviso de pagamento do Asaas é conferido por um token.
+- Em Meus dados, toda mudança pede a senha atual: o celular é por onde o consultor manda o link de nova senha, e o e-mail e a senha abrem a conta. O CRM não manda e-mail, então o e-mail novo não é confirmado por mensagem.
 - O login da equipe vale 3 dias, uma conta entra em um aparelho por vez, e um IP com pedidos demais é bloqueado por alguns minutos.
 
 ## Feito com IA
