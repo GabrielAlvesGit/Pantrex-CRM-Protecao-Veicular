@@ -83,7 +83,7 @@ export default async function Inicio() {
                   </svg>
                 </span>
               </Link>
-              {/* RF59: na primeira visita, abre sozinho "Estamos de cara nova" com o vídeo do caminho do cliente; depois, pelo Como funciona */}
+              {/* RF59: a cada visita, abre sozinho "Estamos de cara nova" com o vídeo do caminho do cliente; também pelo Como funciona */}
               <VideoDoBanner abrirSozinho />
             </div>
           </div>

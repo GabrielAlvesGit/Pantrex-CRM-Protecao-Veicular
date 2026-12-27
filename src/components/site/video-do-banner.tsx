@@ -5,29 +5,40 @@ import { useEffect, useId, useRef, useState } from "react";
 import { COTACAO_DO_SITE } from "@/components/site/paginas";
 import { Icone } from "@/components/ui/icone";
 
-/** Gravado quando a janela abre: a novidade não volta a abrir sozinha naquele navegador. */
-const NOVIDADE_VISTA = "pantrex-novidade-vista";
+/** Gravado no fim do vídeo: quem já assistiu uma vez inteira fecha a janela quando quiser. */
+const ASSISTIU = "pantrex-video-assistido";
 
 /** O Safari do iPhone põe o vídeo em tela cheia com estas duas, fora da API de tela cheia. */
 type VideoDoIphone = HTMLVideoElement & { webkitDisplayingFullscreen?: boolean; webkitExitFullscreen?: () => void };
 
 /**
+ * O X da janela. "sem": a pessoa já assistiu até o fim neste navegador e fecha quando quiser. Na primeira vez,
+ * "travado" até o fim do vídeo, "avisado" quando ela tenta fechar antes e "liberado" quando o vídeo termina.
+ */
+type Trava = "sem" | "travado" | "avisado" | "liberado";
+
+/**
  * A janela "Estamos de cara nova" (RF59): o recado de que a cotação, o plano e o pagamento agora são pelo
- * site, com o vídeo do caminho do cliente embaixo. Abre sozinha na primeira visita, quando a capa termina de
- * entrar, e pelo "Como funciona" do banner, que já toca o vídeo. O vídeo só baixa no play (preload="none") e,
- * sem um toque, o navegador não deixa tocar com som: a janela que abre sozinha espera o play. No fim do vídeo,
- * o "Pedir minha cotação" ganha o anel do sol e o foco.
+ * site, com o vídeo do caminho do cliente embaixo. Abre sozinha a cada visita ao início, quando a capa termina
+ * de entrar, e pelo "Como funciona" do banner, que já toca o vídeo. Na primeira vez, o X fica cinza até o fim
+ * do vídeo, e o Esc e um toque fora também esperam; o Pedir minha cotação leva à conversa a qualquer momento.
+ * O vídeo só baixa no play (preload="none") e, sem um toque, o navegador não deixa tocar com som: a janela que
+ * abre sozinha espera o play. No fim do vídeo, o X libera e o "Pedir minha cotação" ganha o anel do sol e o foco.
  */
 export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean }) {
   const janela = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const cotacao = useRef<HTMLAnchorElement>(null);
+  const abriuNestaVisita = useRef(false);
   const titulo = useId();
   const recado = useId();
+  const aviso = useId();
   const [aberto, setAberto] = useState(false);
   const [comecou, setComecou] = useState(false);
   const [terminou, setTerminou] = useState(false);
+  const [trava, setTrava] = useState<Trava>("sem");
+  const travado = trava === "travado" || trava === "avisado";
 
   useEffect(() => {
     if (!aberto) return;
@@ -38,15 +49,16 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
     };
   }, [aberto]);
 
-  // Na primeira visita, abre quando a capa termina de entrar (o sol, o menu e os textos levam uns 1,9 s)
+  // A cada visita ao início, abre quando a capa termina de entrar (o sol, o menu e os textos levam uns 1,9 s)
   useEffect(() => {
-    if (!abrirSozinho || jaViu()) return;
+    if (!abrirSozinho) return;
     const espera = matchMedia("(prefers-reduced-motion: reduce)").matches ? 300 : 1900;
     const t = window.setTimeout(() => {
       const d = janela.current;
-      // Quem já abriu pelo Como funciona nesse meio-tempo não vê a janela de novo
-      if (!d || d.open || jaViu()) return;
-      marcarVista();
+      // Quem abriu pelo Como funciona nesse meio-tempo já viu a janela nesta visita
+      if (!d || abriuNestaVisita.current) return;
+      abriuNestaVisita.current = true;
+      setTrava(jaAssistiu() ? "sem" : "travado");
       d.showModal();
       setAberto(true);
       play.current?.focus();
@@ -55,7 +67,8 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
   }, [abrirSozinho]);
 
   function abrir() {
-    marcarVista();
+    abriuNestaVisita.current = true;
+    setTrava(jaAssistiu() ? "sem" : "travado");
     janela.current?.showModal();
     setAberto(true);
     const v = video.current;
@@ -75,6 +88,9 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
 
   function acabou() {
     setTerminou(true);
+    // Assistiu até o fim: o X libera agora e, nas próximas visitas, desde o começo
+    marcarAssistido();
+    setTrava((t) => (t === "sem" ? t : "liberado"));
     // Quem assistiu em tela cheia volta para a janela, onde está o próximo passo
     const focar = () => cotacao.current?.focus();
     const v = video.current as VideoDoIphone | null;
@@ -88,6 +104,11 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
 
   function fechar() {
     janela.current?.close();
+  }
+
+  // Antes do fim, na primeira vez: nada fecha, e o aviso embaixo do vídeo acende
+  function tentouFechar() {
+    setTrava((t) => (t === "travado" ? "avisado" : t));
   }
 
   return (
@@ -111,11 +132,20 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
         ref={janela}
         aria-labelledby={titulo}
         aria-describedby={recado}
+        onCancel={(e) => {
+          if (!travado) return;
+          e.preventDefault();
+          tentouFechar();
+        }}
         onClose={() => {
           video.current?.pause();
           setAberto(false);
         }}
-        onClick={(e) => e.target === janela.current && fechar()}
+        onClick={(e) => {
+          if (e.target !== janela.current) return;
+          if (travado) tentouFechar();
+          else fechar();
+        }}
         className="janela-que-surge m-auto max-h-dvh max-w-none overflow-visible bg-transparent p-0 text-noite backdrop:bg-noite/90 backdrop:backdrop-blur-md"
       >
         <div className="flex flex-col items-center gap-4 p-4">
@@ -138,7 +168,9 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
               preload="none"
               onPlay={comecouATocar}
               onEnded={acabou}
-              className="block aspect-9/16 h-[min(64dvh,calc(100dvh-17rem),40rem)] max-w-[calc(100vw-2rem)] rounded-cartao bg-noite object-contain"
+              // Sem o vídeo, não há o que esperar: o X libera
+              onError={() => setTrava("sem")}
+              className="block aspect-9/16 h-[min(64dvh,calc(100dvh-19rem),40rem)] max-w-[calc(100vw-2rem)] rounded-cartao bg-noite object-contain"
             />
             {!comecou && (
               <button
@@ -158,13 +190,26 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
             )}
             <button
               type="button"
-              onClick={fechar}
+              onClick={travado ? tentouFechar : fechar}
               aria-label="Fechar o vídeo"
-              className="absolute -top-3 -right-3 grid size-11 cursor-pointer place-items-center rounded-full bg-papel shadow-lg hover:bg-ceu-claro"
+              aria-disabled={travado || undefined}
+              aria-describedby={travado ? aviso : undefined}
+              className={`suave absolute -top-3 -right-3 grid size-11 place-items-center rounded-full shadow-lg ${
+                travado ? "cursor-not-allowed bg-grafite text-prata" : "cursor-pointer bg-papel hover:bg-ceu-claro"
+              }`}
             >
               <Icone nome="fechar" className="size-5" />
             </button>
           </div>
+          {trava !== "sem" && (
+            <p
+              id={aviso}
+              aria-live="polite"
+              className={`suave text-center text-sm ${trava === "avisado" ? "font-semibold text-sol" : "text-ceu-claro"}`}
+            >
+              {trava === "liberado" ? "Pronto: agora você já pode fechar." : "Você fecha o vídeo quando ele terminar."}
+            </p>
+          )}
           <Link
             ref={cotacao}
             href={COTACAO_DO_SITE}
@@ -192,17 +237,17 @@ function IconePlay() {
   );
 }
 
-function jaViu() {
+function jaAssistiu() {
   try {
-    return window.localStorage.getItem(NOVIDADE_VISTA) !== null;
+    return window.localStorage.getItem(ASSISTIU) !== null;
   } catch {
-    return true; // sem armazenamento, não dá para saber: melhor não abrir sozinha a cada visita
+    return true; // sem armazenamento, não dá para lembrar: o X não fica preso a cada visita
   }
 }
 
-function marcarVista() {
+function marcarAssistido() {
   try {
-    window.localStorage.setItem(NOVIDADE_VISTA, "vista");
+    window.localStorage.setItem(ASSISTIU, "sim");
   } catch {
     // sem armazenamento: nada a guardar
   }
