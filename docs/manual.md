@@ -55,9 +55,9 @@ Use dados fictícios. O Pantrex não manda e-mail: o endereço serve para entrar
 
 ## 4. O painel do vendedor
 
-Cada tela do painel tem um **Tutorial**, que mostra as partes dela.
+Na primeira entrada no painel, o tutorial completo abre sozinho e passa pelas telas principais, mostrando as partes de cada uma. Depois, o botão **Tutorial** de cada tela oferece **Começar por esta tela** ou **Ver o tutorial completo**. Dá para sair quando quiser.
 
-**Início.** Os números do mês e a lista **Para fazer hoje**: cotação pronta que ainda não foi enviada, proposta perto de vencer, negociação sem cotação. Cada linha leva ao próximo passo.
+**Início.** Os números do mês e a lista **Para fazer hoje**: negociação sem cotação, cotação pronta que ainda não foi enviada e proposta que vence hoje, está para vencer ou já venceu. Cada linha leva ao próximo passo, como **Cotar agora** ou **Enviar proposta**. Ao lado, **Vendas agora** mostra quantas negociações há em cada etapa e quanto somam por mês, com as outras pipelines embaixo.
 
 ![O Início do painel, com a lista Para fazer hoje](imagens/08-painel-inicio.png)
 
@@ -65,7 +65,7 @@ Cada tela do painel tem um **Tutorial**, que mostra as partes dela.
 
 ![O funil de Vendas](imagens/09-funil.png)
 
-**Negociação.** Quem é o cliente, o veículo, de onde veio, a cotação atual, o pagamento, a mensalidade e o histórico, que mostra também o que o cliente mudou em Meus dados. **Editar dados** corrige o cliente ou o veículo.
+**Negociação.** Quem é o cliente, o veículo, de onde veio, a cotação atual, o pagamento, a mensalidade, as conversas com o cliente e o histórico, que mostra também o que o cliente mudou em Meus dados. **Editar dados** corrige o cliente ou o veículo. Se o cliente esquecer a senha, **Gerar link de nova senha**, na parte Área do cliente, cria um link de uso único para ele criar outra.
 
 ![Uma negociação paga, com a mensalidade](imagens/10-negociacao.png)
 
@@ -73,7 +73,7 @@ Cada tela do painel tem um **Tutorial**, que mostra as partes dela.
 
 ![A tela de cotar, com os planos e os adicionais](imagens/11-cotar.png)
 
-**Atendimentos.** As conversas com os clientes, com selo nas que esperam resposta. **Marcar como resolvido** avisa o cliente, e **Concluir** fecha o atendimento com um resumo.
+**Atendimentos.** As conversas com os clientes, com selo nas que esperam resposta. **Marcar como resolvido** avisa o cliente, e **Concluir** fecha o atendimento com um resumo. Para chamar um cliente que já tem conta, abra a negociação dele e toque em **Mandar mensagem**.
 
 ![Um atendimento no painel](imagens/12-atendimento-painel.png)
 
