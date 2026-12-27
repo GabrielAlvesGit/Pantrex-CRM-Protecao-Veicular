@@ -75,8 +75,16 @@
   z-index: 1;
 }
 
-::view-transition-group(banner-texto) {
+/*
+ * A página que chega passa por cima do fundo do banner, como fica depois da troca: o cartão que sobe
+ * sobre a margem de baixo dele (a conversa, a área do cliente) já aparece por cima no primeiro quadro
+ */
+::view-transition-group(.pagina-entra) {
   z-index: 2;
+}
+
+::view-transition-group(banner-texto) {
+  z-index: 3;
 }
 
 ::view-transition-old(banner-topo),
