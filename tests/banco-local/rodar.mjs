@@ -16,6 +16,7 @@ const TESTES = [
   ["rodizio.mjs", "a fila do rodízio que o administrador vê (RF55)"],
   ["trava-do-cartao.mjs", "uma tentativa de cada vez no cartão digitado na Pantrex (RF57)"],
   ["meus-dados.mjs", "o cliente muda os próprios dados, e eles chegam aos pedidos e ao histórico (RF58)"],
+  ["dados-ficticios.mjs", "os pedidos de teste com dados reais passam a ter dados fictícios, sem apagar nada (RQ05)"],
 ];
 
 let comFalha = 0;

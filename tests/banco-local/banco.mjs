@@ -7,13 +7,15 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
 
-// O mínimo do Supabase que as migrations usam: os três papéis, o auth.users e as funções da sessão
+// O mínimo do Supabase que as migrations usam: os três papéis, o auth.users, a identidade do login
+// por e-mail e as funções da sessão
 const SUPABASE = `
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
 create schema auth;
 create table auth.users (id uuid primary key, email text, raw_app_meta_data jsonb not null default '{}', raw_user_meta_data jsonb not null default '{}');
+create table auth.identities (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users, provider text not null, identity_data jsonb not null);
 create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users, created_at timestamptz not null default now());
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
