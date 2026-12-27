@@ -83,8 +83,8 @@ export default async function Inicio() {
                   </svg>
                 </span>
               </Link>
-              {/* Abre o vídeo do caminho do cliente sem sair da página; o passo a passo escrito segue no menu */}
-              <VideoDoBanner />
+              {/* RF59: na primeira visita, abre sozinho "Estamos de cara nova" com o vídeo do caminho do cliente; depois, pelo Como funciona */}
+              <VideoDoBanner abrirSozinho />
             </div>
           </div>
         </div>

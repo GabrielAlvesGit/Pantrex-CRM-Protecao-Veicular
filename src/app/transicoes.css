@@ -119,6 +119,31 @@
   animation: chega 320ms var(--curva);
 }
 
+/* RF59: a janela da novidade sobe de leve enquanto o fundo escurece */
+@media (prefers-reduced-motion: no-preference) {
+  .janela-que-surge[open] {
+    animation: surge 420ms var(--curva);
+  }
+
+  .janela-que-surge[open]::backdrop {
+    animation: aparece var(--duracao) var(--curva);
+  }
+}
+
+/* RF59: no fim do vídeo, o anel do sol fecha em volta do próximo passo e fica nele */
+.anel-do-proximo {
+  outline: 3px solid var(--color-sol);
+  outline-offset: 3px;
+  animation: anel calc(var(--duracao) * 4) var(--curva) 3;
+}
+
+@keyframes anel {
+  from {
+    outline-color: transparent;
+    outline-offset: 14px;
+  }
+}
+
 @keyframes chega {
   from {
     opacity: 0;
