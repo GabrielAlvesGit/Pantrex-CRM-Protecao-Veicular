@@ -114,6 +114,7 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, p
     proposta && <BotaoLink estilo={estilo} icone="cotacoes" href={proposta}>{rotulo}</BotaoLink>;
   const montarPlano = (rotulo: string, estilo: "destaque" | "secundario" = "destaque") =>
     montar && <BotaoLink estilo={estilo} icone="adicionais" href={montar}>{rotulo}</BotaoLink>;
+  // O rodapé do cartão já tem o Falar com {vendedor}: o botão do passo diz o assunto
   const pedir = (assunto: Assunto, rotulo: string) => (
     <BotaoLink estilo="secundario" icone="conversa" href={falar(assunto)}>
       {rotulo}
@@ -130,7 +131,7 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, p
       }
       return { texto: <p>{vendedor} confere os dados do seu veículo e prepara a proposta. Ela aparece aqui assim que sair.</p>, acoes: null };
     case "fora_da_tabela": {
-      const conferir = pedir("veiculo_fora", `Falar com ${vendedor}`);
+      const conferir = pedir("veiculo_fora", "Falar sobre o veículo");
       if (corrigir) {
         return {
           texto: (
@@ -179,7 +180,7 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, p
         acoes: (
           <>
             {montarPlano("Montar com os preços de hoje")}
-            {pedir("proposta_nova", "Pedir uma nova proposta")}
+            {pedir("proposta_nova", "Pedir uma proposta nova")}
           </>
         ),
       };
@@ -206,7 +207,7 @@ function passoDe(s: SituacaoDoPedido, { proposta, vendedor, falar, pagamentos, p
     case "em_conferencia":
       return {
         texto: <p>O seu pagamento chegou. {vendedor} confere e confirma o seu plano com você.</p>,
-        acoes: pedir("confirmar_plano", `Falar com ${vendedor}`),
+        acoes: pedir("confirmar_plano", "Falar sobre o plano"),
       };
     case "ativa":
       return {
