@@ -10,6 +10,8 @@ CRM para associações de **proteção veicular**. O cliente cota sozinho numa c
 
 [![Vídeo de 3 minutos: o painel da Pantrex, tela por tela](public/videos/painel.jpg)](https://pantrex-crm.vercel.app/videos/painel.mp4)
 
+> ▶️ **Clique na imagem acima** para assistir ao vídeo completo
+
 O que cada tela do painel faz: primeiro as do administrador, depois as do vendedor. O caminho do cliente, da conversa ao pagamento no Pix, está no vídeo do **Como funciona**, no banner do site ([abrir o vídeo](https://pantrex-crm.vercel.app/videos/como-funciona.mp4)).
 
 ## Para quem é
@@ -18,19 +20,21 @@ Para o consultor de uma associação de proteção veicular. Hoje ele cota pelo 
 
 O CRM responde três perguntas sobre cada cliente:
 
-| Pergunta | Onde o consultor vê |
-| --- | --- |
-| Quem é | A negociação: cliente, veículo, de onde veio (anúncio, redes, busca...), cotações e área do cliente |
-| Em que pé está | O funil de cada pipeline, o histórico da negociação e a situação do pagamento e da mensalidade |
-| O que fazer agora | **Para fazer hoje**, no Início; os atendimentos esperando resposta; a pipeline de inadimplência |
+| Pergunta          | Onde o consultor vê                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| Quem é            | A negociação: cliente, veículo, de onde veio (anúncio, redes, busca...), cotações e área do cliente |
+| Em que pé está    | O funil de cada pipeline, o histórico da negociação e a situação do pagamento e da mensalidade      |
+| O que fazer agora | **Para fazer hoje**, no Início; os atendimentos esperando resposta; a pipeline de inadimplência     |
 
 ## O que funciona
 
 **No site (cliente, sem login)**
+
 - Conversa de cotação: uma pergunta por vez, com a tabela FIPE e o preço calculado no servidor. A conversa cria o acesso à área do cliente, com o e-mail e uma senha. No fim, o pedido já cai no funil do consultor da vez, com a cotação pronta, e a área do cliente abre na montagem do plano.
 - Proposta por link, com a marca e os planos lado a lado. "Quero este plano" cobra pelo Pix ou pelo cartão (Asaas, ambiente de testes) e, para quem recebeu a proposta do vendedor, cria antes o acesso à área do cliente. O cartão é digitado no próprio Pantrex e segue para o Asaas, que processa o pagamento. Confirmado o pagamento, a proposta leva o cliente para a área do cliente.
 
 **Na área do cliente**
+
 - Os pedidos, a situação de cada um e o próximo passo.
 - Montar o plano antes de pagar: os planos lado a lado, os adicionais para marcar e o total, que o servidor refaz a cada escolha. Dali sai a proposta, já no pagamento.
 - Pagamentos com o comprovante e as próximas mensalidades. A que estiver em aberto se paga ali mesmo, no Pix (QR Code ou copia e cola) ou no cartão.
@@ -40,6 +44,7 @@ O CRM responde três perguntas sobre cada cliente:
 - Meus dados: nome, celular, e-mail de acesso e senha. A mudança vale em todos os pedidos e fica no histórico que o consultor vê.
 
 **No painel (equipe)**
+
 - Início com os números do mês e a lista **Para fazer hoje**. O administrador vê também o rodízio dos vendedores: quem recebe o próximo pedido do site.
 - Várias pipelines configuráveis (Vendas, Reunião e Inadimplência), com movimentos automáticos ao cotar e ao enviar a proposta.
 - Negociação com cotação, histórico, Pix gerado pelo painel e cancelamento.
@@ -81,30 +86,30 @@ No Supabase, deixe o cadastro público desligado em **Authentication › Sign In
 
 ## Comandos
 
-| Comando | O que faz |
-| --- | --- |
-| `npm run dev` | Sobe o sistema na máquina |
-| `npm test` | Roda os testes de unidade (cálculo, regras, casos de uso) |
+| Comando               | O que faz                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`         | Sobe o sistema na máquina                                                                                                        |
+| `npm test`            | Roda os testes de unidade (cálculo, regras, casos de uso)                                                                        |
 | `npm run teste:banco` | Roda os testes do banco num Postgres na memória (PGlite), com todas as migrations em ordem. Não precisa de chave nem de internet |
-| `npm run verificar` | Testes, testes do banco, tipos, lint e build |
-| `npm run conexao` | Testa o acesso ao Supabase |
-| `npm run carga` | Devolve preços e planos aos valores do `data/dados.json` |
-| `npm run usuarios` | Cria um administrador e dois vendedores de teste |
+| `npm run verificar`   | Testes, testes do banco, tipos, lint e build                                                                                     |
+| `npm run conexao`     | Testa o acesso ao Supabase                                                                                                       |
+| `npm run carga`       | Devolve preços e planos aos valores do `data/dados.json`                                                                         |
+| `npm run usuarios`    | Cria um administrador e dois vendedores de teste                                                                                 |
 
 O `tests/banco.test.ts` fala com o Supabase do `.env.local`. Ele grava nesse banco e só roda quando existem o `.env.local` e o arquivo de usuários de teste.
 
 ## Pastas
 
-| Pasta | O que tem |
-| --- | --- |
-| `src/app/` | Rotas, telas e Server Actions (App Router): site, proposta, área do cliente e painel |
-| `src/components/` | Componentes de tela |
-| `src/application/` | Casos de uso: cotar, conversa do site, conta do cliente, cobrança, proteção, atendimento |
-| `src/domain/` | Regras de negócio e o motor de cálculo, em TypeScript puro |
-| `src/infrastructure/` | Supabase, Asaas e FIPE |
-| `supabase/migrations/` | O banco inteiro: tabelas, políticas de acesso (RLS) e funções |
-| `data/` | Tabelas de preço de exemplo e as regras do cálculo |
-| `tests/` | Testes de unidade e, em `tests/banco-local/`, os testes do banco |
+| Pasta                  | O que tem                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `src/app/`             | Rotas, telas e Server Actions (App Router): site, proposta, área do cliente e painel     |
+| `src/components/`      | Componentes de tela                                                                      |
+| `src/application/`     | Casos de uso: cotar, conversa do site, conta do cliente, cobrança, proteção, atendimento |
+| `src/domain/`          | Regras de negócio e o motor de cálculo, em TypeScript puro                               |
+| `src/infrastructure/`  | Supabase, Asaas e FIPE                                                                   |
+| `supabase/migrations/` | O banco inteiro: tabelas, políticas de acesso (RLS) e funções                            |
+| `data/`                | Tabelas de preço de exemplo e as regras do cálculo                                       |
+| `tests/`               | Testes de unidade e, em `tests/banco-local/`, os testes do banco                         |
 
 As dependências apontam para dentro: `app → application → domain`. O domínio não conhece tela nem banco, e o lint recusa a importação que quebrar essa ordem.
 
