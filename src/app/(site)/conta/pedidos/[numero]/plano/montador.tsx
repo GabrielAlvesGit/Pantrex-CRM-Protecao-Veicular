@@ -137,7 +137,8 @@ export function Montador({ numero, escolhaInicial, calculoInicial, conflitos, ve
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-linha bg-papel">
+      {/* data-barra-fixa tira da frente o botão redondo dos cookies, que tapava o botão desta barra */}
+      <div data-barra-fixa className="fixed inset-x-0 bottom-0 z-10 border-t border-linha bg-papel">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-4 py-3 md:px-8 md:py-4">
           <div aria-live="polite" className={`suave min-w-0 ${atualizando ? "opacity-50" : ""}`}>
             {escolhido && escolha.plano ? (

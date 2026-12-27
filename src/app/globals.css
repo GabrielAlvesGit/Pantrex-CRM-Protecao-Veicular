@@ -256,6 +256,14 @@
   }
 }
 
+/* Sai da frente enquanto há uma barra fixa embaixo, como a da montagem do plano: o botão redondo dos
+   cookies tapava a ponta do botão da barra */
+@utility some-com-barra-fixa {
+  :root:has([data-barra-fixa]) & {
+    display: none;
+  }
+}
+
 /* No alto do início, o cabeçalho desce para a faixa do menu e rola junto com a capa */
 .cabecalho[data-capa]:not([data-solido]) {
   padding-top: var(--margem-da-capa);

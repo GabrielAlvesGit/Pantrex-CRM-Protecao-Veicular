@@ -24,7 +24,8 @@ function jaAceitou(): boolean {
 
 /**
  * Aviso de cookies. Quem aceita não vê de novo; quem fecha sem aceitar vê na próxima visita.
- * Aberto, o aviso ocupa o lugar do botão redondo (nunca os dois juntos); fechado, só o botão fica.
+ * Aberto, o aviso ocupa o lugar do botão redondo (nunca os dois juntos); fechado, só o botão fica,
+ * menos nas telas com barra fixa embaixo, onde ele taparia o botão da barra.
  */
 export function Cookies() {
   // null: a pessoa ainda não mexeu, e quem decide é o que está guardado
@@ -123,7 +124,7 @@ export function Cookies() {
           type="button"
           aria-label="Aviso de cookies"
           onClick={() => setEscolhido(true)}
-          className="grid size-13 place-items-center rounded-full border border-white/15 bg-noite text-sol shadow-lg hover:bg-indigo-forte hover:text-white"
+          className="some-com-barra-fixa grid size-13 place-items-center rounded-full border border-white/15 bg-noite text-sol shadow-lg hover:bg-indigo-forte hover:text-white"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6 fill-none stroke-current stroke-[1.8]">
             <path
