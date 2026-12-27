@@ -20,7 +20,7 @@ Os dados de exemplo são fictícios. Uma conta da equipe fica aberta em um apare
 
 ![A capa do site, com o botão Pedir minha cotação](imagens/01-site.png)
 
-1. No site, toque em **Pedir minha cotação**. Na primeira visita, a janela **Estamos de cara nova** abre sozinha, com um vídeo de pouco mais de 1 minuto do caminho do cliente: o **Pedir minha cotação** dela leva à mesma conversa, e o X fecha.
+1. No site, toque em **Pedir minha cotação**. A cada visita ao início, a janela **Estamos de cara nova** abre sozinha, com um vídeo de pouco mais de 1 minuto do caminho do cliente. Na primeira vez, o X fica cinza até o vídeo terminar; depois de assistir uma vez inteira, ele fecha na hora. O **Pedir minha cotação** da janela leva à mesma conversa a qualquer momento.
 2. A conversa faz uma pergunta por vez: nome, celular, e-mail, uma senha para a área do cliente, o veículo (tipo, marca, modelo e ano, pela tabela FIPE) e o estado onde ele roda.
 3. No fim, os planos saem com o preço de hoje, calculado no servidor, e a área do cliente abre na montagem do plano. O pedido cai no funil do consultor da vez, já cotado.
 
