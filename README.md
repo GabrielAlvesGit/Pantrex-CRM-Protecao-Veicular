@@ -6,6 +6,12 @@ CRM para associações de **proteção veicular**. O cliente cota sozinho numa c
 - **Manual de uso, com as telas:** [docs/manual.md](docs/manual.md)
 - **Acessos de teste:** vão na entrega, para cada perfil (administrador, vendedor e cliente). Não ficam no repositório.
 
+## O painel em 3 minutos
+
+[![Vídeo de 3 minutos: o painel da Pantrex, tela por tela](public/videos/painel.jpg)](https://pantrex-crm.vercel.app/videos/painel.mp4)
+
+O que cada tela do painel faz: primeiro as do administrador, depois as do vendedor. O caminho do cliente, da conversa ao pagamento no Pix, está no vídeo do **Como funciona**, no banner do site ([abrir o vídeo](https://pantrex-crm.vercel.app/videos/como-funciona.mp4)).
+
 ## Para quem é
 
 Para o consultor de uma associação de proteção veicular. Hoje ele cota pelo WhatsApp, refaz a mesma conta várias vezes por dia e confere numa planilha quem pagou. No Pantrex, o cliente faz a parte dele, e o consultor recebe a cotação pronta, o pagamento confirmado e as dúvidas num lugar só.
