@@ -66,7 +66,11 @@ function barraNoAlto() {
  * a capa sai da tela, e volta para a faixa quando a página chega ao topo.
  */
 export function Cabecalho() {
-  const caminho = usePathname();
+  // Quando o Vercel refaz o início estático (de hora em hora), o servidor lê o caminho como "/index", e o
+  // navegador, como "/". Sem igualar os dois, o cabeçalho sai do servidor sem o data-capa, com o menu
+  // branco na faixa branca, e a hidratação não corrige atributos
+  const lido = usePathname();
+  const caminho = lido === "/index" ? "/" : lido;
   const [aberto, setAberto] = useState(false);
   const rolou = useSyncExternalStore(ouvirRolagem, () => window.scrollY > 8, () => false);
   const passou = useSyncExternalStore(ouvirRolagem, passouDoBanner, () => false);
