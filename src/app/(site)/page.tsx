@@ -6,6 +6,7 @@ import { ListaDePlanos } from "@/components/site/lista-de-planos";
 import { COTACAO_DO_SITE as FORMULARIO_DO_SITE } from "@/components/site/paginas";
 import { SecaoAnimada } from "@/components/site/secao-animada";
 import { TresValores } from "@/components/site/tres-valores";
+import { VideoDoBanner } from "@/components/site/video-do-banner";
 import { listarPlanos, listarRegionais } from "@/infrastructure/supabase/catalogo";
 
 export default async function Inicio() {
@@ -82,17 +83,8 @@ export default async function Inicio() {
                   </svg>
                 </span>
               </Link>
-              <Link href="/como-funciona" className="group/link flex items-center gap-3 py-2 font-semibold">
-                <span
-                  aria-hidden="true"
-                  className="suave grid size-11 place-items-center rounded-full border border-white/50 group-hover/link:border-white group-hover/link:bg-white group-hover/link:text-noite"
-                >
-                  <svg viewBox="0 0 24 24" className="size-4 fill-current">
-                    <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />
-                  </svg>
-                </span>
-                Como funciona
-              </Link>
+              {/* Abre o vídeo do caminho do cliente sem sair da página; o passo a passo escrito segue no menu */}
+              <VideoDoBanner />
             </div>
           </div>
         </div>
