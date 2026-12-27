@@ -39,7 +39,7 @@ O CRM responde três perguntas sobre cada cliente:
 - Negociação com cotação, histórico, Pix gerado pelo painel e cancelamento.
 - Atendimentos com os clientes, com selo dos que esperam resposta.
 - Inadimplência: a mensalidade vencida abre um caso sozinha, e o caso fecha quando tudo é pago.
-- Conversas do site, para o administrador: onde as pessoas param na conversa e de onde vieram (UTM do link).
+- Conversão por etapa, para o administrador: em que etapa da conversa do site as pessoas param e de onde vieram (UTM do link).
 - Configuração: pipelines, formulários, preços, planos, usuários e a ligação com o Asaas.
 
 ## Como rodar

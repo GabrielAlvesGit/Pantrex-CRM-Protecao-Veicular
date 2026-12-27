@@ -20,7 +20,7 @@ const DO_DIA_A_DIA: Item[] = [
   { href: "/painel/funil", nome: "Funil", icone: "funil" },
   { href: "/painel/cotacoes", nome: "Cotações", icone: "cotacoes" },
   { href: "/painel/atendimentos", nome: "Atendimentos", icone: "atendimento" },
-  { href: "/painel/conversas", nome: "Conversas do site", icone: "conversa", admin: true },
+  { href: "/painel/conversas", nome: "Conversão por etapa", icone: "conversa", admin: true },
 ];
 const ATENDIMENTOS = "/painel/atendimentos";
 const DA_CONFIGURACAO: Item[] = [

@@ -40,7 +40,7 @@ export function passoDaGrade(alvo: number) {
 }
 
 /**
- * RF42. Em cima, a curva de quantos continuam na conversa, pergunta a pergunta; embaixo, na mesma coluna,
+ * RF42. Em cima, a curva de quantos continuam na conversa, etapa por etapa; embaixo, na mesma coluna,
  * quantos saíram em cada pergunta, na cor de quem já tinha deixado o celular ou não. A linha tracejada
  * marca a partir de onde quem sai já deixou o celular. No celular, o gráfico desliza dentro do quadro.
  */
@@ -72,10 +72,10 @@ export function GraficoDoFunil({ funil, nota }: { funil: Funil; nota: string | n
   return (
     <figure aria-labelledby="titulo-funil" className="rounded-cartao border border-linha bg-papel px-3 py-6 md:px-6 md:py-8">
       <figcaption className="px-2">
-        <h2 id="titulo-funil" className="text-xl font-bold">Pergunta a pergunta</h2>
+        <h2 id="titulo-funil" className="text-xl font-bold">Etapa por etapa</h2>
         <p className="mt-1 text-grafite">
           {maior
-            ? `A maior parada é ${maior.etapa === "enviou" ? "na conferência, antes de enviar" : `na pergunta “${NOME_DA_ETAPA[maior.etapa]}”`}: ${maior.pararam} de ${maior.chegaram} ${plural(maior.pararam, "saiu", "saíram")} ali.`
+            ? `A maior parada é ${maior.etapa === "enviou" ? "na conferência, antes de enviar" : `na etapa “${NOME_DA_ETAPA[maior.etapa]}”`}: ${maior.pararam} de ${maior.chegaram} ${plural(maior.pararam, "saiu", "saíram")} ali.`
             : "Ninguém saiu no meio da conversa."}
         </p>
         <ul aria-label="Legenda" className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-grafite">
@@ -287,7 +287,7 @@ function TabelaDoFunil({ funil }: { funil: Funil }) {
       </summary>
       <div className="overflow-x-auto pb-2">
         <table className="w-full min-w-[32rem] text-sm">
-          <caption className="sr-only">Pergunta a pergunta, em números</caption>
+          <caption className="sr-only">Etapa por etapa, em números</caption>
           <thead className="text-grafite">
             <tr className="border-b border-linha">
               <th scope="col" className="py-2 text-left font-medium">Pergunta</th>

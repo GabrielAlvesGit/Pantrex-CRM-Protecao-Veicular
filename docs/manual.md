@@ -12,7 +12,7 @@ Os e-mails e as senhas de teste vão na entrega, um para cada perfil. No site, t
 | --- | --- | --- |
 | Cliente | **Área do cliente** | Os próprios pedidos, pagamentos e atendimentos |
 | Vendedor | **Painel da equipe** | As próprias negociações |
-| Administrador | **Painel da equipe** | As negociações de toda a equipe, as Conversas do site e a Configuração |
+| Administrador | **Painel da equipe** | As negociações de toda a equipe, a Conversão por etapa e a Configuração |
 
 Os dados de exemplo são fictícios. Uma conta da equipe fica aberta em um aparelho por vez: entrar em outro encerra a sessão anterior.
 
@@ -83,7 +83,7 @@ Cada tela do painel tem um **Tutorial**, que mostra as partes dela.
 
 - **Todas as negociações.** O pedido do site vai para o vendedor da vez: para achar um pedido novo, entre como administrador.
 - **Rodízio dos vendedores:** no Início, quem recebe o próximo pedido dos formulários do site e quando cada vendedor recebeu o último. Recebe primeiro quem está há mais tempo sem receber.
-- **Conversas do site:** em que pergunta as pessoas param e de onde vieram (anúncio, redes sociais, busca, campanha).
+- **Conversão por etapa:** em que etapa da conversa do site as pessoas param e de onde vieram (anúncio, redes sociais, busca, campanha).
 - **Configuração:** pipelines e etapas, formulários do site, tabelas de preços, planos, adicionais, serviços, regionais, bases de vendas, usuários e a ligação com o Asaas.
 - **Inadimplência:** a mensalidade vencida abre um caso na pipeline de Inadimplência, e o caso fecha sozinho quando tudo é pago. No ambiente de testes, **Simular vencimento** e **Simular pagamento** ficam no pagamento da negociação.
 

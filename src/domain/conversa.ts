@@ -14,7 +14,7 @@ const DO_VEICULO: readonly Pergunta[] = ["tipo", "marca", "modelo", "ano"];
 
 export const ehDoVeiculo = (p: Pergunta) => DO_VEICULO.includes(p);
 
-/** Como cada etapa aparece em Conversas do site */
+/** Como cada etapa aparece em Conversão por etapa */
 export const NOME_DA_ETAPA: Record<Exclude<EtapaDaConversa, "abriu">, string> = {
   acordo: "De acordo com a privacidade",
   nome: "Nome",

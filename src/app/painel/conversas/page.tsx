@@ -12,7 +12,8 @@ import { lerFunilDasConversas, listarFormularios } from "@/infrastructure/supaba
 import { exigirSessao } from "@/infrastructure/supabase/sessao";
 import { celularBr, dataHoraBr, linkDoWhatsapp, plural } from "@/lib/formato";
 
-export const metadata: Metadata = { title: "Conversas do site" };
+const TITULO = "Conversão por etapa";
+export const metadata: Metadata = { title: TITULO };
 
 const PERIODOS = [7, 30, 90] as const;
 const um = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
@@ -26,10 +27,10 @@ export default async function Conversas({ searchParams }: PageProps<"/painel/con
   const dias = PERIODOS.find((d) => String(d) === um(parametros.dias)) ?? 30;
   const formulario = formularios.find((f) => f.id === um(parametros.f)) ?? formularios.find((f) => f.ativo) ?? formularios[0];
 
-  const descricao = "Até onde cada pessoa chegou na conversa de cotação do site, e quem saiu no meio.";
+  const descricao = "Até onde cada pessoa chegou na conversa de cotação do site, etapa por etapa, e quem saiu no meio.";
   if (!formulario) {
     return (
-      <Pagina icone="conversa" titulo="Conversas do site" descricao={descricao}>
+      <Pagina icone="conversa" titulo={TITULO} descricao={descricao}>
         <Vazio titulo="Nenhum formulário ainda">
           <p>A conversa do site nasce de um formulário. Crie um e mande o link para os clientes.</p>
           <BotaoLink href="/painel/config/formularios">Ir para Formulários</BotaoLink>
@@ -49,7 +50,7 @@ export default async function Conversas({ searchParams }: PageProps<"/painel/con
       : null;
 
   return (
-    <Pagina icone="conversa" titulo="Conversas do site" descricao={descricao}>
+    <Pagina icone="conversa" titulo={TITULO} descricao={descricao}>
       <nav aria-label="Filtros" className="mb-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         {formularios.length > 1 && (
           <ul aria-label="Formulário" className="flex flex-wrap gap-2">
