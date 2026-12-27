@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { reabrirACapa } from "@/components/site/capa";
 import { COTACAO_DO_SITE } from "@/components/site/paginas";
 import { Icone } from "@/components/ui/icone";
 
@@ -24,6 +25,8 @@ type Trava = "sem" | "travado" | "avisado" | "liberado";
  * do vídeo, e o Esc e um toque fora também esperam; o Pedir minha cotação leva à conversa a qualquer momento.
  * O vídeo só baixa no play (preload="none") e, sem um toque, o navegador não deixa tocar com som: a janela que
  * abre sozinha espera o play. No fim do vídeo, o X libera e o "Pedir minha cotação" ganha o anel do sol e o foco.
+ * Fechada depois do vídeo inteiro (X, Esc ou toque fora), a capa abre de novo, como numa página recém-carregada:
+ * a janela cobriu o fim da abertura. Pelo Pedir minha cotação, não, porque a pessoa vai para a conversa.
  */
 export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean }) {
   const janela = useRef<HTMLDialogElement>(null);
@@ -31,6 +34,7 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
   const play = useRef<HTMLButtonElement>(null);
   const cotacao = useRef<HTMLAnchorElement>(null);
   const abriuNestaVisita = useRef(false);
+  const paraACotacao = useRef(false);
   const titulo = useId();
   const recado = useId();
   const aviso = useId();
@@ -140,6 +144,8 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
         onClose={() => {
           video.current?.pause();
           setAberto(false);
+          if (terminou && !paraACotacao.current) reabrirACapa();
+          paraACotacao.current = false;
         }}
         onClick={(e) => {
           if (e.target !== janela.current) return;
@@ -213,7 +219,10 @@ export function VideoDoBanner({ abrirSozinho = false }: { abrirSozinho?: boolean
           <Link
             ref={cotacao}
             href={COTACAO_DO_SITE}
-            onClick={fechar}
+            onClick={() => {
+              paraACotacao.current = true;
+              fechar();
+            }}
             className={`flex min-h-13 items-center gap-3 rounded-full bg-papel py-1.5 pr-1.5 pl-6 font-semibold text-noite hover:bg-ceu-claro${terminou ? " anel-do-proximo" : ""}`}
           >
             Pedir minha cotação

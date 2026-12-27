@@ -223,12 +223,14 @@
   }
 }
 
-/* Quem gira é a volta inteira, em torno do centro do sol: o carro acompanha a curva */
+/* Quem gira é a volta inteira, em torno do centro do sol: o carro acompanha a curva. Na abertura, a mesma
+   chegada tem outro nome, para recomeçar junto com a capa quando o data-abrir sai e volta (reabrirACapa) */
 @utility volta {
   @media (prefers-reduced-motion: no-preference) {
     animation: chegada 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 
     [data-abrir] & {
+      animation-name: chegada-na-abertura;
       animation-delay: var(--abertura);
     }
   }
@@ -277,6 +279,12 @@
 }
 
 @keyframes chegada {
+  from {
+    transform: rotate(-75deg);
+  }
+}
+
+@keyframes chegada-na-abertura {
   from {
     transform: rotate(-75deg);
   }
